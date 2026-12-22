@@ -17,10 +17,10 @@ const HELMETS = [0xffc93c, 0xf4f5f0, 0x35b6c9, 0xe23a0f, 0x7ec850, 0xff7fb0, 0x2
  * wake() and jostle() from traffic.js over race.cars.
  */
 export function createRace(c, { player = null, rivals = 11, laps = 3, level = 'normal', slot = 'back', seed = '1', stops = laps >= STOP_FROM } = {}) {
-  const L = c.length, MARK = 40, r = rngFrom('race' + seed + c.seed), lv = LEVELS[level] || LEVELS.normal, total = Math.min(20, rivals + (player ? 1 : 0)), race = { laps, cars: [], field: [], state: 'lights', lights: 0, clock: 0, time: 0, out: 6.4 + r() * 2.2, stops, news: [] };
+  const L = c.length, MARK = 40, EARLY = 10, r = rngFrom('race' + seed + c.seed), lv = LEVELS[level] || LEVELS.normal, total = Math.min(20, rivals + (player ? 1 : 0)), race = { laps, cars: [], field: [], state: 'lights', lights: 0, clock: 0, time: 0, out: 6.4 + r() * 2.2, stops, news: [] };
   const mix = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
   const names = mix([...NAMES]), nums = mix(Array.from({ length: 98 }, (_, i) => i + 2).filter(q => q !== 27)), mine = !player ? -1 : slot === 'front' ? 0 : slot === 'middle' ? total >> 1 : total - 1;
-  const enter = (car, more = {}) => { const q = { car, done: false, time: 0, best: 0, laps: [], from: 0, stops: 0, penalty: 0, why: '', grid: race.field.length + 1, seen: car.lap || 0, marks: [], mark: -1, ...more }; race.field.push(q); race.cars.push(car); return q; };
+  const enter = (car, more = {}) => { const q = { car, done: false, time: 0, best: 0, laps: [], from: 0, stops: 0, penalty: 0, why: '', grid: race.field.length + 1, seen: car.lap || 0, marks: [], mark: Math.floor((car.progress || 0) / 40) + 10, ...more }; race.field.push(q); race.cars.push(car); return q; };
 
   // quick drivers start further up, with some shuffling, so there is always somebody to pass
   const skill = Array.from({ length: rivals }, (_, i) => 1 - (rivals > 1 ? i / (rivals - 1) : 0)).map(s => ({ s, at: s + (r() - .5) * .7 })).sort((a, b) => b.at - a.at); let k = 0;
@@ -30,7 +30,7 @@ export function createRace(c, { player = null, rivals = 11, laps = 3, level = 'n
     const from = Math.max(2, Math.floor(laps * .35)), to = Math.max(from, Math.ceil(laps * .7)), pitLap = stops ? Math.min(laps - 1, from + (k + (k >= TEAMS.length - 1 ? 1 : 0)) % (to - from + 1)) : 0;
     enter(drive.car, { drive, pilot: createPilot(c, drive, { seed: seed + k, pace: lv.pace * (1 + (s - .5) * lv.spread), push: Math.min(1, lv.push * (1 + (s - .5) * .03)), slips: lv.slips, nerve: Math.min(1, lv.nerve + (r() - .5) * .3), box: (team + .5) / TEAMS.length, pitLap }), react: .16 + r() * .22 + (1 - lv.nerve) * .16 }); k++;
   }
-  for (const q of race.cars) q.use = 1 + Math.min(2.2, 9 / laps);       // short races use up the same tyres in fewer laps
+  for (const q of race.cars) { q.use = 1 + Math.min(2.2, 9 / laps); q.fuel = .05 + laps * .1; }       // short races use up the same tyres in fewer laps
   race.me = race.field.find(q => q.self) || null;
   /** A car placed by somebody else takes part; drop() takes it out again. */
   race.join = (car, more) => { car.remote = true; return enter(car, more); };
@@ -47,7 +47,7 @@ export function createRace(c, { player = null, rivals = 11, laps = 3, level = 'n
       const { car } = q; if (q.drive) { const I = go && race.time > q.react ? q.pilot.think(race.cars, dt) : { steer: 0, gas: 0, brake: 0 }; if (go && race.time > q.react) q.drive.step(I, dt); }
       if (!go && !q.jump && !q.remote && car.progress - (q.stand ??= car.progress) > .3) { q.jump = true; q.penalty += JUMP; q.why = 'Jump start'; tell('jump', q); }
       if (car.parked && !q.in) { q.in = true; q.stops++; tell('stop', q); } else if (!car.parked) q.in = false;
-      const m = Math.floor(car.progress / MARK); if (go) while (q.mark < m) q.marks[++q.mark] = race.time;
+      const m = Math.floor(car.progress / MARK) + EARLY; if (go) while (q.mark < m) q.marks[++q.mark] = race.time;
       if (q.done || !go) { q.seen = car.lap; continue; }
       if (car.lap > q.seen) { q.seen = car.lap; const now = race.time - (car.remote ? 0 : Math.min(dt, car.time || 0)); if (car.lap > 1) { const t = now - q.from; q.laps.push(t); if (!q.best || t < q.best) q.best = t; tell('lap', q, { t }); } q.from = car.lap > 1 ? now : 0; if (car.lap > laps || race.flag && car.lap > 1) finish(q, now); }
     }
@@ -57,7 +57,7 @@ export function createRace(c, { player = null, rivals = 11, laps = 3, level = 'n
   /** Entries in order: finishers by laps and time with penalties, then everybody else by distance. */
   race.order = () => [...race.field].sort((a, b) => a.done && b.done ? b.laps.length - a.laps.length || full(a) - full(b) : a.done !== b.done ? (a.done ? -1 : 1) : b.car.progress - a.car.progress);
   /** Seconds between two cars on the road, measured where the one behind has just been; laps when it is more than one. */
-  race.gap = (ahead, behind) => { const m = Math.min(behind.mark, ahead.mark); if (m < 0) return Math.max(0, ahead.car.progress - behind.car.progress) / 60; return Math.max(0, behind.marks[m] - ahead.marks[m]); };
+  race.gap = (ahead, behind) => { const m = Math.min(behind.mark, ahead.mark), a = ahead.marks[m], b = behind.marks[m]; return a === undefined || b === undefined ? Math.max(0, ahead.car.progress - behind.car.progress) / Math.max(20, behind.car.v) : Math.max(0, b - a); };
   race.behind = (ahead, q) => Math.floor((ahead.car.progress - q.car.progress) / L);
   return race;
 }

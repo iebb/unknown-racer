@@ -21,16 +21,24 @@ function study(c) {
 /** Which side the pits are on, 0 without any, and where the lane begins. */
 const pitsOf = c => { const lane = c.points.filter(p => p.pit).sort((a, b) => a.pit.u - b.pit.u); return lane.length ? { side: Math.sign(lane[0].pit.off), entry: lane[0].s, home: lane.findLast(p => p.pit.home)?.pit.u ?? 1e9 } : { side: 0, entry: 0, home: 1e9 }; };
 
+const apart = (a, b, L) => { let d = (a - b) % L; if (d > L / 2) d -= L; if (d < -L / 2) d += L; return d; };
+/** In the pit lane: queue behind the car in front. Changes the controls in place. */
+export function queue(c, car, I, cars) {
+  for (const o of cars) { if (o === car || o.away || o.parked) continue; const g = apart(o.progress, car.progress, c.length); if (g > 1 && g < 60 && Math.abs(o.lat - car.lat) < 1.9 && Math.abs(o.z - car.z) < 4) { const room = g - LONG - 1.6, t = room > 0 ? Math.sqrt(o.v * o.v + 2 * 7 * room) : Math.max(0, o.v - 1); if (car.v > t) { I.gas = 0; I.brake = Math.max(I.brake, clamp((car.v - t) / 2, .1, 1)); } } } return I;
+}
+/** Is somebody driving past the box right now? */
+export const passing = (c, car, cars) => cars.some(o => { if (o === car || o.away || o.parked || !o.pit) return false; const g = apart(o.progress, car.progress, c.length); return g > -26 && g < 5; });
+
 export function createPilot(c, drive, { seed = '', pace = 1, push = 1, slips = .2, nerve = .7, box = .5, pitLap = 0 } = {}) {
   const P = c.points, n = P.length, L = c.length, car = drive.car, road = study(c), pits = pitsOf(c), r = rngFrom('pilot' + seed + c.seed), me = { goal: 0, dev: 0, crew: null, merge: 0, pitLap, pace, stuck: 0, resets: 0, slip: null, calm: false };
-  let clock = r() * .06, cap = 99, aim = 99, piece = -1, mood = 1, lapNo = -1, guard = null;
+  let age = 0, blocked = 0, clock = r() * .06, cap = 99, aim = 99, piece = -1, mood = 1, lapNo = -1, guard = null;
   const lane = (i, dev) => clamp(P[(i % n + n) % n].line + dev, -SIDE, SIDE);
   /** Speed for sample i when `dev` metres off the line: the lane's own curve decides, not the line's. */
   const speed = (i, dev) => { const p = P[i], o = lane(i, dev), d = Math.abs(o - p.line); if (d < .5) return p.lv; const kk = Math.abs(road.k[i] / (1 - clamp(road.k[i] * o, -.6, .6))) - .00135, v = kk <= 0 ? 94 : Math.sqrt(1.7 * G * (1 + Math.min(.5, Math.abs(p.bank) * .9)) / kk), w = Math.min(1, (d - .5) / 1.8); return p.lv * (1 - w) + Math.min(p.lv * .995, v) * w; };
   const toPits = () => (((pits.entry - car.progress) % L) + L) % L;
   /** Where another car will be across the road some samples on: out of the pits onto their side, into the pits, or along its own lane. */
   const across = (o, od, m) => { const p = P[(o.i + m) % n]; return o.pit ? (p.pit ? p.pit.off : pits.side * 3.6) : o.boxing ? o.boxing * 3.8 : o.v < 12 ? o.lat : lane(o.i + m, od); };
-  const arc = (a, b) => { let d = (a - b) % L; if (d > L / 2) d -= L; if (d < -L / 2) d += L; return d; };
+  const arc = (a, b) => apart(a, b, L);
 
   function plan(cars) {
     const v = Math.max(car.v, 4), i = car.i, far = 24 + v * 1.7, near = []; for (const o of cars) { if (o === car || o.away || o.parked) continue; const g = arc(o.progress, car.progress); if (g > -16 - Math.max(0, o.v - v) * 3 && g < far && Math.abs(o.z - car.z) < 5 && !(o.pit && P[o.i].pit?.u < pits.home)) near.push({ o, g, dev: o.lat - P[o.i].line }); }
@@ -53,13 +61,14 @@ export function createPilot(c, drive, { seed = '', pace = 1, push = 1, slips = .
       }
       if (cost < best) { best = cost; goal = dev; }
     }
-    if (car.v < 14 && car.progress < 0 && car.progress > -L) goal = me.dev; me.goal = goal;
+    if (age < 2) goal = me.dev; me.goal = goal;      // off the line everybody goes straight first
 
     // speed: every sample ahead down to where braking would have to start now
     let top = 99; const skill = me.pace * mood * (me.slip ? me.slip.pace : 1) * Math.sqrt(clamp(car.grip, .7, 1.01)); aim = 99; for (let j = 1; j < 100; j += j < 12 ? 1 : 3) { const q = (i + j) % n, dist = Math.max(0, j * 4 - 3 - v * .03), t = speed(q, Math.abs(j * 4) < v * 1.2 ? me.dev : me.goal) * skill, u = Math.sqrt(t * t + 2 * 15 * dist); if (u < top) top = u; if (dist > v * 4) break; } aim = top;
     // the car in front in my lane
-    cap = 99; for (const { o, g } of near) { if (g < 1.5) continue; const mine = Math.min(Math.abs(car.lat - o.lat), Math.abs(lane(o.i, me.dev) - o.lat)), heading = Math.abs(lane(o.i, me.goal) - o.lat); const width = g < LONG + 1 ? 1.95 : 2.2; if (mine > width && heading > width) continue; if (mine > width && g < LONG + 1) continue;
-      const room = g - LONG - .9 - car.v * (.05 - .025 * nerve); if (heading > 2.5 && room > 6) continue; cap = Math.min(cap, room > 0 ? Math.sqrt(o.v * o.v + 2 * (10 + clamp((v - o.v) * .2, 0, 7)) * room) : Math.max(0, o.v + room * 1.6)); }
+    cap = 99; for (const { o, g } of near) { if (g < 1.5) continue; const mine = Math.min(Math.abs(car.lat - o.lat), Math.abs(lane(o.i, me.dev) - o.lat)), heading = Math.abs(lane(o.i, me.goal) - o.lat); const width = g < LONG + 1 ? 1.95 : 2.2; if (mine > width && heading > width) continue; if (mine > width && g < LONG + 1) continue; const still = o.v < 3;
+      const room = g - LONG - (still ? 7.5 : .9) - car.v * (.05 - .025 * nerve); if (heading > 2.4 && room > 2 && (width - mine) / quick < room / Math.max(1, v - o.v) * .85) continue;      // out of the lane before getting there
+      let t = room > 0 ? Math.sqrt(o.v * o.v + 2 * (10 + clamp((v - o.v) * .2, 0, 7)) * room) : Math.max(0, o.v + room * 1.6); if (still && heading > 2.1 && g > LONG + .3) t = Math.max(t, 4.5); cap = Math.min(cap, t); }      // a stopped car is passed at a walk if need be
   }
 
   /** Small human errors: braking too late and running wide, missing an apex, a clumsy exit. */
@@ -71,12 +80,12 @@ export function createPilot(c, drive, { seed = '', pace = 1, push = 1, slips = .
   me.think = (cars, dt) => {
     const v = car.v, lying = P[car.i].pit; if (!me.crew && lying?.wall && Math.abs(car.lat) > lying.w && car.lat * lying.off > 0) { me.crew = pitCrew(c, 0, box); if (me.crew) me.crew.state = 'out'; }      // pushed into the pit lane: drive through it
     if (me.crew || pitLap && car.lap === pitLap && !me.done) {
-      if (!me.crew) { me.crew = pitCrew(c, 2.2 + r() * 1.1, box); if (me.crew) me.crew.busy = () => me.crew.wait > -6 && cars.some(o => o !== car && !o.away && !o.parked && o.pit && arc(o.progress, car.progress) > -26 && arc(o.progress, car.progress) < 5); else me.done = true; }
+      if (!me.crew) { me.crew = pitCrew(c, 2.2 + r() * 1.1, box); if (me.crew) me.crew.busy = () => me.crew.wait > -6 && passing(c, car, cars); else me.done = true; }
       const I = me.crew?.step(car, dt); car.boxing = me.crew?.state === 'in' ? pits.side : 0; if (me.crew?.state === 'done') { me.crew = null; me.done = true; me.merge = 7; me.dev = me.goal = car.lat - P[car.i].line; }
-      if (I) { for (const o of cars) { if (o === car || o.away || o.parked) continue; const g = arc(o.progress, car.progress); if (g > 1 && g < 60 && Math.abs(o.lat - car.lat) < 1.9 && Math.abs(o.z - car.z) < 4) { const room = g - LONG - 1.6, t = room > 0 ? Math.sqrt(o.v * o.v + 2 * 7 * room) : Math.max(0, o.v - 1); if (v > t) { I.gas = 0; I.brake = Math.max(I.brake, clamp((v - t) / 2, .1, 1)); } } } me.stuck = 0; return I; }
+      if (I) { me.stuck = 0; return queue(c, car, I, cars); }
     }
     if (!car.boxing !== !(pitLap && !me.done && car.lap === pitLap && toPits() < 250)) car.boxing = car.boxing ? 0 : pits.side;      // everybody can see who is about to stop
-    me.merge = v > P[car.i].lv * .8 ? 0 : me.merge - dt; clock -= dt; if (car.lap !== lapNo) { lapNo = car.lap; mood = 1 + (r() - .5) * .012; } if (me.slip && (me.slip.t -= dt) < 0) me.slip = null;
+    me.merge = v > P[car.i].lv * .8 ? 0 : me.merge - dt; age += dt; clock -= dt; if (car.lap !== lapNo) { lapNo = car.lap; mood = 1 + (r() - .5) * .012; } if (me.slip && (me.slip.t -= dt) < 0) me.slip = null;
     if (clock <= 0) { clock += .066; err(); plan(cars); }
     const quick = 1.3 + Math.min(2.6, v * .055); me.dev += clamp(me.goal - me.dev, -quick * dt, quick * dt);
     // steer at a point on the lane ahead
@@ -87,7 +96,7 @@ export function createPilot(c, drive, { seed = '', pace = 1, push = 1, slips = .
     if (Math.abs(wrap(car.h - p.h)) > .9) { I.gas = v < 6 ? .6 : 0; I.brake = v > 8 ? 1 : 0; }      // pointing the wrong way: turn round gently
     if (car.off) I.gas = Math.min(I.gas, .7);
     // no progress for a while: back to the middle of the road, where there is room
-    me.stuck = Math.abs(v) < 1.2 && cap > 3 ? me.stuck + dt : Math.max(0, me.stuck - dt * 2); if (me.stuck > 3.5) { for (const lat of [0, 3.5, -3.5]) { const q = P[car.i], x = q.x - Math.sin(q.h) * lat, y = q.y + Math.cos(q.h) * lat; if (cars.some(o => o !== car && !o.away && Math.hypot(o.x - x, o.y - y) < 7)) continue; drive.recover(car.i, lat); me.dev = me.goal = lat - q.line; me.stuck = 0; me.resets++; break; } }
+    me.stuck = Math.abs(v) < 1.2 && cap > 3 ? me.stuck + dt : Math.max(0, me.stuck - dt * 2); blocked = Math.abs(v) < 1.2 ? blocked + dt : 0; if (blocked > 8) me.stuck = 9; if (me.stuck > 3.5) { blocked = 0; for (const k of [0, 1, 2, 3, 4, 5, 6, 7, 8]) { const lat = [0, 3.5, -3.5][k % 3], at = (car.i + Math.floor(k / 3) * 3) % n, q = P[at], x = q.x - Math.sin(q.h) * lat, y = q.y + Math.cos(q.h) * lat; if (cars.some(o => o !== car && !o.away && Math.hypot(o.x - x, o.y - y) < 7)) continue; drive.recover(at, lat); me.dev = me.goal = lat - q.line; me.stuck = 0; me.resets++; break; } }
     return I;
   };
   me.dev = me.goal = car.lat - P[car.i].line; return me;
