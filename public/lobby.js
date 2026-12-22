@@ -16,6 +16,7 @@
 //   lobby.close()              hide it; the room stays
 // Before showing another circuit while net.room is set, and when the driver gives up in a race, call net.leave().
 import { cleanName, describe, LETTERS, MOST_LAPS } from './net.js';
+import { address as path, tidy } from './link.js';
 
 const make = (tag, props = {}, ...kids) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(props)) k.startsWith('aria-') || k === 'role' ? e.setAttribute(k, v) : (e[k] = v); e.append(...kids); return e; };
 const button = (text, cls, onclick) => make('button', { type: 'button', className: cls, textContent: text, onclick });
@@ -23,7 +24,7 @@ export const lapTime = ms => `${Math.floor(ms / 60000)}:${(ms % 60000 / 1000).to
 
 export function createLobby({ root, net, circuit, link = () => location.href, onStart = () => {}, onEnd = () => {}, onLeave = () => {}, onCircuit }) {
   const C = () => (typeof circuit === 'function' ? circuit() : circuit); let invited = '', busy = false, trouble = null, copied = 0, wish = 0, wished = 0;
-  const address = (code, c) => { const u = new URL(c ? location.pathname : link(), location.href); if (c) { u.search = new URLSearchParams({ seed: c.seed, corners: c.corners }); if (c.world !== 'mixed') u.searchParams.set('world', c.world); if (c.land !== 'any') u.searchParams.set('land', c.land); } u.searchParams.set('room', code); return u.href; };
+  const address = (code, c) => { const u = new URL(c ? path(tidy(c)) : link(), location.href); u.searchParams.set('room', code); return u.href; };
 
   // ---- outside a room
   const name = make('input', { type: 'text', maxLength: 16, autocomplete: 'off', spellcheck: false, placeholder: 'Shown to the others' }), codeIn = make('input', { type: 'text', maxLength: 5, autocomplete: 'off', autocapitalize: 'characters', spellcheck: false, className: 'code', 'aria-label': 'Room code' });

@@ -23,13 +23,27 @@ export function tidy(o = {}) {
   return { v: v >= 1 && v < 1e4 ? v : 1, seed: String(o.seed ?? '').trim().slice(0, 40), corners, world, land: suits(land, world) ? land : 'any', time: TIMES.includes(o.time) ? o.time : 'any', move };
 }
 export const read = search => tidy(Object.fromEntries(new URLSearchParams(search)));
-/** The query of a link; whatever is as usual is left out. */
+// The address of a circuit is a path: kind of circuit, number of corners, seed, and then whatever is not as usual, in any order:
+//   /street/12/monza   /street/12/monza/harbour/night   /mixed/14/q3/7.120.-45/v1
+// Paths came with version 2 of the generator, so one without a version means that. Links with a query are older and still work.
+const FIRST = 2, SEED = s => (/^(\.{1,2}$|~)/.test(s) ? '~' : '') + s;       // a browser would take . and .. for folders
+export function address({ v, seed, corners, world, land, time, move }) {
+  return `/${[world, corners, encodeURIComponent(SEED(seed)), land !== 'any' && land, time !== 'any' && time, move, v !== FIRST && `v${v}`].filter(Boolean).join('/')}`;
+}
+/** The circuit an address stands for, whichever way it was written. A path with one word is a seed: /monza */
+export function find(path, search = '') {
+  if (/[?&](seed|corners|world)=/.test(search)) return read(search); const word = s => { try { return decodeURIComponent(s); } catch { return s; } }, [world, corners, seed, ...more] = path.split('/').filter(Boolean).map(word), o = { v: FIRST }; if (world === undefined) return tidy();
+  if (!WORLDS.includes(world)) return tidy(corners === undefined && !/\.html?$/.test(world) ? { ...o, seed: world.replace(/^~/, '') } : {}); Object.assign(o, { world, corners, seed: (seed ?? '').replace(/^~/, '') });
+  for (const q of more) if (/^v\d+$/.test(q)) o.v = q.slice(1); else if (/^\d+\./.test(q)) o.move = q; else if (q !== 'any' && TIMES.includes(q)) o.time = q; else if (LANDS.includes(q)) o.land = q; return tidy(o);
+}
+/** The query of an older link; whatever is as usual is left out. Best laps and the library go by it. */
 export function write({ v, seed, corners, world, land, time, move }) {
   const q = new URLSearchParams({ seed, corners }); if (world !== 'mixed') q.set('world', world); if (land !== 'any') q.set('land', land); if (time !== 'any') q.set('time', time); if (move) q.set('move', move); if (v > 1) q.set('v', v); return `?${q}`;
 }
 /** What somebody typed or pasted as a seed: a word, or a whole link with all its settings. */
 export function typed(text, now) {
   const s = text.trim(), at = s.indexOf('?'); if (at >= 0 && /[?&]seed=/.test(s)) return read(s.slice(at).split('#')[0]);
+  const path = new RegExp(`^(?:(?:https?://)?[^/\\s]+)?(/(?:${WORLDS.join('|')})/\\d+/[^?#]+)`).exec(s); if (path) return find(path[1]);
   return tidy({ ...now, v: VERSION, seed: s, move: '' });
 }
 /** The circuit of the day, the same for everybody on that date (counted in UTC). */

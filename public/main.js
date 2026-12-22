@@ -2,7 +2,7 @@ import { NIGHT, nightify } from './night.js';
 import * as THREE from 'three';
 import { OrbitControls } from './vendor/OrbitControls.js';
 import { prepare, generate, alter, VERSION } from './generator.js';
-import { read, write, typed, suits, moves } from './link.js';
+import { find, address, write, typed, suits, moves } from './link.js';
 import { createEditor } from './edit.js';
 import { createLibrary, openLibrary } from './library.js';
 import { buildWorld } from './world.js';
@@ -100,7 +100,7 @@ const newSeed = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), b =>
 const cities = $('cities'); function terrains() { const land = $('land'), was = land.value; if (S.world === 'country' || S.world === 'airport') cities.remove(); else if (!cities.isConnected) land.append(cities); if (land.value !== was) land.value = 'any'; if (!suits(S.land, S.world)) S.land = 'any'; }
 /** Takes over the settings of a link, a saved circuit or a preset, and shows them in the menus. */
 function adopt(o) { Object.assign(S, o); $('world').value = S.world; terrains(); $('land').value = S.land; $('count').value = S.corners; $('countOut').value = S.corners; $('seed').value = S.seed; }
-const readUrl = () => adopt(read(location.search)), link = () => location.pathname + write(S);
+const readUrl = () => adopt(find(location.pathname, location.search)), link = () => address(S);
 /** The generator that made the laps of this version: today's, or the copy that was kept of an older one. */
 const makers = new Map(); function maker(v) {
   if (v === VERSION) return { generate, alter, db }; if (!makers.has(v)) makers.set(v, (async () => { const [m, res] = await Promise.all([import(`./gen/${v}/generator.js`), fetch(`gen/${v}/corners.json`)]); if (!res.ok) throw new Error('missing'); return { generate: m.generate, alter: m.alter, db: m.prepare(await res.json()) }; })()); return makers.get(v);
@@ -274,7 +274,7 @@ function showLine(at) {
     for (const e of [0, 1]) { const v = onRoad(p, p.line + (e ? -.55 : .55), .19), m = k * 2 + e; a.setXYZ(m, v.x, v.y, v.z); b.setXYZW(m, hue.r, hue.g, hue.b, fade); t.setXY(m, s, e); }
   } a.needsUpdate = b.needsUpdate = t.needsUpdate = true;
 }
-const bestKey = (o = S) => `randomgp:${location.pathname}${write({ ...o, time: 'any' })}`;
+const bestKey = (o = S) => `randomgp:/${write({ ...o, time: 'any' })}`;
 /** Into the car. The menu asks what to drive; begin() starts it. */
 function enter() {
   if (!C) return; edit(false); select(-1); setView('orbit'); S.view = 'drive'; fly = null; controls.enabled = false; controls.autoRotate = false;

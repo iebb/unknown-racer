@@ -1,7 +1,7 @@
 // Links, seeds, saved circuits and presets, without a browser. node test/library.mjs
 import { readFileSync } from 'node:fs';
 import { prepare, generate, VERSION, CORNERS } from '../public/generator.js';
-import { read, write, typed, daily, tidy, suits, moves, moveText, WORLDS, LANDS, TIMES } from '../public/link.js';
+import { read, write, find, address, typed, daily, tidy, suits, moves, moveText, WORLDS, LANDS, TIMES } from '../public/link.js';
 import { createLibrary, outline, describe, PRESETS } from '../public/library.js';
 let n = 0, bad = 0; const ok = (v, what) => { n++; if (!v) { bad++; console.log('FAIL', what); } }, eq = (a, b, what) => ok(JSON.stringify(a) === JSON.stringify(b), `${what}: ${JSON.stringify(a)} is not ${JSON.stringify(b)}`);
 const shelf = (room = 1e9) => { const m = new Map(); return { m, get: k => m.get(k) ?? null, set: (k, v) => { if (v.length <= room) m.set(k, v); } }; };
@@ -14,6 +14,10 @@ const now = tidy({ v: 1, seed: 'old', corners: 20, world: 'street', land: 'marin
 eq(daily(new Date('2027-01-02T23:59:00Z')), daily(new Date('2027-01-02T00:00:00Z')), 'one circuit a day'); { const c = new Set(); for (let d = 0; d < 400; d++) { const o = daily(new Date(Date.UTC(2027, 0, 1 + d))); ok(o.corners >= 8 && o.corners <= 24, 'corners of the day'); c.add(o.corners); } ok(c.size === 17, 'every number of corners comes up'); }
 
 // corners that were dragged elsewhere travel with the link; nothing else gets in that way
+// ---- addresses: a path for every circuit, there and back, through what a browser makes of it
+for (const seed of ['monza', 'Ä b&c=1?#%+', '.', '..', '~', '~x', 'a/b', '\\', '%41', 'main.js', 'v3', 'night', '42', '東京', '🏁 gp']) for (const [i, world] of WORLDS.entries()) for (const v of [1, 2, 7]) { const land = LANDS.filter(l => suits(l, world))[i * 3 % 5], o = tidy({ v, seed, corners: 5 + i, world, land, time: TIMES[i % 3], move: i % 2 ? '3.120.-45_4.-30.60' : '' }), u = new URL(address(o), 'https://x.y'); eq(find(u.pathname, u.search), o, `the address of ${seed}`); eq(typed(u.href, tidy()), o, `a pasted address of ${seed}`); }
+eq(address(tidy({ v: 2, seed: 'monza', corners: 12, world: 'street' })), '/street/12/monza', 'a plain address'); eq(address(tidy({ v: 2, seed: 'monza', corners: 12, world: 'street', land: 'harbour', time: 'night' })), '/street/12/monza/harbour/night', 'a longer one'); eq(find('/street/12/monza/night/harbour'), find('/street/12/monza/harbour/night'), 'in any order');
+eq(find('/', '?seed=q3&corners=16&world=country'), read('?seed=q3&corners=16&world=country'), 'an old link'); eq(find('/monza'), tidy({ v: 2, seed: 'monza' }), 'only a seed'); eq(find('/').seed, '', 'the front page'); eq(find('/index.html').seed, '', 'the page by its file name'); ok(find('/street/12/%E0%A4%A').seed, 'a broken address'); eq(find('/street/999/a/<b>/v0'), tidy({ v: 0, seed: 'a', world: 'street' }), 'nonsense in an address'); eq(typed('unknown.ieb.app/semi/9/q', tidy()).world, 'semi', 'pasted without https');
 { const o = tidy({ seed: 'm', corners: 12, move: '7.-30.60_3.120.-45' }); eq(o.move, '3.120.-45_7.-30.60', 'in lap order'); eq(read(write(o)), o, 'moved corners and back'); ok(write(o).endsWith('&move=3.120.-45_7.-30.60'), 'readable in the link'); eq(moves(o.move), [[3, 120, -45], [7, -30, 60]], 'as numbers'); eq(moves(''), [], 'none'); eq(moveText([[2, 0, 0], [5, .2, -.4], [4, 10.4, 3]]), '4.10.3', 'a corner that is back home is no move');
   for (const k of ['x', '3.1', '3.1.2_', '3.1e3.2', '99.10.10', '0.10.10', '13.10.10', '3.9999.1', '3.1.1&seed=q', '<b>', '3.0.0', '3.1.1_'.repeat(900) + '3.1.1']) eq(tidy({ seed: 'm', corners: 12, move: k }).move, '', 'refuses ' + k.slice(0, 20)); eq(typed('other', o).move, '', 'another seed starts afresh'); eq(tidy({ move: [3, 1, 2] }).move, '', 'not a text'); }
 

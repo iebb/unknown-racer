@@ -6,7 +6,7 @@
 //
 // Only the settings of a circuit are kept, never the road itself: they build the same lap every time (see VERSION in generator.js).
 import { PLACES } from './settings.js';
-import { tidy, write, typed, daily } from './link.js';
+import { tidy, write, address, typed, daily } from './link.js';
 
 const KEY = 'circuits', OWN = 'presets', FORMAT = 'unknown-racer', MOST = 500;
 export const PRESETS = [
@@ -83,16 +83,16 @@ export async function openLibrary(lib, { now, build, best, tab = lib.circuits().
       ...(drop ? [make('button', { type: 'button', className: 'quiet bin', textContent: '×', title: 'Remove', 'aria-label': `Remove ${name}`, onclick: drop })] : []));
   };
   const tabs = make('div', { className: 'levels', role: 'group', 'aria-label': 'Library' }, ...[['saved', 'Saved circuits'], ['presets', 'Presets']].map(([id, textContent]) => make('button', { type: 'button', textContent, id: `tab-${id}`, onclick: () => { tab = id; say(''); draw(); } })));
-  const here = location.origin + location.pathname;
+  const here = location.origin;
   function saved() {
     const own = lib.circuits(), file = make('input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: async () => { const f = file.files[0]; if (!f) return; let word; try { if (f.size > 5e6) throw new Error('This file is too large.'); const n = lib.unpack(await f.text()); word = n.circuits || n.presets ? `Added ${[n.circuits && `${n.circuits} circuit${n.circuits > 1 ? 's' : ''}`, n.presets && `${n.presets} preset${n.presets > 1 ? 's' : ''}`].filter(Boolean).join(' and ')}.` : 'Everything in this file was here already.'; } catch (e) { word = e.message; } draw(); say(word); } });
-    return [own.length ? make('ul', {}, ...own.map(q => { const t = best(q); return row({ name: q.name, about: [q.length ? `${(q.length / 1000).toFixed(2)} km` : '', describe(q), t ? `best lap ${t}` : ''].filter(Boolean).join(', '), picture: drawing(q.shape), label: `Open ${q.name}`, open: () => pick(q), copy: here + write(q), drop: () => { lib.drop(q); draw(); say(`${q.name} is removed.`, () => { lib.add(q); draw(); say(''); }); } }); }))
+    return [own.length ? make('ul', {}, ...own.map(q => { const t = best(q); return row({ name: q.name, about: [q.length ? `${(q.length / 1000).toFixed(2)} km` : '', describe(q), t ? `best lap ${t}` : ''].filter(Boolean).join(', '), picture: drawing(q.shape), label: `Open ${q.name}`, open: () => pick(q), copy: here + address(q), drop: () => { lib.drop(q); draw(); say(`${q.name} is removed.`, () => { lib.add(q); draw(); say(''); }); } }); }))
       : make('p', { className: 'none', textContent: 'No circuits yet. Press Save below a circuit to keep it here, in this browser.' }),
     make('div', { className: 'foot' }, make('button', { type: 'button', textContent: 'Save to a file', disabled: !own.length && !lib.presets().length, onclick: () => { const url = URL.createObjectURL(new Blob([lib.pack()], { type: 'application/json' })); make('a', { href: url, download: 'circuits.json' }).click(); setTimeout(() => URL.revokeObjectURL(url), 60000); } }), make('button', { type: 'button', textContent: 'Add from a file', onclick: () => file.click() }), file)];
   }
   function presets() {
-    const today = daily(), name = make('input', { type: 'text', maxLength: 40, required: true, placeholder: 'Name', 'aria-label': 'Name of the preset', autocomplete: 'off' }), one = (q, drop) => row({ name: q.name, about: q.about || describe(q), label: `New circuit: ${q.name}`, open: () => pick(typed('', q)), copy: here + write({ ...q, seed: '' }).replace('seed=&', ''), drop });
-    return [make('ul', {}, row({ name: 'Circuit of the day', about: `Seed ${today.seed}, the same for everybody`, label: 'Open the circuit of the day', open: () => pick(today), copy: here + write(today) }),
+    const today = daily(), name = make('input', { type: 'text', maxLength: 40, required: true, placeholder: 'Name', 'aria-label': 'Name of the preset', autocomplete: 'off' }), one = (q, drop) => row({ name: q.name, about: q.about || describe(q), label: `New circuit: ${q.name}`, open: () => pick(typed('', q)), copy: here + address({ ...q, seed: '' }).replace('seed=&', ''), drop });
+    return [make('ul', {}, row({ name: 'Circuit of the day', about: `Seed ${today.seed}, the same for everybody`, label: 'Open the circuit of the day', open: () => pick(today), copy: here + address(today) }),
       ...lib.presets().map(q => one(q, () => { lib.dropPreset(q); draw(); say(`${q.name} is removed.`, () => { lib.addPreset(q); draw(); say(''); }); })), ...PRESETS.map(q => one(q))),
     make('form', { className: 'foot', onsubmit: e => { e.preventDefault(); const kept = lib.addPreset({ ...now, name: name.value }); draw(); say(kept ? 'The preset is saved.' : 'This browser would not save it.'); } }, make('p', { textContent: `Your settings now: ${describe(now)}` }), name, make('button', { type: 'submit', textContent: 'Save as preset' }))];
   }
