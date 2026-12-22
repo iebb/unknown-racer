@@ -67,7 +67,7 @@ export function planPark(site) {
   const lead = b => [spot(b, 0, -b.d / 2), door(b)]; { const q = lead(gate); paths.push(q); net.push(q[1]); }
   const join = () => { for (let again = 0; joined.size < rides.length;) {
     let next = null, d = 1e9; for (const b of rides) if (!joined.has(b) && !lost.has(b)) { const [x, y] = door(b); for (const q of net) { const e = sq(q[0] - x) + sq(q[1] - y); if (e < d * d) { d = Math.sqrt(e); next = b; } } } if (!next) { if (again === joined.size) break; again = joined.size; lost.clear(); continue; }      // what could not be reached before may be near the network now
-    const got = way.find([door(next)], net); if (!got || got.cost > 6000) { lost.add(next); continue; } joined.add(next);
+    const got = way.find([door(next)], net); if (!got || got.cost > 2400) { lost.add(next); continue; } joined.add(next);
     for (const { l } of got.used) if (!bridges.includes(l)) { bridges.push(l); l.cost = 20; for (const o of links) if (!bridges.includes(o) && (bridges.length > 2 + big || Math.hypot(o.x - l.x, o.y - l.y) < 420)) o.cost = 1e7; }
     got.legs[0].unshift(spot(next, 0, -next.d / 2)); for (const leg of got.legs) { paths.push(leg); grow(leg); }
   } }; join();
@@ -91,8 +91,8 @@ export function planPark(site) {
   let lines = paths.map(q => { const own = rides.filter(b => beside(b, ...q[0]) < .3 || beside(b, ...q.at(-1)) < .3), e = even(q, 3).map(p => shove(...p, own)), m = e.length, loose = e.map(([x, y]) => { let d = 1e9; for (const o of ends) d = Math.min(d, sq(o[0] - x) + sq(o[1] - y)); return Math.max(0, Math.min(1, (Math.sqrt(d) - 2.5) / 14)); });
     let s = e.map(p => [...p]); for (let t = 0; t < 26; t++) for (let i = 1; i < m - 1; i++) { const p = s[i], x = p[0] + ((s[i - 1][0] + s[i + 1][0]) / 2 - p[0]) * .6 * loose[i], y = p[1] + ((s[i - 1][1] + s[i + 1][1]) / 2 - p[1]) * .6 * loose[i]; if (loose[i] && (t < 5 ? tight(x, y) : good(x, y))) s[i] = shove(x, y, own); } if (!safe(s, e)) s = e; if (m < 24) return s;
     const ph = r() * TAU, amp = 1.6 + r() * 1.6, wave = 13 + r() * 7, out = s.map(([x, y], i) => { const a = s[Math.max(0, i - 1)], b = s[Math.min(m - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, t = loose[i], o = amp * t * t * (Math.sin(i * TAU / wave + ph) + .4 * Math.sin(i * TAU / wave * .37)); return t ? shove(x - (b[1] - a[1]) / l * o, y + (b[0] - a[0]) / l * o, own) : [x, y]; }); return out.every(([x, y], i) => !loose[i] || good(x, y)) && safe(out, s) ? out : s; });
-  /** Where paths meet or turn: a small round place, so that no path ends in a blunt edge. */
-  const nodes = []; for (const [x, y] of ends) if (rides.every(b => beside(b, x, y) > 1) && nodes.every(o => Math.hypot(o.x - x, o.y - y) > 1.5)) nodes.push({ x, y, r: PATH.half + 1 });
+  /** Where paths meet or arrive at a ride: a small round place, so that no path ends in a blunt edge. */
+  const nodes = []; for (const [x, y] of ends) if (nodes.every(o => Math.hypot(o.x - x, o.y - y) > 1.5)) nodes.push({ x, y, r: PATH.half + 1 });
   lines = lines.map(q => { const own = rides.filter(b => beside(b, ...q[0]) < .3 || beside(b, ...q.at(-1)) < .3); for (let t = 0; t < 4; t++) q = even(q, 1.5).map((p, i, l) => (i && i < l.length - 1 ? shove(...p, own) : p)); return even(q, 3); }); const bins = new Map(), key = (x, y) => Math.floor(x / 12) * 65536 + Math.floor(y / 12); lines.forEach(q => even(q, 1).forEach(p => { const k = key(p[0], p[1]), l = bins.get(k); l ? l.push(p) : bins.set(k, [p]); }));
   /** Distance to the middle of the nearest footpath, up to 12 m. */
   const pathGap = (x, y) => { let d = 144; for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const p of bins.get(key(x + i * 12, y + j * 12)) || []) d = Math.min(d, sq(p[0] - x) + sq(p[1] - y)); return Math.sqrt(d); };

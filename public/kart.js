@@ -6,7 +6,7 @@ import { even } from './routes.js';
 import { spot, local, laneOut } from './ground.js';
 import { wantsPark } from './park.js';
 
-const ODDS = { country: .62, airport: .5 }, WIDE = 8, EDGE = 5, STRIP = 47;            // width of the track, verge round the field, depth of the paddock strip
+const ODDS = { country: .62, airport: .44 }, WIDE = 8, EDGE = 5, STRIP = 47;            // width of the track, verge round the field, depth of the paddock strip
 export const KART = { wide: WIDE, apart: 14 };
 /** Field sizes, and how many cells the layout is woven from. */
 const SIZES = [{ W: 198, D: 126, nx: 6, ny: 4 }, { W: 226, D: 104, nx: 7, ny: 3 }, { W: 178, D: 130, nx: 5, ny: 4 }];
@@ -74,11 +74,13 @@ export function planKarting(site, funfair = null) {
   // ---- paddock: awnings in two rows, the clubhouse with its terrace, a car park, the gate and the lane that leads to it
   const club = { u: wing * s.W * .2, v: home2 - 36, w: 34, d: 12 }, tents = [], cars = [], park = { u: -wing * s.W * .2, v: home2 - 38.5, w: 82, d: 17 }; for (let row = 0; row < 2; row++) for (let i = -7; i <= 7; i++) { if (row && Math.abs(i * 8.2 - club.u) < 25) continue; if (Math.abs(i) !== 0) tents.push({ u: i * 8.2, v: home2 - 17.4 - row * 8.6, hue: (i + 7 + row * 3) % 6 }); }
   for (const row of [-1, 1]) for (let i = 0; i < 28; i++) if (r() < .72) cars.push({ u: park.u + (i - 13.5) * 2.85, v: park.v + row * 5.7, a: row * Math.PI / 2, hue: Math.floor(r() * 8) });
+  // the teams' vans stand side by side on the free end of the paddock
+  const vans = []; for (const v of [home2 - 21, home2 - 35]) for (let u = Math.max(Math.abs(club.u) + 23, 66); u < b.w / 2 - 6; u += 4.3) if (r() < .78) vans.push({ u: wing * u, v, a: r() < .6 ? Math.PI / 2 : -Math.PI / 2, hue: Math.floor(r() * 6) });
   const gateU = local(b, ...road[0])[0], gate = spot(b, gateU, -b.d / 2);
 
   works.add(b); site.reserve(b, 3);
   const A = ['Apex', 'Full Lock', 'Two Stroke', 'Slipstream', 'Redline', 'Late Brake', 'Kerb Hopper', 'Chequers'], B = ['Karting', 'Kart Club', 'Kartodrome', 'Kart Arena'], name = `${A[Math.floor(r() * 8)]} ${B[Math.floor(r() * 4)]}`;
-  return { name, plot: b, size: s, line: pts, length: g.len, step: g.step, near: g.near, bend: g.bend, lane, tyres, masts, tents, club, cars, park, gate: { u: gateU, v: -b.d / 2, x: gate[0], y: gate[1] }, road, home: home2, wide: WIDE };
+  return { name, plot: b, size: s, line: pts, length: g.len, step: g.step, near: g.near, bend: g.bend, lane, tyres, masts, tents, vans, club, cars, park, gate: { u: gateU, v: -b.d / 2, x: gate[0], y: gate[1] }, road, home: home2, wide: WIDE };
 }
 
 /** A dozen karts, each with a pace and a line of its own. One that catches another pulls out and goes by, or waits behind it. */

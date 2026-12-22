@@ -36,9 +36,9 @@ export function drawPark({ c, w, group, after, fine, many, put, V, onLand, flat,
   { const b = K.gate, g = new THREE.Object3D(); g.position.copy(V(b.x, b.y, b.z + .3)); g.rotation.y = b.rot; g.updateMatrixWorld(); M.makeScale(1, 1, 4.8).setPosition(6, 9, 45.2).premultiply(g.matrixWorld); boards.add(K.name.toUpperCase(), 10.7, 1.7, M, '#7a2f8f', '#ffe9a0'); for (const [x, y, z, h, s] of [[-52, 27, -20, 0xff9ad0, 3], [66, 42, 30, 0xffe08a, 2], [-14, 8, 26, 0xff9ad0, 3], [6, 14, 45, 0xffd9f0, 3], [58, 12, 8, 0xffc08a, 3], [-29, 34, -32, 0xff7a5c, 2]]) { const p = g.localToWorld(v3.set(x, y, z)); lights.push([p.x, p.y, p.z, h, s]); } for (let i = -8; i <= 8; i++) if (Math.abs(i * 8.6 - 6) >= 9) { const p = g.localToWorld(v3.set(i * 8.6, 5.2, 40.2)); lights.push([p.x, p.y, p.z, 0xffdf9e]); } }
 
   // ---- footpaths follow the land; where it is steep they have steps
-  const treads = [], ribbon = line => { const T = solid.over(line, onLand, { half: PATH.half, color: PATHWAY, edge: EDGE }); for (let i = 1; i < T.length - 1; i++) if (Math.abs(T[i].rise) > .22) for (const f of [0, .5]) { const a = T[i], b = T[i + 1]; treads.push([a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f, Math.atan2(b.y - a.y, b.x - a.x)]); } };
-  if (K.road) solid.over(K.road, onLand, { half: 2.7, rim: .22, color: 0x6a6f70, edge: 0xb4b2a6, lift: .075, step: 2 });
-  for (const q of K.paths) ribbon(q); for (const q of K.nodes) solid.spread(q.x, q.y, onLand, { r: q.r, color: PATHWAY, edge: EDGE });
+  const treads = [], ribbon = line => { const T = solid.over(line, onLand, { half: PATH.half, color: PATHWAY, edge: EDGE, lift: .15 }); for (let i = 1; i < T.length - 1; i++) if (Math.abs(T[i].rise) > .22) for (const f of [0, .5]) { const a = T[i], b = T[i + 1]; treads.push([a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f, Math.atan2(b.y - a.y, b.x - a.x)]); } };
+  if (K.road) solid.over(K.road, onLand, { half: 2.7, rim: .22, color: 0x6a6f70, edge: 0xb4b2a6, lift: .14, step: 1.5 });
+  for (const q of K.paths) ribbon(q); for (const q of K.nodes) solid.spread(q.x, q.y, onLand, { r: q.r, color: PATHWAY, edge: EDGE, lift: .18 });
 
   // ---- footbridges: a truss over the road, and at each end a stair that turns back on itself behind the barrier
   const ways = K.paths.map(q => ({ q, len: (q.length - 1) * 3 })); K.bridges.forEach((l, nth) => {
