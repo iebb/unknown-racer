@@ -67,7 +67,9 @@ export function layNetwork({ c, E, r, box, height, isCity, waterEdge, airfield =
     const limit = () => { for (let i = Math.max(1, fixed); i < m; i++) z[i] = Math.max(z[i], z[i - 1] - g(i)); for (let i = m - 2; i >= fixed; i--) z[i] = Math.max(z[i], z[i + 1] - g(i + 1)); return !fixed || z[fixed] <= z[fixed - 1] + g(fixed) * 1.05; };
     if (!limit()) return false; for (let t = 0; t < 40; t++) { const w = z.slice(); for (let i = Math.max(1, fixed + 1); i < m - 1; i++) z[i] = Math.max(w[i], (w[i - 1] + w[i + 1]) / 2); } if (!limit()) return false;
     for (let t = 0; t < 4; t++) for (const s of line.stops) { let top = -1e9; const on = i => Math.abs(q[i].s - s.s) < 76; for (let i = 0; i < m; i++) if (on(i)) top = Math.max(top, z[i]); for (let i = 0; i < m; i++) if (on(i)) z[i] = top; if (!limit()) return false; }
-    q.forEach((p, i) => { p.z = z[i]; }); return true;
+    // nobody builds a viaduct as high as a tower, or a station people cannot climb to
+      const rise = i => z[i] - Math.max(q[i].g, -4); if (q.some((_, i) => i >= fixed && rise(i) > 32) || line.stops.some(o => rise(o.i) > 16.5)) return false;
+      q.forEach((p, i) => { p.z = z[i]; }); return true;
   }
   const finish = line => { line.length = line.pts.at(-1).s; line.bins = new Grid(64, line.pts); line.busy ||= []; line.crosses = line.pts.filter((p, i) => p.over !== null && i && line.pts[i - 1].over === null).length; return line; };
   const platform = (line, i, kind, side) => { const p = line.pts[i], st = { kind, x: p.x, y: p.y, h: p.h, side, line, s: p.s, i }; line.stops.push(st); line.busy.push([p.s - 118, p.s + 118]); return st; };
@@ -79,15 +81,15 @@ export function layNetwork({ c, E, r, box, height, isCity, waterEdge, airfield =
   if (urban && chance > .2) {
     const town = P.filter((p, i) => p.place === 'city' && i % 5 === 0); let mx = 0, my = 0; for (const p of town) { mx += p.x / town.length; my += p.y / town.length; }
     const cands = []; for (const p of town) for (const s of [1, -1]) for (const o of [78, 110, 150, 200, 260]) { const x = p.x - Math.sin(p.h) * s * o, y = p.y + Math.cos(p.h) * s * o; if (!inBox(x, y, 170)) continue; const e = site(x, y); if (!e.city || e.water < waterEdge + 45 || lapGap(x, y) < 30) continue; cands.push({ x, y, v: -Math.hypot(x - mx, y - my) / 260 - o / 700 + r() * .5 }); }
-    cands.sort((a, b) => b.v - a.v); const seen = []; let top = null, made = 0; for (const q of cands) { if (seen.length > 22 || made > 9) break; if (seen.some(o => Math.hypot(o.x - q.x, o.y - q.y) < 70)) continue; seen.push(q);
-      for (let t = 0, a0 = r() * .26; t < 12; t++) { const h = a0 + t * Math.PI / 12, side = [1, -1].map(s => [fits(q.x, q.y, h, s, 'central', 20) ? 1 + Math.min(80, lapGap(q.x - Math.sin(h) * s * 60, q.y + Math.cos(h) * s * 60)) : 0, s]).sort((a, b) => b[0] - a[0])[0]; if (!side[0]) continue; const w = whole(q.x, q.y, h, RAIL.half, {}); if (!w) continue; made++; const v = w.v + q.v * 1.1; if (!top || v > top.v) top = { ...w, v, side: side[1] }; } }
-    if (top) { const line = { kind: 'rail', half: RAIL.half, pts: top.pts, stops: [], busy: [] }; measure(line.pts); platform(line, top.mid, 'central', top.side); if (profile(line, RAIL)) { rails.push(finish(line)); stations.push(...line.stops); } }
+    cands.sort((a, b) => b.v - a.v); const seen = [], tops = []; let made = 0; for (const q of cands) { if (seen.length > 22 || made > 9) break; if (seen.some(o => Math.hypot(o.x - q.x, o.y - q.y) < 70)) continue; seen.push(q);
+      for (let t = 0, a0 = r() * .26; t < 12; t++) { const h = a0 + t * Math.PI / 12, side = [1, -1].map(s => [fits(q.x, q.y, h, s, 'central', 20) ? 1 + Math.min(80, lapGap(q.x - Math.sin(h) * s * 60, q.y + Math.cos(h) * s * 60)) : 0, s]).sort((a, b) => b[0] - a[0])[0]; if (!side[0]) continue; const w = whole(q.x, q.y, h, RAIL.half, {}); if (!w) continue; made++; tops.push({ ...w, v: w.v + q.v * 1.1, side: side[1] }); } }
+      tops.sort((a, b) => b.v - a.v); for (const top of tops) { if (rails.length) break; const line = { kind: 'rail', half: RAIL.half, pts: top.pts, stops: [], busy: [] }; measure(line.pts); platform(line, top.mid, 'central', top.side); if (profile(line, RAIL)) { rails.push(finish(line)); stations.push(...line.stops); } }
   } else if (!urban && chance < .46) {
     // A dedicated circuit is out of town: at most one line goes by, never over the lap, with a halt a short walk from the gates
-    const home = P.filter(p => p.pit?.home), mid = home[home.length >> 1] || P[0]; let top = null; for (const s of [1, -1]) for (const far of [70, 105, 150, 210]) for (const u of [0, -110, 110, 220]) {
+    const home = P.filter(p => p.pit?.home), mid = home[home.length >> 1] || P[0], tops = []; for (const s of [1, -1]) for (const far of [70, 105, 150, 210]) for (const u of [0, -110, 110, 220]) {
       const o = room(mid, s) + far, x = mid.x + Math.cos(mid.h) * u - Math.sin(mid.h) * s * o, y = mid.y + Math.sin(mid.h) * u + Math.cos(mid.h) * s * o; if (!inBox(x, y, 60) || lapGap(x, y) < 40) continue;
-      for (const t of [0, .25, -.25, .5, -.5, .8, -.8]) { const h = mid.h + t, front = -s; if (!fits(x, y, h, front, 'halt', 24)) continue; const w = whole(x, y, h, RAIL.half, { shy: 26 }); if (!w) continue; const v = w.v - far / 160 - Math.abs(u) / 500 - Math.abs(t) * .3 + r() * .3; if (!top || v > top.v) top = { ...w, v, side: front }; } }
-    if (top) { const line = { kind: 'rail', half: RAIL.half, pts: top.pts, stops: [], busy: [] }; measure(line.pts); platform(line, top.mid, 'halt', top.side); if (profile(line, RAIL)) { rails.push(finish(line)); stations.push(...line.stops); } }
+      for (const t of [0, .25, -.25, .5, -.5, .8, -.8]) { const h = mid.h + t, front = -s; if (!fits(x, y, h, front, 'halt', 24)) continue; const w = whole(x, y, h, RAIL.half, { shy: 26 }); if (!w) continue; const v = w.v - far / 160 - Math.abs(u) / 500 - Math.abs(t) * .3 + r() * .3; tops.push({ ...w, v, side: front }); } }
+      tops.sort((a, b) => b.v - a.v); for (const top of tops.slice(0, 12)) { if (rails.length) break; const line = { kind: 'rail', half: RAIL.half, pts: top.pts, stops: [], busy: [] }; measure(line.pts); platform(line, top.mid, 'halt', top.side); if (profile(line, RAIL)) { rails.push(finish(line)); stations.push(...line.stops); } }
   }
 
   // ---- a branch leaves the main line tangentially, at the same height, and goes its own way to another edge of the map
