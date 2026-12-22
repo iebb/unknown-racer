@@ -77,6 +77,8 @@ function solveGaps(ux, uy, goal, lo, hi, Dx, Dy, L) {
 }
 
 const pick = (r, a) => a[Math.floor(r() * a.length)];
+/** In random order. Never sort by a random comparison: every browser's sort asks a different number of times, and a link would build another lap there. */
+const shuffle = (a, r) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)), t = a[i]; a[i] = a[j]; a[j] = t; } return a; };
 
 // What good circuits have in common, as counts of real corners to include before filling up at random.
 const KIND = {
@@ -135,7 +137,7 @@ function choosePieces(db, r, o, eight) {
     while (out.length < N - 1) { const a = blockTurn(r, r() < .5 + .5 * Math.max(-.8, Math.min(.8, (goal * (out.length + 2) / N - sum) / 2.2)) ? 1 : -1, loose); out.push(corner(a)); sum += a; }
     const need = goal - sum; if (Math.abs(need) < 38 * RAD || Math.abs(need) > 118 * RAD) continue; out.push(corner(need));
     // Real street races put the pits on the inside, so the corners at both ends of the pit straight turn with the lap and are open enough for a lane beside them.
-    const way = Math.sign(out.reduce((a, e) => a + Math.sign(e.ang), 0)) || 1, fit = out.map((e, i) => [e, i]).filter(([e]) => e.ang * way > 48 * RAD && e.ang * way < 122 * RAD).sort(() => r() - .5).slice(0, 3); for (const [e, i] of fit) { out[i] = streetCorner(e.ang, 23 + r() * 9, db.step); out[i].ends = way; }
+    const way = Math.sign(out.reduce((a, e) => a + Math.sign(e.ang), 0)) || 1, fit = shuffle(out.map((e, i) => [e, i]).filter(([e]) => e.ang * way > 48 * RAD && e.ang * way < 122 * RAD), r).slice(0, 3); for (const [e, i] of fit) { out[i] = streetCorner(e.ang, 23 + r() * 9, db.step); out[i].ends = way; }
     return { bends: out, sign, error: 0, eight, pits: fit.length > 1 && r() < .88 };
   }
   const byCat = new Map();

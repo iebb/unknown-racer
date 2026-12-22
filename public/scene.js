@@ -68,7 +68,7 @@ export function buildCircuit(c) {
     if (h.city) t.copy(pal.pave).lerp(pal.slab, .5 + .5 * Math.sin(x * .031) * Math.sin(y * .027));      // towns are paved from wall to wall
     return t; };
   for (let j = 0, m = 0; j <= ny; j++) for (let i = 0; i <= nx; i++, m++) {
-    const x = x0 + (x1 - x0) * i / nx, y = y0 + (y1 - y0) * j / ny, h = w.height(x, y); if (w.sea !== null && h.d > 34) { const b = w.beyond(x, y); if (b > -1.4 && b < 40) h.z = Math.min(h.z, w.sea - Math.min(13, (b + 1.4) * 2.1)); } floor = Math.min(floor, h.z); peak = Math.max(peak, h.z);
+    const x = x0 + (x1 - x0) * i / nx, y = y0 + (y1 - y0) * j / ny, h = w.height(x, y); if (w.sea !== null && h.d > 34 && w.softAt(x, y) < .5) { const b = w.beyond(x, y); if (b > -1.4 && b < 40) h.z = Math.min(h.z, w.sea - Math.min(13, (b + 1.4) * 2.1)); } floor = Math.min(floor, h.z); peak = Math.max(peak, h.z);
     pos.set([x, h.z, -y], m * 3); urban[m] = h.city; shade(tmp, x, y, h);
     if (w.form === 'alpine') tmp.lerp(pal.rock, smooth(c.climb + 14, c.climb + 46, h.z)).lerp(pal.snow, smooth(c.climb + 52, c.climb + 74, h.z));
     const bank = w.river ? w.river.width / 2 : 0; if (h.water < 199) tmp.lerp(pal.sand, 1 - smooth(bank + 3, bank + 15, h.water));
@@ -108,8 +108,8 @@ export function buildCircuit(c) {
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(vp, 3)); g.setIndex(ix); g.computeVertexNormals(); const m = new THREE.Mesh(g, water); m.receiveShadow = true; group.add(m);
   }
   if (w.river) {
-    const q = w.river.pts, vp = [], ix = [], inside = (v, a, b) => Math.max(a + .3, Math.min(b - .3, v));
-    q.forEach((p, i) => { const a = q[Math.max(0, i - 1)], b = q[Math.min(q.length - 1, i + 1)], l = Math.hypot(b.x - a.x, b.y - a.y), nxx = -(b.y - a.y) / l * (w.river.width / 2 + 5), nyy = (b.x - a.x) / l * (w.river.width / 2 + 5); for (const s of [1, -1]) vp.push(inside(p.x + nxx * s, x0, x1), p.z, -inside(p.y + nyy * s, y0, y1)); if (i) { const k = i * 2; ix.push(k - 2, k - 1, k + 1, k - 2, k + 1, k); } });
+    const vp = [], ix = [], inside = (v, a, b) => Math.max(a + .3, Math.min(b - .3, v));
+    for (const q of w.river.arms) q.forEach((p, i) => { const a = q[Math.max(0, i - 1)], b = q[Math.min(q.length - 1, i + 1)], l = Math.hypot(b.x - a.x, b.y - a.y) || 1, nxx = -(b.y - a.y) / l * (p.w + 5), nyy = (b.x - a.x) / l * (p.w + 5); for (const s of [1, -1]) vp.push(inside(p.x + nxx * s, x0, x1), p.z, -inside(p.y + nyy * s, y0, y1)); if (i) { const k = vp.length / 3 - 2; ix.push(k - 2, k - 1, k + 1, k - 2, k + 1, k); } });
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(vp, 3)); g.setIndex(ix); g.computeVertexNormals(); const m = new THREE.Mesh(g, water); m.receiveShadow = true; group.add(m);
   }
   const vary = flat({ vertexColors: true }), hull = i => [0xffffff, 0xf3efe2, 0xffffff, 0x9fb7c9][i % 4];

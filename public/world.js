@@ -10,6 +10,7 @@ import { layTransit, nameStops } from './transit.js';
 import { PIT, planPits, smooth } from './pits.js';
 import { settleField } from './airfield.js';
 import { layWidth } from './width.js';
+import { planRivers } from './rivers.js';
 export { PIT, smooth };
 
 const E = WIDTH / 2, TAU = Math.PI * 2;
@@ -32,15 +33,19 @@ export function buildWorld(c) {
   layWidth(c, airfield); const { side, style: pitStyle } = planPits(c, rngFrom('pits' + c.seed + c.world)), pitSide = (p, x, y) => p.pit && ((y - p.y) * Math.cos(p.h) - (x - p.x) * Math.sin(p.h)) * p.pit.off > 0;
 
   // ---- landform: a coast that hugs one flank of the lap, and/or mountains beyond the verge
-  const form = c.strait ? 'bay' : airfield ? { coast: 'coast', bay: 'coast', islands: 'coast', river: 'river' }[c.land] || 'flat' : !c.land || c.land === 'any' ? (partTown ? 'river' : ['river', 'coast', 'alpine', 'river', 'coast'][Math.floor(r() * 5)]) : c.land, dirA = r() * TAU, dc = Math.cos(dirA), ds = Math.sin(dirA);
+  let form = c.strait ? 'bay' : airfield ? { coast: 'coast', bay: 'coast', islands: 'coast', river: 'river' }[c.land] || 'flat' : !c.land || c.land === 'any' ? (partTown ? 'river' : ['river', 'coast', 'alpine', 'river', 'coast'][Math.floor(r() * 5)]) : c.land, dirA = r() * TAU, dc = Math.cos(dirA), ds = Math.sin(dirA);
   const uv = (x, y) => [x * dc + y * ds, -x * ds + y * dc]; let shore = null;
+  // some rivers are met where they reach the sea, and some coasts have a river running out into them; the delta is a tongue of new land
+  let mouth = null, lobe = null; if (form === 'coast' || (form === 'river' && !partTown)) { if (rngFrom('delta' + c.seed + c.world)() < (form === 'river' ? .4 : .5)) mouth = form; if (mouth) form = 'coast'; }
+  const wider = !mouth ? null : { x0: Math.min(0, dc) * 150, x1: Math.max(0, dc) * 150, y0: Math.min(0, ds) * 150, y1: Math.max(0, ds) * 150 }, stretch = s => { for (const k in wider || {}) box[k] += s * wider[k]; }; stretch(1);      // room for it out at sea
+  const softAt = (x, y) => (!shore || c.strait ? 0 : hasTown ? (lobe ? Math.min(1, swellAt(x, y) / 45) : 0) : 1), swellAt = (x, y) => lobe.A / sq(1 + sq((uv(x, y)[1] - lobe.v) / lobe.S));
   if (form === 'coast') {
     const B = 20, m = new Map(), R = Math.ceil(Math.hypot(box.x1 - box.x0, box.y1 - box.y0) / B); let far = -1e9;
     for (const p of P) { const [u, v] = uv(p.x, p.y), k = Math.round(v / B), o = u + (p.pit ? Math.max(44, p.pit.edge + 10) : 27); far = Math.max(far, u); for (let j = -2; j <= 2; j++) m.set(k + j, Math.max(m.get(k + j) ?? -1e9, o)); }
     if (airfield) for (const [x, y] of airfield.rim) { const [u, v] = uv(x, y), k = Math.round(v / B); far = Math.max(far, u); for (let j = -3; j <= 3; j++) m.set(k + j, Math.max(m.get(k + j) ?? -1e9, u + 62)); }
     // Follow the road only on its seaward flank; inlets deeper than this would strand the far side of the lap.
     let U = Array.from({ length: 2 * R + 1 }, (_, i) => Math.max(m.get(i - R) ?? -1e9, far - 330)); for (let q = 0; q < 4; q++) U = U.map((v, i) => Math.max(v, (U[Math.max(0, i - 1)] + 2 * v + U[Math.min(2 * R, i + 1)]) / 4));
-    shore = v => { const f = Math.max(0, Math.min(2 * R - .001, v / B + R)), i = Math.floor(f); return U[i] + (U[i + 1] - U[i]) * (f - i) + 5 * Math.sin(v * .021) + 5; };
+    shore = v => { const f = Math.max(0, Math.min(2 * R - .001, v / B + R)), i = Math.floor(f); return U[i] + (U[i + 1] - U[i]) * (f - i) + 5 * Math.sin(v * .021) + 5 + (lobe ? lobe.A / sq(1 + sq((v - lobe.v) / lobe.S)) : 0); };
   }
   // Water shaped by the lap. Between islands the shore keeps halfway between their roads, so crossings are short and square;
   // a bay fills the inside of the lap and opens to the sea under the one bridge over its mouth.
@@ -69,7 +74,7 @@ export function buildWorld(c) {
   // Squared distance to the closest of many points: looks ring by ring through square bins and stops when no closer one can follow.
   const BIN = 120, gather = l => { const m = new Map(); for (const p of l) { const k = Math.floor(p.x / BIN) * 65536 + Math.floor(p.y / BIN); m.has(k) ? m.get(k).push(p) : m.set(k, [p]); } return { m, l }; }; let cityBins = null, openBins = null;
   const nearest = (g, x, y) => { let d = 1e18; if (g.l.length < 60) { for (const p of g.l) d = Math.min(d, sq(p.x - x) + sq(p.y - y)); return d; } const a = Math.floor(x / BIN), b = Math.floor(y / BIN); for (let k = 0; k < 60; k++) { if (k > 1 && d <= sq((k - 1) * BIN)) return d; for (let i = -k; i <= k; i++) for (let j = -k; j <= k; j += Math.abs(i) === k ? 1 : 2 * k || 1) for (const p of g.m.get((a + i) * 65536 + b + j) || []) d = Math.min(d, sq(p.x - x) + sq(p.y - y)); } return d; };
-  const isCity = (x, y) => { if (!hasTown) return false; if (!partTown) return true; if (bank) return bank(x, y) > 0; return nearest(cityBins ||= gather(cityPts), x, y) < nearest(openBins ||= gather(openPts), x, y); };
+  let islands = null; const isCity = (x, y) => { if (!hasTown || (islands && islands(x, y))) return false; if (!partTown) return true; if (bank) return bank(x, y) > 0; return nearest(cityBins ||= gather(cityPts), x, y) < nearest(openBins ||= gather(openPts), x, y); };
   // The town keeps to one bank: street pieces on it stay streets, everything over the water is countryside.
   const settleBank = f => { let k = 0; for (const p of cityPts) k += Math.sign(f(p.x, p.y)); const sg = k < 0 ? -1 : 1; bank = (x, y) => sg * f(x, y); for (const p of P) { const q = c.pieces[p.piece]; if (q.start || p.place === 'oval' || p.place === 'highway') continue; const m = P[Math.floor(((q.s0 + q.len / 2) % L) / L * n) % n]; p.place = bank(m.x, m.y) > 0 ? 'city' : 'country'; } };
   if (partTown && isles > 1) {                            // whole islands are town or country
@@ -95,30 +100,21 @@ export function buildWorld(c) {
     const d = Math.sqrt(d2), t = smooth(30, 145, d); return { z: Math.min(cap, (H / W - 1.1) * (1 - t) + wild * t + ridge(x, y) * smooth(42, 190, d) * (1 - city * .97) + spurAt(x, y)), d, city };
   };
 
-  // ---- river: try many courses, keep the one that meets the road least awkwardly
-  let river = null; const rad = Math.hypot(box.x1 - box.x0, box.y1 - box.y0) / 2, cx = (box.x0 + box.x1) / 2, cy = (box.y0 + box.y1) / 2;
-  const lvl = c.levels.flatMap(l => [P[l.over]]), start = P[0];
-  for (let k = 0, best = 60; k < (form === 'coast' || form === 'bay' || form === 'flat' ? 0 : partTown ? 260 : 110); k++) {
-    const a = r() * TAU, off = (r() - .5) * rad * 1.3, A = 25 + r() * 60, B = 15 + r() * 35, f = TAU / (500 + r() * 700), g = TAU / (230 + r() * 260), p1 = r() * TAU, p2 = r() * TAU, pts = [];
-    for (let u = -rad; u <= rad; u += 12) { const v = off + A * Math.sin(u * f + p1) + B * Math.sin(u * g + p2), x = cx + Math.cos(a) * u - Math.sin(a) * v, y = cy + Math.sin(a) * u + Math.cos(a) * v; if (x > box.x0 - 6 && x < box.x1 + 6 && y > box.y0 - 6 && y < box.y1 + 6) pts.push({ x, y }); else if (pts.length > 20) break; else pts.length = 0; }
-    if (pts.length < 30) continue; let bad = 0, bridges = 0; const sideOf = (x, y) => { const u = (x - cx) * Math.cos(a) + (y - cy) * Math.sin(a), v = -(x - cx) * Math.sin(a) + (y - cy) * Math.cos(a); return v - (off + A * Math.sin(u * f + p1) + B * Math.sin(u * g + p2)); };
-    if (partTown) { let l = 0, t = 0; for (const p of cityPts) sideOf(p.x, p.y) > 0 ? l++ : t++; bad += 90 * Math.min(l, t) / cityPts.length; l = Math.max(l, 1) > t; let w = 0; for (const p of openPts) w += sideOf(p.x, p.y) > 0 === l; bad += 40 * w / (openPts.length || 1) - 60; }
-    pts.forEach((q, i) => {
-      const e = land(q.x, q.y); q.h = e.z; if (e.d < 52) bad += .7; if (airfield && airfield.far(q.x, q.y) < 70) bad += 1e3; if (Math.hypot(q.x - start.x, q.y - start.y) < 260) bad += 3; for (const w of lvl) if (Math.hypot(q.x - w.x, q.y - w.y) < 130) bad += 9;
-      const b = pts[i + 1]; if (b) near(q.x, q.y, 1, p => { if (cross(q, b, p, P[(p.i + 1) % n])) { bridges++; if (Math.abs(p.k) > 1 / 90) bad += 7; if ([-14, 0, 14].some(j => P[(p.i + j + n) % n].pit)) bad += 1e3; } });
-    });
-    if (airfield ? bridges : bridges < 1 || bridges > 4) continue; bad -= bridges * 5.5;
-    if (pts[0].h < pts.at(-1).h) pts.reverse(); let run = 1e9; for (const q of pts) { run = Math.min(run, q.h - 5.2); q.z = run; }
-    for (let s = 0; s < 3; s++) { const z = pts.map(q => q.z); pts.forEach((q, i) => { q.z = Math.min(q.z, (z[Math.max(0, i - 3)] + z[i] + z[Math.min(z.length - 1, i + 3)]) / 3); }); }
-    bad += Math.max(...pts.map(q => q.h - q.z)) * .9; if (bad < best) { best = bad; river = { pts, width: 24 + r() * 14, bridges, sideOf }; }
-  }
-  if (river && partTown) settleBank(river.sideOf);
-  const wet = river && hashPoints(river.pts, 60);
+  // ---- rivers: see rivers.js. Every channel has its own width, so `water` is measured from the nearest bank and then put on the
+  // same scale as before: below river.width / 2 is water, anything above that is metres of dry land.
+  const rad = Math.hypot(box.x1 - box.x0, box.y1 - box.y0) / 2, plan = coast => planRivers({ c, r: rngFrom('river' + c.seed + c.world), box, land, near, airfield, towns: cityPts, rural: openPts, partTown, coast }); let river = null;
+  if (mouth) { river = plan({ dir: dirA, sea, beyond }); if (river) { lobe = river.lobe; islands = river.islands; } else { stretch(-1); if (mouth === 'river') { shore = null; form = 'river'; } } }
+  if (!river && (form === 'river' || form === 'alpine')) river = plan(null);
+  if (river?.sideOf && partTown) settleBank(river.sideOf);
+  const wet = river && hashPoints(river.arms.flat(), 60), edge = river ? river.width / 2 : 0;
+  const foot = d => (d <= 0 ? 0 : d < 36 ? d * d / 72 : d - 18);
   const height = (x, y, raw) => {
     const e = land(x, y, raw); e.water = 200;
-    if (shore) { const b = beyond(x, y); e.water = Math.max(0, -b); e.z = Math.min(e.z, sea - 3 - Math.max(0, b) * .05 + Math.max(0, -b) * 2.1); }
-    if (!wet) return e; let W = 0, Z = 0, d2 = 1e9; wet(x, y, 2, q => { const d = sq(q.x - x) + sq(q.y - y), w = 1 / sq(d + 20); W += w; Z += w * q.z; d2 = Math.min(d2, d); });
-    if (W) { const d = Math.max(0, Math.sqrt(d2) - 2), z = Z / W; e.water = d; e.z = Math.min(e.z, z - 2.6 + Math.max(0, d - river.width / 2) * .62); } return e;
+    if (shore) { const b = beyond(x, y), g = lobe ? swellAt(x, y) : 0, soft = softAt(x, y), in2 = Math.max(0, -b), t = Math.min(1, g / 45); e.water = edge + in2; if (g > 1) e.z = Math.min(e.z, sea + 1.5 + .5 * Math.sin(x * .05) * Math.sin(y * .043) + foot(in2 - g) * (2.1 - 1.3 * t));
+      // a wild shore slopes gently into the water; in towns, bays and harbours it drops off at once
+      const hard = -3 - Math.max(0, b) * .05 + in2 * 2.1, s1 = .34 - .18 * t, beach = b > 0 ? Math.max(-b * s1, -3 - b * .05) : in2 < 14 ? in2 * s1 : 14 * s1 + (in2 - 14) * 3; e.z = Math.min(e.z, sea + hard + (beach - hard) * soft); }
+    if (!wet) return e; let W = 0, Z = 0, d = 1e9; wet(x, y, 2, q => { const a = sq(q.x - x) + sq(q.y - y), w = 1 / sq(a + 20); W += w; Z += w * q.z; d = Math.min(d, Math.sqrt(a) - q.w); });
+    if (W) { d = Math.max(-edge, d - 2); e.water = Math.min(e.water, edge + d); e.z = Math.min(e.z, Z / W - 2.6 + Math.max(0, d) * .62); } return e;
   };
 
   // ---- bridges wherever the ground falls away; tunnels where the road dives under itself or a name asks for one
@@ -143,7 +139,6 @@ export function buildWorld(c) {
   for (let i = 0; i < n; i++) for (let j = 0; j < n; j += 2) { const p = P[i], q = P[j], dx = q.x - p.x, dy = q.y - p.y; if (Math.abs(dx) > 170 || Math.abs(dy) > 170 || Math.abs(p.z - q.z) > 6) continue; const a = Math.abs(p.s - q.s); if (Math.min(a, L - a) < 64) continue; const d = Math.hypot(dx, dy) / 2 - 1.3, k = -dx * Math.sin(p.h) + dy * Math.cos(p.h) > 0 ? 0 : 1; room[i][k] = Math.min(room[i][k], d); }
   for (const q of c.pieces) { if (q.type !== 'bend' || q.place === 'oval') continue; const own = P.filter(p => p.piece === q.id); let v0 = 0, v1 = 99; for (let j = -45; j < 0; j++) v0 = Math.max(v0, P[(own[0].i + j + n) % n].v); for (const p of own) v1 = Math.min(v1, p.v);
     const deep = Math.max(13, Math.min(70, 11 + (v0 * v0 - .62 * v1 * v1) / 118)); for (let j = -5; j < own.length + 8; j++) { const p = P[(own[0].i + j + n) % n], t = own[Math.max(0, Math.min(own.length - 1, j))], side2 = Math.abs(t.k) > 1e-4 ? t.k : q.ang; if (p.piece === 0 && p.pit) continue; const k = side2 > 0 ? 1 : 0; want[p.i][k] = Math.max(want[p.i][k], deep); } }
-  const edge = river ? river.width / 2 : 0;
   P.forEach((p, i) => {
     const hard = p.bridge || p.tunnel, gap = p.tunnel ? 1.3 : p.bridge ? 1.7 : p.place === 'highway' ? 4 : p.place === 'city' ? 3 : 0;
     p.armco = !hard && (p.place === 'country' || p.place === 'highway' || p.place === 'oval'); p.gap = gap || 12; p.room = room[i];
@@ -178,7 +173,7 @@ export function buildWorld(c) {
   let town = null;
   // the airfield was there before the race, so airfield.js planned it together with the lap
   const runways = airfield ? airfield.runways : []; if (airfield) for (const p of P) p.old = airfield.onRun(p.x, p.y, -4);
-  town = growTown({ c, airfield, r: rngFrom('town' + c.seed + c.world), E, box, near, height, isCity, rail: { gap: network.gap }, network, plan: t => layTransit({ c, r: rngFrom('transit' + c.seed + c.world), box, height, network, waterEdge, ...t }), waterEdge, river, isle, isles, beyond: shore ? beyond : null });
+  town = growTown({ c, airfield, r: rngFrom('town' + c.seed + c.world), E, box, near, height, isCity, rail: { gap: network.gap }, network, plan: t => layTransit({ c, r: rngFrom('transit' + c.seed + c.world), box, height, network, waterEdge, ...t }), waterEdge, river, isle, isles, beyond: shore ? beyond : null, wild: softAt });
   const port2 = town.marks.find(b => b.kind === 'airport'); if (port2) runways.push({ x: port2.x + Math.sin(port2.rot) * -50, y: port2.y + Math.cos(port2.rot) * 50, h: port2.rot, len: 600, w: 34, z: port2.z + .3, own: true });
   const onRunway = (x, y, m) => runways.some(q => { const u = (x - q.x) * Math.cos(q.h) + (y - q.y) * Math.sin(q.h), v = -(x - q.x) * Math.sin(q.h) + (y - q.y) * Math.cos(q.h); return Math.abs(u) < q.len / 2 + m && Math.abs(v) < q.w / 2 + m; }), clear0 = town.clear, taken2 = []; town.clear = (x, y, m) => clear0(x, y, m) && !onRunway(x, y, m) && !(airfield && airfield.paved(x, y, m)) && !taken2.some(q => Math.abs(q.x - x) < q.r + m && Math.abs(q.y - y) < q.r + m);
   const free = (x, y, d) => { let ok = true; near(x, y, 2, p => { const u = (y - p.y) * Math.cos(p.h) - (x - p.x) * Math.sin(p.h); if (Math.hypot(p.x - x, p.y - y) < Math.max(d + (p.pit || p.place === 'highway' ? 12 : 0), pitSide(p, x, y) ? p.pit.edge + 7 : (u > 0 ? p.rl : p.rr) + 7)) ok = false; }); return ok && overhead(x, y) > 9; };
@@ -220,7 +215,7 @@ export function buildWorld(c) {
   for (const f of ferries) for (const q of [f.a, f.b]) taken2.push({ ...q, r: 12 });
   const lane = (x, y) => ferries.some(f => { const u = Math.max(0, Math.min(f.d, (x - f.a.x) * Math.cos(f.h) + (y - f.a.y) * Math.sin(f.h))); return Math.hypot(f.a.x + Math.cos(f.h) * u - x, f.a.y + Math.sin(f.h) * u - y) < 22; });
   const boats = []; if (shore) for (let k = 0; k < 900 && boats.length < 46; k++) { const x = box.x0 + 12 + r() * (box.x1 - box.x0 - 24), y = box.y0 + 12 + r() * (box.y1 - box.y0 - 24), b = beyond(x, y); if (b > 24 && b < 170 && free(x, y, 34) && !lane(x, y) && boats.every(q => Math.hypot(q.x - x, q.y - y) > 24)) boats.push({ x, y, rot: r() * TAU, s: .7 + r() * r() * 2 }); }
-  return { form, isle, isles, sea: shore ? sea : null, boats, ferries, cable, runways, airfield, quays, box, height, river, rail, freeway, network, stations: network.stations.map(q => ({ ...q.door, name: q.name, kind: q.kind })), overhead, city, region, isCity, beyond: shore && beyond, ...town, transit: { ...town.transit, lines }, side, pitStyle, free, rad };
+  return { form, isle, isles, sea: shore ? sea : null, boats, ferries, cable, runways, airfield, quays, box, height, river, rail, freeway, network, stations: network.stations.map(q => ({ ...q.door, name: q.name, kind: q.kind })), overhead, city, region, isCity, beyond: shore && beyond, softAt, ...town, transit: { ...town.transit, lines }, side, pitStyle, free, rad };
 }
 
 /** What a road sign says to someone at x, y heading h: up to three places, ahead first, then left and right. Nothing behind them. */

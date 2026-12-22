@@ -19,7 +19,7 @@ const within = (b, x, y, m) => { const dx = x - b.x, dy = y - b.y, co = Math.cos
 class Bins { constructor(size) { this.s = size; this.m = new Map(); } key(x, y) { return Math.floor(x / this.s) * 65536 + Math.floor(y / this.s); } add(x, y, v) { const k = this.key(x, y), l = this.m.get(k); l ? l.push(v) : this.m.set(k, [v]); }
   around(x, y) { const a = Math.floor(x / this.s), b = Math.floor(y / this.s), out = []; for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const l = this.m.get((a + i) * 65536 + b + j); if (l) for (let k = 0; k < l.length; k++) out.push(l[k]); } return out; } }
 
-export function growTown({ c, airfield, r, E, box, near, height, isCity, rail, waterEdge, river, isle = () => 0, isles = 1, network = null, plan: planTransit = null, beyond = null }) {
+export function growTown({ c, airfield, r, E, box, near, height, isCity, rail, waterEdge, river, isle = () => 0, isles = 1, network = null, plan: planTransit = null, beyond = null, wild = () => 0 }) {
   const P = c.points, n = P.length, L = c.length, lots = [], marks = [], streets = [], junctions = [], decks = [], closures = [], net = { nodes: [], edges: [] };
   const inBox = (x, y, m) => x > box.x0 + m && x < box.x1 - m && y > box.y0 + m && y < box.y1 - m, dry = (x, y, m) => height(x, y).water > waterEdge + m;
   const urbanLap = P.some(p => p.place === 'city');
@@ -61,7 +61,7 @@ export function growTown({ c, airfield, r, E, box, near, height, isCity, rail, w
   }
   // a container dock stands on the quay itself: its front edge in the water, its back on dry land
   if (urbanLap && beyond) for (let t = 0; t < 2600 && !marks.some(b => b.kind === 'port'); t++) {
-    const x = box.x0 + 80 + r() * (box.x1 - box.x0 - 160), y = box.y0 + 80 + r() * (box.y1 - box.y0 - 160), b0 = beyond(x, y); if (b0 > -18 || b0 < -34 || !town(x, y)) continue; const gx = beyond(x + 14, y) - beyond(x - 14, y), gy = beyond(x, y + 14) - beyond(x, y - 14), sea = Math.atan2(gy, gx), b = { kind: 'port', x, y, w: PLOTS.port.w, d: PLOTS.port.d, rot: sea + Math.PI / 2 }; b.c = corners(b); b.R = Math.hypot(b.w, b.d) / 2; if (hitsLap(b)) continue;
+    const x = box.x0 + 80 + r() * (box.x1 - box.x0 - 160), y = box.y0 + 80 + r() * (box.y1 - box.y0 - 160), b0 = beyond(x, y); if (b0 > -18 || b0 < -34 || !town(x, y) || wild(x, y) > .1) continue; const gx = beyond(x + 14, y) - beyond(x - 14, y), gy = beyond(x, y + 14) - beyond(x, y - 14), sea = Math.atan2(gy, gx), b = { kind: 'port', x, y, w: PLOTS.port.w, d: PLOTS.port.d, rot: sea + Math.PI / 2 }; b.c = corners(b); b.R = Math.hypot(b.w, b.d) / 2; if (hitsLap(b)) continue;
     const front = [-1, -.5, 0, .5, 1].map(k => [x + Math.cos(sea) * 28 - Math.sin(sea) * 52 * k, y + Math.sin(sea) * 28 + Math.cos(sea) * 52 * k]), back = front.map(([u, v]) => [u - Math.cos(sea) * 56, v - Math.sin(sea) * 56]); if (front.some(([u, v]) => beyond(u, v) < -4 || beyond(u + Math.cos(sea) * 30, v + Math.sin(sea) * 30) < 16) || back.some(([u, v]) => beyond(u, v) > -24) || [...front, ...back].some(([u, v]) => !inBox(u, v, 20) || spare(u, v) < 9 || railGap(u, v) < 16) || marks.some(q => Math.hypot(q.x - x, q.y - y) < 130)) continue;
     b.z = Math.max(...back.map(q => height(...q).z)) + .2; b.base = -14; if (b.z > 9) continue; b.seed = r(); b.sea = sea; marks.push(b);
   }
@@ -144,7 +144,7 @@ export function growTown({ c, airfield, r, E, box, near, height, isCity, rail, w
         const tries = [...pick2.values()]; let seen = 0;
         tries.sort((a, b) => a[0] - b[0]); let done = false; for (const [, x, y, a, d] of tries) { if (++seen > (easy ? 2200 : met ? 240 : 700) || --budget < 0) break;
           const co = Math.cos(a), si = Math.sin(a), m = Math.max(3, Math.round(d / 6)), pts = [], want = [], len = d / m; let ok = true, lift = false; for (let k = 1; k < m && ok; k += 2) if (fence(x + co * d * k / m, y + si * d * k / m)[0] < 3) ok = false; for (let k = -1; k <= m + 1 && ok; k++) {
-            const X = x + co * d * k / m, Y = y + si * d * k / m, e = height(X, Y), wet = e.water <= waterEdge + 11; if (!inBox(X, Y, 4) || (wet && (k < 1 || k > m - 1)) || onMark(X, Y, easy ? 5.6 : 8)) { ok = false; break; } let z = -1e9; if (wet) z = river ? e.z + 5 : 2.5;
+            const X = x + co * d * k / m, Y = y + si * d * k / m, e = height(X, Y), wet = e.water <= waterEdge + 11; if (!inBox(X, Y, 4) || (wet && (k < 1 || k > m - 1)) || onMark(X, Y, easy ? 5.6 : 8)) { ok = false; break; } let z = -1e9; if (wet) z = Math.max(river ? e.z + 5 : 2.5, beyond ? 1.5 : -1e9);
             if (wet || k > 0 && k < m) { const [gap] = fence(X, Y); if (gap < 3) { ok = false; break; } } if (z > -1e8) lift = true; want.push(z); pts.push([X, Y, a, 0, e.z]); }
           if (!ok || (!lift && d > (easy ? 420 : 260))) continue;
           if (lift) { // ramps rise to clear the water and the closed track, and must be back on the ground at both ends
