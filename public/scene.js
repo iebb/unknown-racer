@@ -96,7 +96,7 @@ export function buildCircuit(c) {
   const side = (a, b) => { const A = at(...a), B = at(...b); wall.push(...A, A[0], deep, A[2], ...B, ...B, A[0], deep, A[2], B[0], deep, B[2]); };
   for (let i = 0; i < nx; i++) { side([i, 0], [i + 1, 0]); side([i + 1, ny], [i, ny]); }
   for (let j = 0; j < ny; j++) { side([0, j + 1], [0, j]); side([nx, j], [nx, j + 1]); }
-  const wg = new THREE.BufferGeometry(); wg.setAttribute('position', new THREE.Float32BufferAttribute(wall, 3)); wg.computeVertexNormals(); group.add(new THREE.Mesh(wg, flat({ color: 0x5f7468 })));
+  const wg = new THREE.BufferGeometry(); wg.setAttribute('position', new THREE.Float32BufferAttribute(wall, 3)); wg.computeVertexNormals(); group.add(new THREE.Mesh(wg, flat({ color: 0x5f7468, name: 'edge' })));
 
   // ---- water
   const water = shaderAdd(flat({ color: 0x4795ab, roughness: .72 }), `varying vec3 vP; ${noise}`, 'vP = position;', `vec2 wp = vP.xz; float wf = max(fwidth(wp.x), fwidth(wp.y)), w0 = vn(wp * .012) * .6 + vn(wp * vec2(.05, .03)) * .4, w1 = vn(wp * vec2(.55, .32) + 3.) * .6 + vn(wp * vec2(1.3, .8)) * .4, w2 = vn(wp * vec2(3.1, 1.7));
@@ -383,6 +383,7 @@ export function buildCircuit(c) {
   { const el = document.createElement('canvas'); el.width = el.height = 64; const g = el.getContext('2d'), f = g.createRadialGradient(32, 32, 0, 32, 32, 32); f.addColorStop(0, 'rgba(255,255,255,1)'); f.addColorStop(.18, 'rgba(255,240,205,.75)'); f.addColorStop(1, 'rgba(255,214,150,0)'); g.fillStyle = f; g.fillRect(0, 0, 64, 64); const t = new THREE.CanvasTexture(el); t.colorSpace = THREE.SRGBColorSpace; const geo = new THREE.BufferGeometry().setFromPoints(heads); after.add(new THREE.Points(geo, new THREE.PointsMaterial({ map: t, size: 7, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, color: 0xffe9c4 }))); }
   const far = buildHorizon({ w, onLand, shade, pal, flat, grassy, facade, water, r: rngFrom('far' + c.seed) }); far.visible = fine.visible = false; group.add(far);
   group.add(after); lightMap(c, w); nightify(group);
+  for (const [name, m] of Object.entries({ ground: landMat, asphalt, sand: sandy, grass: grassy, kerb, astro, water, facade, masonry, cliff, fence: mesh })) m.name = name;      // export.js goes by these
   group.userData = { pockets: group.userData.pockets, far, fine, dark: after, drive, route, paintMap, size: Math.max(x1 - x0, y1 - y0), w: x1 - x0, d: y1 - y0, mid: V((x0 + x1) / 2, (y0 + y1) / 2, c.climb * .4) };
   return group;
 }
