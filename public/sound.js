@@ -77,6 +77,7 @@ export const doppler = (nx, ny, sx, sy, ex, ey) => clamp((AIR - (ex * nx + ey * 
  *   stop()                       fades out, then ends every source and closes the audio device. Promise
  *   update(car, dt, extra)       each frame. extra: { gas, brake, tunnel: 0..1, crowd: 0..1 }, all optional
  *   others(list, listener)       each frame: the other cars, { x, y, z, h, v, gear?, rpm?, gas? }, and who hears them, { x, y, z, h, v? }, in map coordinates
+ *   hold(on)                     silence while the game is paused, without losing anything
  *   event(name, strength)        'light' | 'go' | 'hit' | 'cheer' | 'gun' | 'best' | 'shift' | 'backfire'
  *   setVolume(0..1), playing     may be used before start()
  * Options: top is the limiter, the revs that car.rpm 1 stands for, and idle the least the engine turns; voices is how many other cars sound at once.
@@ -187,7 +188,7 @@ export function createSound({ context = null, random = Math.random, idle = 4000,
   }
 
   // ---------------------------------------------------------------- on and off
-  const doc = globalThis.document, run = (ctx, on = true) => ctx[on ? 'resume' : 'suspend']().catch(() => 0), wake = () => { if (rig?.ctx.state === 'suspended' && !doc.hidden) run(rig.ctx); }, blink = () => { if (rig) run(rig.ctx, !doc.hidden); };       // a hidden page gets no frames, so its engine would drone on
+  const doc = globalThis.document, run = (ctx, on = true) => ctx[on ? 'resume' : 'suspend']().catch(() => 0), wake = () => { if (rig?.ctx.state === 'suspended' && !doc.hidden && !held) run(rig.ctx); }, blink = () => { if (rig) run(rig.ctx, !doc.hidden && !held); }; let held = false;       // a hidden page gets no frames, so its engine would drone on
   function start() {
     if (rig) return true; const Ctx = globalThis.AudioContext || globalThis.webkitAudioContext; if (!context && !Ctx) return false;
     const ctx = context || new Ctx({ latencyHint: 'interactive' }); me = {}; rig = build(ctx); rig.master.gain.setTargetAtTime(loud() * .5, ctx.currentTime + .03, .16);
@@ -197,7 +198,7 @@ export function createSound({ context = null, random = Math.random, idle = 4000,
     if (!rig) return; const R = rig, { ctx } = R, t = ctx.currentTime, g = R.master.gain; rig = null; g.cancelScheduledValues(t); g.setTargetAtTime(0, t, .045); doc?.removeEventListener('visibilitychange', blink); for (const e of ['pointerdown', 'keydown']) doc?.removeEventListener(e, wake);
     for (const s of R.src) s.stop(t + .3); if (context) return; await new Promise(ok => setTimeout(ok, 340)); R.master.disconnect(); await ctx.close().catch(() => 0);
   }
-  return { start, stop, update, others, get playing() { return !!rig; }, get context() { return rig?.ctx || null; },
+  return { start, stop, update, others, hold(on) { if (held === !!on) return; held = !!on; if (rig && !context) blink(); }, get playing() { return !!rig; }, get context() { return rig?.ctx || null; },
     event(name, strength = 1) { if (rig) EVENTS[name]?.(strength); },
     setVolume(v) { volume = clamp(+v || 0); if (rig) { const g = rig.master.gain, t = rig.ctx.currentTime; g.cancelScheduledValues(t); g.setTargetAtTime(loud() * .5, t, .05); } } };
 }

@@ -35,7 +35,7 @@ function circuit(q) {
   const shape = Array.isArray(q.shape) && q.shape.length <= 400 && q.shape.length % 2 === 0 ? q.shape.map(v => figure(v, 100)) : [];
   return { ...o, name: text(q.name, 60) || o.seed, length: figure(q.length, 1e6), at: figure(q.at, 1e14), shape };
 }
-const preset = q => (q && typeof q === 'object' && text(q.name, 40) ? { ...tidy(q), seed: '', name: text(q.name, 40) } : null);
+const preset = q => (q && typeof q === 'object' && text(q.name, 40) ? { ...tidy(q), seed: '', move: '', name: text(q.name, 40) } : null);
 const list = (v, clean) => (Array.isArray(v) ? v.map(clean).filter(Boolean).slice(0, MOST) : []), plain = q => write({ ...q, time: 'any' }), same = (a, b) => plain(a) === plain(b);      // by day or by night it is the same circuit
 
 export function createLibrary(store) {
@@ -64,7 +64,7 @@ export function createLibrary(store) {
 
 const KIND = { mixed: 'mixed', street: 'street circuit', semi: 'semi-street', country: 'countryside', airport: 'airport' }, LAND = { any: '', flat: 'open plain', river: 'river valley', coast: 'coast', bay: 'bay', islands: 'islands' };
 /** "14 corners, street circuit, harbour on a hillside, night" */
-export const describe = o => [`${o.corners} corners`, KIND[o.world], LAND[o.land] ?? PLACES[o.land].label.toLowerCase(), o.time === 'any' ? '' : o.time].filter(Boolean).join(', ');
+export const describe = o => [`${o.corners} corners`, KIND[o.world], LAND[o.land] ?? PLACES[o.land].label.toLowerCase(), o.move ? 'own route' : '', o.time === 'any' ? '' : o.time].filter(Boolean).join(', ');
 
 const make = (tag, props = {}, ...kids) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(props)) k.startsWith('aria-') || k === 'role' ? e.setAttribute(k, v) : (e[k] = v); e.append(...kids); return e; };
 const sheet = name => (document.querySelector(`link[href$="${name}"]`) ? null : new Promise(ok => document.head.append(make('link', { rel: 'stylesheet', href: new URL(name, import.meta.url).href, onload: ok, onerror: ok }))));

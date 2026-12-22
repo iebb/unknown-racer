@@ -1,5 +1,5 @@
-// What a link says about a circuit. Five things decide a lap: the version of the generator, the seed, the number of corners, the kind
-// of circuit and the terrain. The time of day only sets the light. No DOM in here, so tests can read and write links too.
+// What a link says about a circuit. Six things decide a lap: the version of the generator, the seed, the number of corners, the kind
+// of circuit, the terrain and the corners somebody dragged elsewhere. The time of day only sets the light. No DOM in here, so tests can read and write links too.
 import { CORNERS, VERSION } from './generator.js';
 import { PLACES } from './settings.js';
 
@@ -8,22 +8,29 @@ export const LANDS = ['any', 'flat', 'river', 'coast', 'bay', 'islands', ...Obje
 /** Old towns, neon strips and the like need a circuit with a town in it. */
 export const suits = (land, world) => LANDS.includes(land) && !(PLACES[land]?.world === 'street' && (world === 'country' || world === 'airport'));
 
+/** Corners that were dragged somewhere else, as a link has them: corner, metres east and metres north of where the seed put it, like 3.120.-45_7.-30.60 */
+export const moves = text => (text ? text.split('_').map(q => q.split('.').map(Number)) : []);
+export function moveText(list, corners = CORNERS[1]) {
+  const by = new Map(); for (const q of list) { const [n, x, y] = q.map(v => Math.round(v)); if (n >= 1 && n <= corners && Math.abs(x) <= 2500 && Math.abs(y) <= 2500) by.set(n, [x + 0, y + 0]); }
+  return [...by].filter(([, [x, y]]) => x || y).sort((a, b) => a[0] - b[0]).map(([n, [x, y]]) => `${n}.${x}.${y}`).join('_');
+}
 /** Any object with some of these in it, made complete and safe to build from. */
 export function tidy(o = {}) {
   let { world, land } = o; if (world === 'mountain') world = 'alpine'; if (PLACES[world]) { land = world; world = PLACES[land].world; }       // links from the days when landscapes were in the first menu
   const n = parseInt(o.corners, 10), v = parseInt(o.v, 10); world = WORLDS.includes(world) ? world : 'mixed';
   // links from before there were versions belong to the first one
-  return { v: v >= 1 && v < 1e4 ? v : 1, seed: String(o.seed ?? '').trim().slice(0, 40), corners: n >= CORNERS[0] && n <= CORNERS[1] ? n : 14, world, land: suits(land, world) ? land : 'any', time: TIMES.includes(o.time) ? o.time : 'any' };
+  const corners = n >= CORNERS[0] && n <= CORNERS[1] ? n : 14, move = /^-?\d+\.-?\d+\.-?\d+(_-?\d+\.-?\d+\.-?\d+)*$/.test(o.move) && String(o.move).length < 2000 ? moveText(moves(String(o.move)), corners) : '';
+  return { v: v >= 1 && v < 1e4 ? v : 1, seed: String(o.seed ?? '').trim().slice(0, 40), corners, world, land: suits(land, world) ? land : 'any', time: TIMES.includes(o.time) ? o.time : 'any', move };
 }
 export const read = search => tidy(Object.fromEntries(new URLSearchParams(search)));
 /** The query of a link; whatever is as usual is left out. */
-export function write({ v, seed, corners, world, land, time }) {
-  const q = new URLSearchParams({ seed, corners }); if (world !== 'mixed') q.set('world', world); if (land !== 'any') q.set('land', land); if (time !== 'any') q.set('time', time); if (v > 1) q.set('v', v); return `?${q}`;
+export function write({ v, seed, corners, world, land, time, move }) {
+  const q = new URLSearchParams({ seed, corners }); if (world !== 'mixed') q.set('world', world); if (land !== 'any') q.set('land', land); if (time !== 'any') q.set('time', time); if (move) q.set('move', move); if (v > 1) q.set('v', v); return `?${q}`;
 }
 /** What somebody typed or pasted as a seed: a word, or a whole link with all its settings. */
 export function typed(text, now) {
   const s = text.trim(), at = s.indexOf('?'); if (at >= 0 && /[?&]seed=/.test(s)) return read(s.slice(at).split('#')[0]);
-  return tidy({ ...now, v: VERSION, seed: s });
+  return tidy({ ...now, v: VERSION, seed: s, move: '' });
 }
 /** The circuit of the day, the same for everybody on that date (counted in UTC). */
 export function daily(date = new Date()) {

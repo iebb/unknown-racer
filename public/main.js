@@ -1,8 +1,9 @@
 import { NIGHT, nightify } from './night.js';
 import * as THREE from 'three';
 import { OrbitControls } from './vendor/OrbitControls.js';
-import { prepare, generate, VERSION } from './generator.js';
-import { read, write, typed, suits } from './link.js';
+import { prepare, generate, alter, VERSION } from './generator.js';
+import { read, write, typed, suits, moves } from './link.js';
+import { createEditor } from './edit.js';
 import { createLibrary, openLibrary } from './library.js';
 import { buildWorld } from './world.js';
 import { createMinimap } from './minimap.js';
@@ -20,6 +21,8 @@ import { createRecorder, createGhost, ghostShelf } from './ghost.js';
 import { createRivals, createGhostCar, createStartLights, brakeLight, stand } from './rivals.js';
 import { put, revs, tower, gaps, flag, result, clock, nth } from './display.js';
 import { createSound, crowdAt } from './sound.js';
+import { gameOptions, walk, step } from './options.js';
+import { createSectors } from './sectors.js';
 import { createEffects } from './effects.js';
 import { daylight, dress } from './weather.js';
 import { natureOf, PLACES } from './settings.js';
@@ -32,9 +35,10 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)').matches, narrow = ma
 const turnText = (q, short) => q.src.chicane ? 'Chicane' : `${q.ang > 0 ? (short ? 'L' : 'Left') : short ? 'R' : 'Right'} ${Math.round(Math.abs(q.ang) * 57.2958)}°`;
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const mmss = t => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
-const S = { v: VERSION, corners: 14, world: 'mixed', land: 'any', time: 'any', seed: '', view: 'orbit', playing: !calm, t: 0, piece: -1, picked: -1 };
+const S = { v: VERSION, corners: 14, world: 'mixed', land: 'any', time: 'any', move: '', seed: '', view: 'orbit', playing: !calm, t: 0, piece: -1, picked: -1 };
 const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } } };
-const aids = { names: store.get('names') === 'on', route: store.get('route') !== 'off', line: store.get('line') || 'full', brake: { on: 'high' }[store.get('brake')] || store.get('brake') || 'high', damage: store.get('damage') || 'medium', keys: store.get('keys') || 'wasd', help: store.get('help') || 'on', cam: store.get('cam') || 'chase', ghost: store.get('ghost') || 'on' };
+const aids = { names: store.get('names') === 'on', route: store.get('route') !== 'off', line: store.get('line') || 'full', brake: { on: 'high' }[store.get('brake')] || store.get('brake') || 'high', damage: store.get('damage') || 'medium', keys: { azdots: 'az', azarrows: 'az' }[store.get('keys')] || store.get('keys') || 'wasd', help: store.get('help') || 'on', cam: store.get('cam') || 'chase', ghost: store.get('ghost') || 'on', map: store.get('map') || 'medium' };
+const MAPS = { small: 150, medium: 210, large: 290, huge: 390, off: 0 };
 const quiet = q => !!q.src?.plain || (q.type === 'bend' && C?.points[C.points.findIndex(p => p.piece === q.id)]?.place === 'city');      // street corners carry no names
 let detail = 1, db, C, model, labels = [], fly = null;
 
@@ -64,7 +68,7 @@ const beacon = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), new THREE.Mes
 
 /** Part of the window not covered by panels, in CSS pixels. */
 function clearArea() {
-  const w = innerWidth, h = innerHeight, p = $('panel').getBoundingClientRect(), d = $('deck').getBoundingClientRect();
+  const w = innerWidth, h = innerHeight; if (narrow.matches && document.body.classList.contains('editing')) return { x: 0, y: 0, w, h: $('tip').getBoundingClientRect().top || h }; const p = $('panel').getBoundingClientRect(), d = $('deck').getBoundingClientRect();
   return narrow.matches ? { x: 0, y: 0, w, h: d.top } : { x: p.right, y: 0, w: w - p.right, h: d.top, full: h };
 }
 function resize() {
@@ -99,17 +103,18 @@ function adopt(o) { Object.assign(S, o); $('world').value = S.world; terrains();
 const readUrl = () => adopt(read(location.search)), link = () => location.pathname + write(S);
 /** The generator that made the laps of this version: today's, or the copy that was kept of an older one. */
 const makers = new Map(); function maker(v) {
-  if (v === VERSION) return { generate, db }; if (!makers.has(v)) makers.set(v, (async () => { const [m, res] = await Promise.all([import(`./gen/${v}/generator.js`), fetch(`gen/${v}/corners.json`)]); if (!res.ok) throw new Error('missing'); return { generate: m.generate, db: m.prepare(await res.json()) }; })()); return makers.get(v);
+  if (v === VERSION) return { generate, alter, db }; if (!makers.has(v)) makers.set(v, (async () => { const [m, res] = await Promise.all([import(`./gen/${v}/generator.js`), fetch(`gen/${v}/corners.json`)]); if (!res.ok) throw new Error('missing'); return { generate: m.generate, alter: m.alter, db: m.prepare(await res.json()) }; })()); return makers.get(v);
 }
 
 let turn = 0, made = null; function make(push) {
-  const mine = ++turn, done = () => { $('new').disabled = false; $('new').textContent = 'New circuit'; }; $('new').disabled = true; $('new').textContent = 'Building…'; if (!S.seed) { S.seed = newSeed(); S.v = VERSION; } $('seed').value = S.seed;
+  const mine = ++turn, done = () => { $('new').disabled = false; $('new').textContent = 'New circuit'; }; $('new').disabled = true; $('new').textContent = 'Building…'; if (!S.seed) { S.seed = newSeed(); S.v = VERSION; S.move = ''; } $('seed').value = S.seed;
   setTimeout(async () => {
     let from; try { from = await maker(S.v); } catch { makers.delete(S.v); if (mine !== turn) return; done(); const word = S.v > VERSION ? 'This circuit was made by a newer version of this page. Reload to get it.' : 'This older circuit did not load. Reload to try again.'; if (made) adopt(made); $('name').textContent = word; return; } if (mine !== turn) return;
-    const c = from.generate(from.db, { seed: S.seed, corners: S.corners, world: S.world, land: S.land }); done();
+    alterBy = from.alter; const list = moves(S.move), near = list.length && made && C?.plan && write({ ...made, time: 'any', move: '' }) === write({ ...S, time: 'any', move: '' }) ? from.alter(C, list) : null;      // only a corner has moved: the search for the lap can be skipped
+    const c = near && !near.error ? near : from.generate(from.db, { seed: S.seed, corners: S.corners, world: S.world, land: S.land, moves: list }); done(); if (c && !c.moved) S.move = '';
     if (!c) { $('name').textContent = 'No closed lap found. Try another seed.'; return; }
     if (push !== null) history[push ? 'pushState' : 'replaceState'](null, '', link());
-    show(c); made = (({ v, seed, corners, world, land, time }) => ({ v, seed, corners, world, land, time }))(S); kept();
+    show(c); made = (({ v, seed, corners, world, land, time, move }) => ({ v, seed, corners, world, land, time, move }))(S); kept(); editor.show(c);
   }, 30);
 }
 const build = o => { adopt(o); make(true); };
@@ -129,7 +134,7 @@ function show(c) {
     el.dataset.n = p.num; el.tabIndex = -1; el.style.setProperty('--c', `var(--${p.src.cat})`); el.innerHTML = `<span>${esc(p.name)}</span>`; el.onclick = () => select(p.id); $('labels').append(el);
     return { p, el, at: onRoad(m, 0, 16), wide: 0, rank: (p.src.named ? 0 : 2) - Math.abs(p.ang) / 4 };
   }).sort((a, b) => a.rank - b.rank); for (const l of labels) l.wide = l.el.offsetWidth;
-  select(-1); resize(); if (S.view !== 'chase') { goTo(homeView(S.view === 'top'), 0); controls.autoRotate = S.view === 'orbit' && !calm; controls.autoRotateSpeed = .35; }
+  select(-1); resize(); if (S.view !== 'chase' && !editor.on) { goTo(homeView(S.view === 'top'), 0); controls.autoRotate = S.view === 'orbit' && !calm; controls.autoRotateSpeed = .35; }
 }
 
 // ---------------------------------------------------------------- selection and origin card
@@ -179,10 +184,10 @@ globalThis.gp.scene = scene;
 Object.assign(globalThis.gp, { rivals, go: (mode, o) => { if (S.view !== 'drive') enter(); begin(mode, o); } }); Object.defineProperties(globalThis.gp, { drive: { get: () => drive }, contest: { get: () => contest } });      // gp.go('race', { laps: 3, rivals: 11, level: 'hard', slot: 'back' }) skips the menu
 const eye = new THREE.Vector3(), look = new THREE.Vector3(), v3 = new THREE.Vector3(); let last = performance.now(), snap = true, slow = 0;
 function frame(now) {
-  requestAnimationFrame(frame); const dt = Math.min(.1, (now - last) / 1000); last = now; if (!C) return; const low = S.view === 'chase' || S.view === 'drive', D0 = low ? 0 : camera.position.distanceTo(controls.target), ground = low || S.view === 'orbit' && D0 < 1100 && camera.position.y - controls.target.y < D0 * .66; sky.visible = model.userData.far.visible = model.userData.fine.visible = ground; for (const m of model.userData.route) m.visible = aids.route && D0 > 420; scene.fog.near = low ? 500 : ground ? 900 : 1e5; scene.fog.far = low ? 3200 : ground ? 3700 : 2e5; if (S.playing || S.view === 'drive') model.userData.drive(dt); aimSun(low);
+  requestAnimationFrame(frame); const dt = Math.min(.1, (now - last) / 1000); last = now; if (!C) return; const low = S.view === 'chase' || S.view === 'drive', D0 = low ? 0 : camera.position.distanceTo(controls.target), ground = low || S.view === 'orbit' && D0 < 1100 && camera.position.y - controls.target.y < D0 * .66; sky.visible = model.userData.far.visible = model.userData.fine.visible = ground; for (const m of model.userData.route) m.visible = (aids.route || editor.on) && D0 > 420; scene.fog.near = low ? 500 : ground ? 900 : 1e5; scene.fog.far = low ? 3200 : ground ? 3700 : 2e5; if (S.view === 'drive' ? !race.halt : S.playing) model.userData.drive(dt); aimSun(low);
   // slower machines get a lower resolution instead of a slideshow
   if (low && document.hasFocus()) { slow = dt > .026 ? slow + dt : Math.max(0, slow - dt * 2); if (slow > 1.5 && detail > .55) { detail *= .8; slow = 0; effects.quality(detail); resize(); } }
-  if (S.view === 'drive') { driveFrame(dt); feedback(dt); renderer.render(scene, camera); return; }
+  if (S.view === 'drive') { padPause(); if (!race.halt || race.peek) { race.peek = false; driveFrame(race.halt ? 0 : dt); if (!race.halt) feedback(dt); } renderer.render(scene, camera); return; }
   if (S.playing) S.t = (S.t + dt) % C.lap;
   const p = sample(S.t); settleCar(p.i, p.x, p.y, p.h); for (const w of car.userData.wheels) w.rotation.z -= p.v * dt / .36 * (S.playing ? 1 : 0); tail.set(S.playing && sample((S.t + .1) % C.lap).v < p.v - .8 ? 1 : 0);
   const chase = S.view === 'chase'; beacon.visible = !chase; car.visible = true;
@@ -196,8 +201,8 @@ function frame(now) {
   }
   if (p.piece !== S.piece) { S.piece = p.piece; for (const li of $('order').children) li.setAttribute('aria-current', li.dataset.ids.split(',').includes(String(p.piece))); }
   figures($('speed'), Math.round(p.v * 3.6)); figures($('clock'), mmss(S.t)); if (document.activeElement !== $('scrub') || S.playing) $('scrub').value = p.s / C.length * 1000; drawHead(p.s);
-  $('mini').hidden = !chase || !$('card').hidden; if (chase) drawMini(p); showLine(chase ? { i: p.i, v: p.v } : null);
-  placeLabels(chase); renderer.render(scene, camera);
+  $('mini').hidden = !chase || !$('card').hidden || aids.map === 'off'; if (chase) drawMini(p); showLine(chase ? { i: p.i, v: p.v } : null);
+  placeLabels(chase); renderer.render(scene, camera); editor.frame();
 }
 function placeLabels(chase) {
   camera.updateMatrixWorld(); const boxes = [$('views'), $('card')].filter(e => !e.hidden).map(e => e.getBoundingClientRect()).map(b => [b.left, b.right, b.top, b.bottom]), w = innerWidth, h = innerHeight, a = clearArea(), far = chase ? 420 : 1e9;
@@ -210,15 +215,20 @@ function placeLabels(chase) {
   }
 }
 
+// ---------------------------------------------------------------- dragging corners
+let alterBy = alter; const editor = createEditor({ camera, canvas, area: clearArea, circuit: () => C, alter: (c, m) => alterBy(c, m), state: () => S.move, busy: () => $('new').disabled, apply: text => { S.move = text; make(true); } });
+async function edit(on = !editor.on) { if (on && !C) return; if (on) { alterBy = (await maker(S.v)).alter; if (S.view === 'chase') setView('top'); fly = null; controls.autoRotate = false; select(-1); } const was = editor.on; editor.toggle(on); $('edit').setAttribute('aria-pressed', on); if (narrow.matches && was !== on && S.view !== 'drive') { resize(); goTo(homeView(S.view === 'top'), 0); } }
+$('edit').onclick = () => edit(); $('done').onclick = () => edit(false);
+
 // ---------------------------------------------------------------- controls
 function setView(v) {
-  S.view = v; for (const b of $('views').querySelectorAll('[data-view]')) b.setAttribute('aria-pressed', b.dataset.view === v); controls.enabled = v !== 'chase'; controls.enableRotate = v !== 'top'; snap = true; camera.fov = v === 'chase' ? 62 : 38; camera.near = .5; camera.far = 20000; resize();
+  if (v === 'chase' && editor.on) edit(false); S.view = v; for (const b of $('views').querySelectorAll('[data-view]')) b.setAttribute('aria-pressed', b.dataset.view === v); controls.enabled = v !== 'chase'; controls.enableRotate = v !== 'top'; snap = true; camera.fov = v === 'chase' ? 62 : 38; camera.near = .5; camera.far = 20000; resize();
   if (v === 'chase') { fly = null; setPlay(true); } else goTo(homeView(v === 'top'), 0);
 }
 function setPlay(on) { S.playing = on; $('play').innerHTML = on ? '<svg viewBox="0 0 16 16"><path d="M3 2h3.6v12H3zM9.4 2H13v12H9.4z"/></svg>' : '<svg viewBox="0 0 16 16"><path d="M4 1.8v12.4L14 8z"/></svg>'; $('play').ariaLabel = on ? 'Pause the lap' : 'Play the lap'; }
 const fresh = () => { S.seed = ''; make(true); };
 // a circuit that is made here and now comes from today's generator, whatever version the last one was
-const change = o => { Object.assign(S, o, { v: VERSION }); make(true); };
+const change = o => { Object.assign(S, o, { v: VERSION, move: '' }); make(true); };
 $('new').onclick = fresh; $('play').onclick = () => setPlay(!S.playing);
 for (const k of ['world', 'land']) $(k).onchange = e => { S[k] = e.target.value; terrains(); change({}); };
 // day or night is how a circuit is looked at, not which circuit it is: until somebody chooses, each place has its own
@@ -235,7 +245,7 @@ $('names').onclick = () => { aids.names = !aids.names; $('names').setAttribute('
 const setRoute = on => { aids.route = on; $('route').setAttribute('aria-pressed', on); store.set('route', on ? 'on' : 'off'); }; setRoute(aids.route); $('route').onclick = () => setRoute(!aids.route);
 $('order').onclick = e => { const li = e.target.closest('li'); if (li) select(+li.dataset.id); };
 $('scrub').oninput = e => { const s = e.target.value / 1000 * C.length, P = C.points; let i = P.findIndex(p => p.s > s); if (i < 0) i = P.length; S.t = P[Math.max(0, i - 1)].t; snap = true; };
-addEventListener('keydown', e => { if (S.view === 'drive' || e.target.closest?.('input,button,select') || e.metaKey || e.ctrlKey || e.altKey) return; if (e.code === 'Space') { e.preventDefault(); setPlay(!S.playing); } else if (e.key === 'n') fresh(); else if (e.key === 'h') setRoute(!aids.route); else if (e.key === 'Escape' && C) select(-1); });
+addEventListener('keydown', e => { if (S.view === 'drive' || e.target.closest?.('input,button,select') || e.metaKey || e.ctrlKey || e.altKey) return; if (e.code === 'Space') { e.preventDefault(); setPlay(!S.playing); } else if (e.key === 'n') fresh(); else if (e.key === 'h') setRoute(!aids.route); else if (e.key === 'e') edit(); else if (e.key === 'Escape' && C) S.picked >= 0 ? select(-1) : edit(false); });
 addEventListener('resize', resize); addEventListener('popstate', () => { readUrl(); if (S.seed) make(null); });
 
 // ---------------------------------------------------------------- driving
@@ -243,13 +253,13 @@ const keys = new Set(), pads = new Set(), race = {}; let drive, contest = null, 
 const num = (k, d, a, b) => { const v = parseInt(store.get(k), 10); return v >= a && v <= b ? v : d; }, one = (k, list) => (list.includes(store.get(k)) ? store.get(k) : list[0]);
 const choice = { mode: one('mode', ['race', 'trial', 'free']), laps: num('laps', 3, 1, 10), rivals: num('rivals', 11, 3, 19), level: one('level', ['normal', 'easy', 'hard', 'legend']), slot: one('slot', ['back', 'middle', 'front']), stops: one('stops', ['auto', '0', '1', '2', '3']), trouble: one('trouble', ['on', 'off']) }, shelf = ghostShelf({ get: store.get, set: store.set, del: k => { try { localStorage.removeItem(k); } catch { /* private mode */ } } });
 const LAYOUT = {
-  wasd: { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'gas', KeyW: 'gas', ArrowDown: 'brake', KeyS: 'brake', Space: 'brake' },
-  azdots: { KeyA: 'gas', KeyZ: 'brake', Comma: 'left', Period: 'right', Space: 'brake' },
-  azarrows: { KeyA: 'gas', KeyZ: 'brake', ArrowLeft: 'left', ArrowRight: 'right', Space: 'brake' },
-}, HINT = { wasd: 'Arrow keys or WASD to drive', azdots: 'A go, Z brake, comma and full stop to steer', azarrows: 'A go, Z brake, left and right arrows to steer' };
+  wasd: { KeyW: 'gas', KeyA: 'left', KeyS: 'brake', KeyD: 'right', ArrowUp: 'gas', ArrowLeft: 'left', ArrowDown: 'brake', ArrowRight: 'right', Space: 'brake' },
+  az: { KeyA: 'gas', KeyZ: 'brake', Comma: 'left', Period: 'right', ArrowLeft: 'left', ArrowRight: 'right', Space: 'brake' },
+  arrows: { ArrowUp: 'gas', ArrowLeft: 'left', ArrowDown: 'brake', ArrowRight: 'right', Space: 'brake' },
+}, HINT = { wasd: 'W A S D to drive', az: 'A go, Z brake, steer with , and . or ← and →', arrows: 'Arrow keys to drive' };
 let MAP = LAYOUT[aids.keys] || LAYOUT.wasd;
-function setAid(k, v) { aids[k] = v; store.set(k, v); if (k === 'keys') { MAP = LAYOUT[v] || LAYOUT.wasd; keys.clear(); } if (k === 'help' && drive) drive.car.help = v === 'off' ? 0 : 1; if (k === 'damage' && drive) for (const q of contest ? contest.cars : [drive.car]) { q.harm = HARM[v] ?? 1; if (!q.harm) Object.assign(q, mended()); } if (k === 'cam') snap = true; $('hint').textContent = `${HINT[aids.keys] || HINT.wasd}. P switches auto-drive, B calls a pit stop, C changes the camera, R returns to the road, Esc exits.`; }
-for (const k of ['line', 'brake', 'damage', 'help', 'cam', 'ghost', 'keys']) { const el = $(`aid-${k}`); el.value = aids[k]; if (!el.value) el.selectedIndex = 0; setAid(k, el.value); el.onchange = () => { setAid(k, el.value); el.blur(); }; }
+function setAid(k, v) { aids[k] = v; store.set(k, v); if (k === 'keys') { MAP = LAYOUT[v] || LAYOUT.wasd; keys.clear(); } if (k === 'help' && drive) drive.car.help = v === 'off' ? 0 : 1; if (k === 'damage' && drive) for (const q of contest ? contest.cars : [drive.car]) { q.harm = HARM[v] ?? 1; if (!q.harm) Object.assign(q, mended()); } if (k === 'cam') { snap = true; race.peek = true; } if (k === 'map') { document.documentElement.style.setProperty('--map', `${MAPS[v] ?? 210}px`); race.mapped = false; race.peek = true; if (S.view === 'drive') $('mini').hidden = v === 'off'; } $('hint').textContent = `${HINT[aids.keys] || HINT.wasd}. P calls a pit stop, T switches auto-drive, C changes the camera, M the size of the map, R returns to the road, Esc pauses.`; }
+for (const k of ['line', 'brake', 'damage', 'help', 'cam', 'map', 'ghost', 'keys']) { const el = $(`aid-${k}`); el.value = aids[k]; if (!el.value) el.selectedIndex = 0; setAid(k, el.value); el.onchange = () => { setAid(k, el.value); if (!race.halt) el.blur(); }; } gameOptions($('aids'));
 
 // ---------------------------------------------------------------- racing line: chevrons on the road ahead, coloured by what the speed calls for
 const LINE = 78, chev = document.createElement('canvas'); chev.width = 64; chev.height = 64; { const g = chev.getContext('2d'); g.fillStyle = '#fff'; g.beginPath(); g.moveTo(8, 4); g.lineTo(34, 4); g.lineTo(58, 32); g.lineTo(34, 60); g.lineTo(8, 60); g.lineTo(32, 32); g.closePath(); g.fill(); }
@@ -267,10 +277,13 @@ function showLine(at) {
 const bestKey = (o = S) => `randomgp:${location.pathname}${write({ ...o, time: 'any' })}`;
 /** Into the car. The menu asks what to drive; begin() starts it. */
 function enter() {
-  if (!C) return; select(-1); setView('orbit'); S.view = 'drive'; fly = null; controls.enabled = false; controls.autoRotate = false;
-  document.body.classList.add('driving'); $('race').hidden = false; $('mini').hidden = false; beacon.visible = false; for (const l of labels) l.el.style.visibility = 'hidden';
-  camera.fov = 66; camera.near = .3; camera.far = 9000; camera.clearViewOffset(); camera.updateProjectionMatrix(); gantry.place(C); effects.clear(); if (store.get('sound') === 'on') noise(true); seat(null); menu();
+  if (!C) return; edit(false); select(-1); setView('orbit'); S.view = 'drive'; fly = null; controls.enabled = false; controls.autoRotate = false;
+  document.body.classList.add('driving'); $('race').hidden = false; $('mini').hidden = aids.map === 'off'; race.mapped = false; beacon.visible = false; for (const l of labels) l.el.style.visibility = 'hidden';
+  camera.fov = 66; camera.near = .3; camera.far = 9000; camera.clearViewOffset(); camera.updateProjectionMatrix(); gantry.place(C); effects.clear(); if (store.get('sound') === 'on') noise(true); seat(null); store.get('asked') || matchMedia('(pointer: coarse)').matches ? menu() : ask();
 }
+/** The very first time: which keys to drive with. */
+function ask() { document.body.classList.add('choosing'); $('ask').hidden = false; ($('ask').querySelector(`[data-keys=${aids.keys}]`) || $('ask').querySelector('[data-keys]')).focus({ preventScroll: true, focusVisible: false }); }
+$('ask').onclick = e => { const b = e.target.closest('[data-keys]'); if (!b) return; setAid('keys', b.dataset.keys); $('aid-keys').value = aids.keys; store.set('asked', 'keys'); $('ask').hidden = true; menu(); };
 /** Back onto the road. A wreck is swapped for a sound car, and that lap does not count. */
 function afresh() { const d = drive.car; if (d.out) { Object.assign(d, mended()); d.valid = false; } drive.recover(); snap = true; }
 /** The player's front wing: on, or folded into the nose when it has come off. */
@@ -281,19 +294,19 @@ function seat(mode) {
   drive = createDrive(C); drive.car.help = aids.help === 'off' ? 0 : 1; contest = null; keys.clear(); pads.clear(); showAids(false);
   if (mode === 'race') { contest = createRace(C, { ...choice, trouble: choice.trouble === 'on', harm: HARM[aids.damage] ?? 1, player: { drive }, seed: newSeed() }); rivals.set(contest.cars); } else { Object.assign(drive.car, { id: 'me', self: true, best: +store.get(bestKey()) || 0, harm: HARM[aids.damage] ?? 1 }); rivals.set([drive.car]); }
   pitwork.clear(); marshals.clear(); wing(true);
-  recorder = createRecorder(C); const kept = shelf.load(bestKey()); ghost = kept && createGhost(C, kept); race.mate = mode === 'trial' ? ghost : null; ghostCar.visible = false;
+  race.thirds = createSectors(C.length, !contest); third.forEach(e => { e.className = ''; e.replaceChildren(); }); recorder = createRecorder(C); const kept = shelf.load(bestKey()); ghost = kept && createGhost(C, kept); race.mate = mode === 'trial' ? ghost : null; ghostCar.visible = false;
   Object.assign(race, { pit: null, helped: false, acc: 0, say: 0, next: null, over: 0, mode, tick: 0, co: null, lit: false, go: performance.now() + (mode && mode !== 'race' ? 2600 : 0) }); snap = true; setAuto(false, false); $('box').setAttribute('aria-pressed', false);
   const on = !!contest; document.body.classList.toggle('racing', on); for (const k of ['rank', 'tower', 'gaps']) $(k).hidden = !on; $('lights').hidden = !on; gantry.visible = on; gantry.set(0); $('delta').hidden = true; $('result').hidden = true;
   put($('rGoalName'), on ? (contest.stops ? 'Pit stop' : 'Grid') : mode === 'trial' ? 'Ghost' : 'Target'); figures($('rGoal'), on ? (contest.stops ? (contest.stops > 1 ? `0/${contest.stops}` : 'to do') : nth(contest.me.grid)) : mode === 'trial' ? (ghost ? clock(ghost.time, 2) : 'none yet') : mmss(C.lap * 1.07)); tell('');
 }
-function begin(mode, o = {}) { Object.assign(choice, o, { mode }); for (const [k, v] of Object.entries(choice)) store.set(k, v); $('start').hidden = true; document.body.classList.remove('choosing'); seat(mode); document.activeElement?.blur(); }
+function begin(mode, o = {}) { pause(false); $('ask').hidden = true; Object.assign(choice, o, { mode }); for (const [k, v] of Object.entries(choice)) store.set(k, v); $('start').hidden = true; document.body.classList.remove('choosing'); seat(mode); document.activeElement?.blur(); }
 function menu() {
   $('result').hidden = true; $('start').hidden = false; document.body.classList.add('choosing'); const m = choice.mode, kept = shelf.load(bestKey());
   for (const b of $('start').querySelectorAll('[data-mode]')) b.setAttribute('aria-pressed', b.dataset.mode === m); for (const b of $('start').querySelectorAll('[data-level]')) b.setAttribute('aria-pressed', b.dataset.level === choice.level);
   $('raceset').hidden = m !== 'race'; $('m-laps').value = choice.laps; $('m-lapsOut').value = choice.laps; $('m-rivals').value = choice.rivals; $('m-rivalsOut').value = choice.rivals; $('m-slot').value = choice.slot; $('m-stops').value = choice.stops; $('m-trouble').value = choice.trouble; $('go').textContent = m === 'race' ? 'To the grid' : 'Start';
   $('m-note').textContent = m === 'race' ? `About ${Math.max(1, Math.round(C.lap * 1.09 * choice.laps / 60))} min. ${((n, want) => (n ? `${['', 'One pit stop is', 'Two pit stops are', 'Three pit stops are'][n]} compulsory${want > n ? `, more do not fit into ${choice.laps} laps` : ''}; each one missed costs 25 s.` : want > 0 ? 'Pit stops need at least 3 laps.' : 'No pit stop needed.'))(stopsFor(C, choice.laps, choice.stops), +choice.stops || 0)} Wait for the lights to go out.` : m === 'trial' ? (kept ? `Your ghost did ${clock(kept.time, 2)}.` : 'No ghost here yet. Your first clean lap becomes one.') : 'Lap times count, nobody is in the way.'; $('go').focus({ preventScroll: true, focusVisible: false });
 }
-function leave() { showAids(false); $('mini').hidden = true; showLine(null); rivals.set([]); ghostCar.visible = gantry.visible = false; contest = null; pitwork.clear(); marshals.clear(); wing(true); tail.set(0); for (const w of car.userData.wheels) w.visible = true; car.visible = true; $('start').hidden = $('result').hidden = true; document.body.classList.remove('driving', 'racing', 'choosing'); $('race').hidden = true; car.rotation.set(0, 0, 0); noise(false); effects.clear(); setView('orbit'); }
+function leave() { pause(false); showAids(false); $('mini').hidden = true; showLine(null); rivals.set([]); ghostCar.visible = gantry.visible = false; contest = null; pitwork.clear(); marshals.clear(); wing(true); tail.set(0); for (const w of car.userData.wheels) w.visible = true; car.visible = true; $('start').hidden = $('result').hidden = $('ask').hidden = true; document.body.classList.remove('driving', 'racing', 'choosing'); $('race').hidden = true; car.rotation.set(0, 0, 0); noise(false); effects.clear(); setView('orbit'); }
 function tell(t, ms = 2200) { $('say').textContent = t; race.say = performance.now() + ms; }
 function input() {
   const on = k => keys.has(k) || pads.has(k), o = { steer: (on('left') ? 1 : 0) - (on('right') ? 1 : 0), gas: on('gas') ? 1 : 0, brake: on('brake') ? 1 : 0 };
@@ -305,7 +318,7 @@ function setAuto(on, say = true) { race.auto = on; race.stuck = 0; if (on) { rac
 function callPit(on) { if (on && (contest?.me.done || drive.car.out)) return; race.pit = on ? pitCrew(C, 2.1 + Math.random() * .9, contest ? .05 : .5) : null; if (!on) Object.assign(drive.car, { bay: null, work: null, parked: false }); if (race.pit && contest) race.pit.busy = () => race.pit.wait > -6 && passing(C, drive.car, rivals.list); $('box').setAttribute('aria-pressed', !!race.pit); tell(race.pit ? 'Box this lap' : on ? 'No pit lane here' : 'Pit stop cancelled', 1600); }
 const FIX = 1 / 120;
 function driveFrame(dt) {
-  const now = performance.now(), d = drive.car, idle = !race.mode, held = contest?.state === 'lights', wait = contest || idle ? 0 : race.go - now; let I = wait > 0 || idle ? { steer: 0, gas: 0, brake: 0 } : input(); race.acc = Math.min(.25, race.acc + dt); if (held && !I.gas) I.brake = 0;
+  const now = race.halt || performance.now(), d = drive.car, idle = !race.mode, held = contest?.state === 'lights', wait = contest || idle ? 0 : race.go - now; let I = wait > 0 || idle ? { steer: 0, gas: 0, brake: 0 } : input(); race.acc = Math.min(.25, race.acc + dt); if (held && !I.gas) I.brake = 0;
   const crew = !!race.pit && race.pit.state !== 'called', over = !!contest?.me.done;
   if (race.auto && !crew && !over && (Math.abs(I.steer) > .3 || I.gas > .3 || I.brake > .3)) setAuto(false);
   const auto = (race.auto && !contest?.me.out || over) && wait <= 0 && !held; if (auto && !contest) { race.stuck = d.v < 1.5 ? race.stuck + dt : 0; if (race.stuck > 4 && !crew) { race.stuck = 0; afresh(); } }
@@ -336,7 +349,10 @@ function driveFrame(dt) {
   if (!d.pit) figures($('next').querySelector('b'), `${Math.round(gap)}m`);
   $('next').classList.toggle('slow', d.v > soon * 1.06 && d.v > 12); finish(d, I);
 }
+const third = [...$('sectors').children], foot = { onGas: -1, onBrake: -1 };
 function finish(d, I) {
+  if (race.thirds.tick(d)) third.forEach((e, i) => { const q = race.thirds.cells[i]; e.className = q ? q.how : ''; q ? figures(e, clock(q.t, 1).replace(/^0:0?/, '')) : e.replaceChildren(); });
+  for (const [k, v] of [['onGas', I.gas], ['onBrake', I.brake]]) { const q = Math.round((v || 0) * 20) / 20; if (q !== foot[k]) { foot[k] = q; $(k).style.setProperty('--by', q); } }
   drawMini(d); showLine(d.v < -.5 ? null : { i: d.i, v: d.v });
 }
 /** Lap by lap in free drive and time trial. In a race the race itself keeps the times. */
@@ -357,8 +373,8 @@ function report({ kind, who, t, why }) {
 /** Position, order, gaps, tyres and lights: a few times a second is plenty for most of it. */
 function board(d) {
   const now = performance.now(); flag(contest, d); if (!contest && d.out && now > race.say) tell('Car wrecked, R for a new one', 3000); if (contest) { $('lights').hidden = contest.state !== 'lights'; if (race.bulbs !== contest.lights) { if (contest.lights) sound.event('light'); race.bulbs = contest.lights; gantry.set(contest.lights); [...$('lights').children].forEach((e, i) => e.classList.toggle('on', i < contest.lights)); } }
-  if (now < race.tick) return; race.tick = now + 200; diagram.show(d); const left = Math.round((1 - d.wear) * 100), worn = d.heat < .8 ? 'cold' : d.heat > 1.18 ? 'hot' : ''; put($('tyres'), `Tyres ${left}%`); $('tyres').className = worn || (left < 45 ? 'worn' : ''); put($('extra'), d.damage > .1 ? 'Damaged' : d.tow > .25 && !d.pit ? 'Slipstream' : worn === 'cold' ? 'Cold' : worn === 'hot' ? 'Hot' : d.dirty > .4 && !d.pit ? 'Dirty air' : ''); $('extra').className = d.damage > .1 ? 'bad' : '';
-  if (!contest) return; const small = narrow.matches || innerHeight < 560 || matchMedia('(pointer: coarse)').matches, { list, me } = tower(contest, small ? 3 : Math.max(3, Math.min(list0(), Math.floor((innerHeight - 440) / 25)))); figures($('rPos'), me + 1); figures($('rOf'), `/${list.length}`); figures($('rLap'), contest.me.done ? 'Finished' : `Lap ${Math.min(contest.laps, Math.max(1, d.lap))}/${contest.laps}`); gaps(contest, list, me);
+  if (now < race.tick) return; race.tick = now + 200; diagram.show(d); figures($('rLast'), contest ? (contest.me.laps.length ? clock(contest.me.laps.at(-1), 2) : 'none') : d.last ? clock(d.last, 2) : 'none'); const left = Math.round((1 - d.wear) * 100), worn = d.heat < .8 ? 'cold' : d.heat > 1.18 ? 'hot' : ''; put($('tyres'), `Tyres ${left}%`); $('tyres').className = worn || (left < 45 ? 'worn' : ''); put($('extra'), d.damage > .1 ? 'Damaged' : d.tow > .25 && !d.pit ? 'Slipstream' : worn === 'cold' ? 'Cold' : worn === 'hot' ? 'Hot' : d.dirty > .4 && !d.pit ? 'Dirty air' : ''); $('extra').className = d.damage > .1 ? 'bad' : '';
+  if (!contest) return; const small = narrow.matches || innerHeight < 560 || matchMedia('(pointer: coarse)').matches, { list, me } = tower(contest, small ? 3 : Math.max(3, Math.min(list0(), Math.floor((innerHeight - (MAPS[aids.map] ?? 210) - 168) / 23)))); figures($('rPos'), me + 1); figures($('rOf'), `/${list.length}`); figures($('rLap'), contest.me.done ? 'Finished' : `Lap ${Math.min(contest.laps, Math.max(1, d.lap))}/${contest.laps}`); gaps(contest, list, me);
   if (race.over && now > race.over) { result(contest); if ($('result').hidden) { $('result').hidden = false; document.body.classList.add('choosing'); $('resAgain').focus({ preventScroll: true, focusVisible: false }); } }
 }
 const list0 = () => contest.field.length;
@@ -369,16 +385,17 @@ function haunt(d) {
 }
 /** Map around the car: the car stays in the centre pointing up, the circuit turns beneath it, and speed widens the view. */
 function drawMini(car) {
-  const el = $('mini'), g = race.g ||= el.getContext('2d'), W = 300, s = .82 - Math.min(80, Math.abs(car.v)) * .0045;       // canvas pixels per metre
+  const el = $('mini'); if (el.hidden) return; if (!race.mapped) { race.mapped = true; el.width = el.height = Math.round(Math.max(120, el.clientWidth) * Math.min(2, devicePixelRatio || 1)); }
+  const g = race.g ||= el.getContext('2d'), W = el.width, u = W / 300, s = (.82 - Math.min(80, Math.abs(car.v)) * .0045) * u;       // canvas pixels per metre; u: how much larger than the drawing was made for
   if (race.of !== C) { race.of = C; race.land = createMinimap(C); const P = C.points;
     const trace = keep => { const q = new Path2D(); let on = false; for (let i = 0; i <= P.length; i++) { const p = P[i % P.length]; if (!keep(p)) { on = false; continue; } q[on ? 'lineTo' : 'moveTo'](p.x, -p.y); on = true; } return q; };
     race.path = trace(() => true); race.dark = trace(p => p.tunnel); race.pits = new Path2D(); P.filter(p => p.pit).sort((u, v) => u.pit.u - v.pit.u).forEach((p, i) => race.pits[i ? 'lineTo' : 'moveTo'](p.x - Math.sin(p.h) * p.pit.off * 1.6, -(p.y + Math.cos(p.h) * p.pit.off * 1.6))); }
   g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, W, W); g.translate(W / 2, W / 2); g.rotate(car.h - Math.PI / 2); g.scale(s, s); g.translate(-car.x, car.y); race.land.draw(g, car.x, car.y, W * .72 / s); g.lineJoin = g.lineCap = 'round';
-  const line = (q, w, c, dash = []) => { g.setLineDash(dash.map(v => v / s)); g.lineWidth = w / s; g.strokeStyle = c; g.stroke(q); };
+  const line = (q, w, c, dash = []) => { g.setLineDash(dash.map(v => v * u / s)); g.lineWidth = w * u / s; g.strokeStyle = c; g.stroke(q); };
   line(race.pits, 6, '#8fa098'); line(race.path, 18, '#fff'); line(race.path, 12, '#14211d'); line(race.dark, 12, '#8fa098', [1, 18]);
-  const p = C.points[0], m = new Path2D(), nx = Math.sin(p.h) * 13 / s, ny = Math.cos(p.h) * 13 / s; m.moveTo(p.x - nx, -(p.y + ny)); m.lineTo(p.x + nx, -(p.y - ny)); line(m, 6, '#e23a0f');
-  if (S.view === 'drive') { const dot = (q, r, fill, edge) => { g.beginPath(); g.arc(q.x, -q.y, r / s, 0, 7); g.fillStyle = fill; g.fill(); g.lineWidth = 3 / s; g.strokeStyle = edge; g.setLineDash([]); g.stroke(); }; for (const q of rivals.list) if (!q.self && !q.away) dot(q, 9, '#' + (q.look?.a ?? 0x6b7a74).toString(16).padStart(6, '0'), '#fff'); if (ghostCar.visible) dot({ x: ghostCar.position.x, y: -ghostCar.position.z }, 8, '#fff', '#2459d3'); }
-  g.setTransform(1, 0, 0, 1, W / 2, W / 2); g.beginPath(); g.moveTo(0, -19); g.lineTo(12, 12); g.lineTo(0, 6); g.lineTo(-12, 12); g.closePath(); g.lineWidth = 6; g.strokeStyle = '#fff'; g.stroke(); g.fillStyle = '#e23a0f'; g.fill();
+  const p = C.points[0], m = new Path2D(), nx = Math.sin(p.h) * 13 * u / s, ny = Math.cos(p.h) * 13 * u / s; m.moveTo(p.x - nx, -(p.y + ny)); m.lineTo(p.x + nx, -(p.y - ny)); line(m, 6, '#e23a0f');
+  if (S.view === 'drive') { const dot = (q, r, fill, edge) => { g.beginPath(); g.arc(q.x, -q.y, r * u / s, 0, 7); g.fillStyle = fill; g.fill(); g.lineWidth = 3 * u / s; g.strokeStyle = edge; g.setLineDash([]); g.stroke(); }; for (const q of rivals.list) if (!q.self && !q.away) dot(q, 9, '#' + (q.look?.a ?? 0x6b7a74).toString(16).padStart(6, '0'), '#fff'); if (ghostCar.visible) dot({ x: ghostCar.position.x, y: -ghostCar.position.z }, 8, '#fff', '#2459d3'); }
+  g.setTransform(u, 0, 0, u, W / 2, W / 2); g.beginPath(); g.moveTo(0, -19); g.lineTo(12, 12); g.lineTo(0, 6); g.lineTo(-12, 12); g.closePath(); g.lineWidth = 6; g.strokeStyle = '#fff'; g.stroke(); g.fillStyle = '#e23a0f'; g.fill();
 }
 /** What the car does to the road, the air and the ears, once a frame after everybody has moved. */
 function feedback(dt) {
@@ -386,16 +403,27 @@ function feedback(dt) {
   sound.update(d, dt, { tunnel: p.tunnel ? (p.open ? .5 : 1) : 0, crowd: crowdAt(stands, d.x, d.y) }); sound.others(others, d);
 }
 /** Sound needs a click first, so a remembered choice takes effect with the click on Drive. */
-function noise(on) { if (on) on = sound.start(); else sound.stop(); $('sound').textContent = on ? 'Sound off' : 'Sound on'; $('sound').setAttribute('aria-pressed', on); }
-$('sound').onclick = e => { e.target.blur(); const on = !sound.playing; store.set('sound', on ? 'on' : 'off'); noise(on); };
+function noise(on) { if (on) on = sound.start(); else sound.stop(); $('sound').setAttribute('aria-pressed', on); }
+$('sound').onclick = e => { e.currentTarget.blur(); const on = !sound.playing; store.set('sound', on ? 'on' : 'off'); noise(on); };
 function showAids(on) { $('aids').hidden = !on; $('cog').setAttribute('aria-expanded', on); }
 $('cog').onclick = e => { e.currentTarget.blur(); showAids($('aids').hidden); };
+/** Everything stands still: cars, clocks, trains and sound. The countdown and messages go on from where they were. */
+function pause(on) {
+  if (on === !!race.halt || on && (S.view !== 'drive' || !race.mode || document.body.classList.contains('choosing'))) return; const now = performance.now(), aidsBox = $('aids');
+  if (on) { race.halt = now; keys.clear(); pads.clear(); showAids(false); $('p-side').append(aidsBox); $('pauseInfo').textContent = `${C.name}, ${contest ? `lap ${Math.min(contest.laps, Math.max(1, drive.car.lap))} of ${contest.laps}` : race.mode === 'trial' ? 'time trial' : 'free drive'}`; }
+  else { const gone = now - race.halt; for (const k of ['go', 'say', 'over', 'tick']) if (race[k]) race[k] += gone; race.halt = 0; race.peek = false; showAids(false); $('pause').before(aidsBox); document.activeElement?.blur(); }
+  sound.hold(on); $('pause').hidden = !on; $('p-set').setAttribute('aria-expanded', false); if (on) $('p-go').focus({ preventScroll: true, focusVisible: true });
+}
+/** A gamepad pauses with Start and walks the menu with its cross. */
+function padPause() { let now = 0; for (const g of navigator.getGamepads?.() || []) if (g?.connected) { [9, 12, 13, 14, 15, 0].forEach((b, i) => { if (g.buttons[b]?.pressed) now |= 1 << i; }); break; } const hit = now & ~(race.held || 0); race.held = now; if (hit & 1) return pause(!race.halt); if (!race.halt) return; ['up', 'down', 'left', 'right'].forEach((w, i) => { if (hit & 2 << i) walk($('pause'), w); }); if (hit & 32) document.activeElement?.click?.(); }
+$('halt').onclick = () => pause(true); $('p-go').onclick = () => pause(false); $('p-again').onclick = () => begin(choice.mode); $('p-menu').onclick = () => { pause(false); seat(null); menu(); }; $('p-exit').onclick = leave;
+$('p-set').onclick = () => { showAids($('aids').hidden); $('p-set').setAttribute('aria-expanded', !$('aids').hidden); };
 $('auto').onclick = e => { e.currentTarget.blur(); setAuto(!race.auto); };
 $('box').onclick = e => { e.currentTarget.blur(); callPit(!race.pit); };
-$('drive').onclick = enter; $('quit').onclick = $('m-exit').onclick = $('resExit').onclick = leave; $('again').onclick = $('resAgain').onclick = e => { e.currentTarget.blur(); begin(choice.mode); }; $('go').onclick = () => begin(choice.mode); $('resMenu').onclick = () => { seat(null); menu(); };
+$('drive').onclick = enter; $('m-exit').onclick = $('resExit').onclick = leave; $('resAgain').onclick = e => { e.currentTarget.blur(); begin(choice.mode); }; $('go').onclick = () => begin(choice.mode); $('resMenu').onclick = () => { seat(null); menu(); };
 const CAMS = ['chase', 'onboard', 'nose'], turnCam = () => { const v = CAMS[(CAMS.indexOf(aids.cam) + 1) % 3]; setAid('cam', v); $('aid-cam').value = v; tell({ chase: 'Behind the car', onboard: 'On board', nose: 'Nose' }[v], 900); }; $('cam').onclick = e => { e.currentTarget.blur(); turnCam(); };
 $('start').addEventListener('click', e => { const b = e.target.closest('[data-mode],[data-level]'); if (!b) return; if (b.dataset.mode) choice.mode = b.dataset.mode; else choice.level = b.dataset.level; menu(); b.focus({ focusVisible: false }); }); for (const k of ['laps', 'rivals', 'slot', 'stops', 'trouble']) $(`m-${k}`).oninput = e => { choice[k] = e.target.tagName === 'SELECT' ? e.target.value : +e.target.value; menu(); e.target.focus(); };
-addEventListener('keydown', e => { if (S.view !== 'drive' || e.metaKey || e.ctrlKey || e.altKey) return; if (e.key === 'Escape') return $('aids').hidden ? leave() : showAids(false); if (document.body.classList.contains('choosing')) return; if (e.code === 'KeyC' && !e.repeat) turnCam(); if (e.code === 'KeyP' && !e.repeat) setAuto(!race.auto); if (e.code === 'KeyB' && !e.repeat) callPit(!race.pit); if (e.code === 'KeyR' && !e.repeat && contest?.state !== 'lights' && !contest?.me.out) afresh(); const k = MAP[e.code]; if (k && !(e.code === 'Space' && e.target.closest?.('button'))) { e.preventDefault(); keys.add(k); } });
+addEventListener('keydown', e => { if (S.view !== 'drive' || e.metaKey || e.ctrlKey || e.altKey) return; if (!$('ask').hidden && /^Arrow/.test(e.key)) { e.preventDefault(); return walk($('ask'), /Up|Left/.test(e.key) ? 'up' : 'down'); } if (e.key === 'Escape') { if (e.repeat) return; if (document.body.classList.contains('choosing')) return leave(); if (race.halt) return pause(false); return $('aids').hidden ? pause(true) : showAids(false); } if (document.body.classList.contains('choosing')) return; if (race.halt) { const way = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', KeyW: 'up', KeyS: 'down', KeyA: 'left', KeyD: 'right' }[e.code]; if (way) { e.preventDefault(); walk($('pause'), way); } return; } if (e.code === 'KeyC' && !e.repeat) turnCam(); if (e.code === 'KeyM' && !e.repeat) step($('aid-map'), 1); if (e.code === 'KeyP' && !e.repeat) callPit(!race.pit); if (e.code === 'KeyT' && !e.repeat) setAuto(!race.auto); if (e.code === 'KeyR' && !e.repeat && contest?.state !== 'lights' && !contest?.me.out) afresh(); const k = MAP[e.code]; if (k && !(e.code === 'Space' && e.target.closest?.('button'))) { e.preventDefault(); keys.add(k); } });
 addEventListener('keyup', e => { if (MAP[e.code]) keys.delete(MAP[e.code]); }); addEventListener('blur', () => { keys.clear(); pads.clear(); });
 for (const b of document.querySelectorAll('[data-pad]')) { const k = b.dataset.pad, up = () => { pads.delete(k); b.classList.remove('down'); }; b.addEventListener('pointerdown', e => { e.preventDefault(); b.setPointerCapture(e.pointerId); pads.add(k); b.classList.add('down'); }); b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up); b.addEventListener('contextmenu', e => e.preventDefault()); }
 

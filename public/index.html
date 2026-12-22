@@ -7,11 +7,15 @@
 <meta name="description" content="Builds a closed racing circuit from real corners, lost legends and video-game bends, in 3D.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2314211d'/%3E%3Cpath d='M8 22V13a5 5 0 0 1 10 0v6a3.5 3.5 0 0 0 7 0V9' fill='none' stroke='%23ff4a1c' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="hud.css">
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
 </head>
 <body>
 <canvas id="view" aria-label="3D view of the circuit. Drag to move, middle-drag to turn, scroll to zoom."></canvas>
 <div id="labels" aria-hidden="true"></div>
+<canvas id="draft" aria-hidden="true"></canvas>
+<div id="handles" role="group" aria-label="Corners to drag"></div>
+<div id="tip" class="bar" role="toolbar" aria-label="Edit route"><p id="tipText" role="status"></p><hr><button id="undo">Undo</button><button id="reset">Reset</button><button id="done">Done</button></div>
 
 <aside id="panel">
   <header>
@@ -41,13 +45,16 @@
   </section>
 </aside>
 
-<div id="views" role="group" aria-label="Camera">
-  <button data-view="orbit" aria-pressed="true">Orbit</button>
-  <button data-view="chase" aria-pressed="false">Chase</button>
-  <button data-view="top" aria-pressed="false">Map</button>
-  <button id="names" aria-pressed="false">Names</button>
-  <button id="route" aria-pressed="true" title="Colour the circuit on the map (H)">Highlight</button>
-  <span id="sky" role="group" aria-label="Time of day"><button data-time="day" aria-label="Day" title="Day"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.6v2.2M12 19.2v2.2M2.6 12h2.2M19.2 12h2.2M5.4 5.4l1.5 1.5M17.1 17.1l1.5 1.5M18.6 5.4l-1.5 1.5M6.9 17.1l-1.5 1.5"/></svg></button><button data-time="night" aria-label="Night" title="Night"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.2A8.4 8.4 0 0 1 9.8 4a8.4 8.4 0 1 0 10.2 10.2z"/></svg></button></span>
+<div id="views" class="bar" role="toolbar" aria-label="View">
+  <button class="tab" data-view="orbit" aria-pressed="true">Orbit</button>
+  <button class="tab" data-view="chase" aria-pressed="false">Chase</button>
+  <button class="tab" data-view="top" aria-pressed="false">Map</button>
+  <hr>
+  <button id="names" class="lamp" aria-pressed="false">Names</button>
+  <button id="route" class="lamp" aria-pressed="true" title="Colour the circuit on the map (H)">Highlight</button>
+  <button id="edit" class="lamp" aria-pressed="false" title="Drag corners to propose another route (E)">Edit route</button>
+  <hr>
+  <span id="sky" role="group" aria-label="Time of day"><button class="tab" data-time="day" aria-label="Day" title="Day"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.6v2.2M12 19.2v2.2M2.6 12h2.2M19.2 12h2.2M5.4 5.4l1.5 1.5M17.1 17.1l1.5 1.5M18.6 5.4l-1.5 1.5M6.9 17.1l-1.5 1.5"/></svg></button><button class="tab" data-time="night" aria-label="Night" title="Night"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.2A8.4 8.4 0 0 1 9.8 4a8.4 8.4 0 1 0 10.2 10.2z"/></svg></button></span>
 </div>
 
 <section id="card" hidden aria-live="polite"></section>
@@ -59,23 +66,44 @@
 </section>
 <canvas id="mini" width="300" height="300" hidden aria-hidden="true"></canvas>
 <section id="race" hidden aria-label="Driving">
-  <div class="top"><div class="times"><p id="rank" hidden><b id="rPos">1</b><span id="rOf"></span><i id="rLap"></i></p><b id="rTime">0:00.0</b><dl><dt>Best</dt><dd id="rBest">none</dd><dt id="rGoalName">Target</dt><dd id="rGoal"></dd></dl></div></div>
-  <ol id="tower" hidden aria-label="Order"></ol>
+  <div id="left"><p id="rank" hidden><b id="rPos">1</b><span id="rOf"></span><i id="rLap"></i></p>
+    <ol id="tower" hidden aria-label="Order"></ol>
+    <dl id="gaps" hidden><dt>Ahead</dt><dd id="gAheadName"></dd><dd id="gAhead"></dd><dt>Behind</dt><dd id="gBehindName"></dd><dd id="gBehind"></dd></dl></div>
   <div id="ahead"><div id="next"></div><p id="flag" hidden></p><p id="delta" hidden></p><div id="lights" hidden aria-label="Start lights"><i></i><i></i><i></i><i></i><i></i></div></div><p id="say" role="status"></p>
-  <div class="corner"><dl id="gaps" hidden><dt>Ahead</dt><dd id="gAheadName"></dd><dd id="gAhead"></dd><dt>Behind</dt><dd id="gBehindName"></dd><dd id="gBehind"></dd></dl>
-  <div class="dash"><div id="revs" aria-hidden="true"></div><div class="figures"><b id="rSpeed">0</b><span>km/h</span><i id="gear">N</i></div><div id="wheels"></div><div class="state"><span id="tyres"></span><span id="extra"></span></div></div></div>
-  <div class="exit"><button id="auto" aria-pressed="false">Auto-drive</button><button id="box" aria-pressed="false">Pit stop</button><button id="cam" class="icon" aria-label="Change the camera" title="Change the camera (C)"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M3 7.5h4l1.6-2.5h6.8L17 7.5h4V19H3z"/><circle cx="12" cy="13" r="3.4"/></svg></button><button id="again" class="icon" aria-label="Restart" title="Restart"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12a7.2 7.2 0 1 0 2.3-5.3L4.6 9.2M4.6 4.4v4.8h4.8"/></svg></button><button id="sound" aria-pressed="false">Sound on</button><button id="cog" aria-label="Driving settings" aria-expanded="false" aria-controls="aids"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M10.2 2.5h3.6l.6 2.8 1.9 1.1 2.7-.9 1.8 3.1-2.1 1.9v2.9l2.1 1.9-1.8 3.1-2.7-.9-1.9 1.1-.6 2.9h-3.6l-.6-2.9-1.9-1.1-2.7.9-1.8-3.1 2.1-1.9v-2.9L3.2 8.6 5 5.5l2.7.9 1.9-1.1z"/></svg></button><button id="quit">Exit</button></div>
+  <div id="right">
+  <div class="exit bar" role="toolbar" aria-label="Driving">
+    <button id="auto" class="lamp" aria-pressed="false" title="Auto-drive (T)" aria-label="Auto-drive">Auto<kbd>T</kbd></button>
+    <button id="box" class="lamp" aria-pressed="false" title="Pit stop (P)" aria-label="Pit stop">Pit<kbd>P</kbd></button>
+    <button id="sound" class="lamp" aria-pressed="false">Sound</button>
+    <hr>
+    <button id="cam" class="icon" aria-label="Change the camera" title="Change the camera (C)"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M3 7.5h4l1.6-2.5h6.8L17 7.5h4V19H3z"/><circle cx="12" cy="13" r="3.4"/></svg></button>
+    <button id="cog" class="icon" aria-label="Driving settings" title="Driving settings" aria-expanded="false" aria-controls="aids"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M10.2 2.5h3.6l.6 2.8 1.9 1.1 2.7-.9 1.8 3.1-2.1 1.9v2.9l2.1 1.9-1.8 3.1-2.7-.9-1.9 1.1-.6 2.9h-3.6l-.6-2.9-1.9-1.1-2.7.9-1.8-3.1 2.1-1.9v-2.9L3.2 8.6 5 5.5l2.7.9 1.9-1.1z"/></svg></button>
+    <button id="halt" class="icon" aria-label="Pause" title="Pause (Esc)"><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M6 4.5h4v15H6zM14 4.5h4v15h-4z"/></svg></button>
+  </div>
+  <div class="times"><b id="rTime">0:00.0</b><div id="sectors" aria-label="Sectors"><i></i><i></i><i></i></div><dl><dt>Last</dt><dd id="rLast"></dd><dt>Best</dt><dd id="rBest">none</dd><dt id="rGoalName">Target</dt><dd id="rGoal"></dd></dl></div></div>
+  <div class="dash"><div id="revs" aria-hidden="true"></div><div id="wheels"></div><div class="dial"><u id="onBrake"></u><i id="gear">N</i><p><b id="rSpeed">0</b><span>km/h</span></p><u id="onGas"></u></div><div class="state"><span id="tyres"></span><span id="extra"></span></div></div>
   <div class="keys" id="aids" hidden>
+    <h3>Settings</h3>
     <label>Racing line <select id="aid-line"><option value="full">Full</option><option value="corners">Braking only</option><option value="off">Off</option></select></label>
     <label>Braking assist <select id="aid-brake"><option value="off">Off</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
     <label>Damage <select id="aid-damage"><option value="off">None</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="severe">Severe</option></select></label>
     <label>Stability help <select id="aid-help"><option value="on">On</option><option value="off">Off</option></select></label>
     <label>Camera <select id="aid-cam"><option value="chase">Behind the car</option><option value="onboard">On board</option><option value="nose">Nose</option></select></label>
+    <label>Map <select id="aid-map"><option value="small">Small</option><option value="medium">Medium</option><option value="large">Large</option><option value="huge">Extra large</option><option value="off">Off</option></select></label>
     <label>Ghost car <select id="aid-ghost"><option value="on">On</option><option value="off">Off</option></select></label>
-    <label class="kb">Keys <select id="aid-keys"><option value="wasd">Arrows or WASD</option><option value="azdots">A Z and , .</option><option value="azarrows">A Z and ← →</option></select></label>
+    <label class="kb">Keys <select id="aid-keys"><option value="wasd">WASD</option><option value="az">A Z , . ← →</option><option value="arrows">Arrow keys</option></select></label>
     <p id="hint" class="kb"></p>
   </div>
   <div class="pads"><button data-pad="left" aria-label="Steer left">◀</button><button data-pad="right" aria-label="Steer right">▶</button><i></i><button data-pad="brake">Brake</button><button data-pad="gas">Go</button></div>
+  <div id="ask" class="sheet" hidden role="dialog" aria-labelledby="askHead">
+    <h2 id="askHead">Which keys do you drive with?</h2>
+    <nav>
+      <button data-keys="wasd"><b>WASD</b><span class="caps"><i></i><kbd>W</kbd><i></i><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span></button>
+      <button data-keys="az"><b>A and Z</b><span class="caps two"><kbd>A</kbd><i></i><kbd>,</kbd><kbd>.</kbd><kbd>Z</kbd><i></i><kbd>←</kbd><kbd>→</kbd></span><small>A go, Z brake. Steer with either pair.</small></button>
+      <button data-keys="arrows"><b>Arrow keys</b><span class="caps"><i></i><kbd>↑</kbd><i></i><kbd>←</kbd><kbd>↓</kbd><kbd>→</kbd></span></button>
+    </nav>
+    <p>P calls a pit stop, T switches auto-drive and Esc pauses. You can change the keys later in the settings.</p>
+  </div>
   <div id="start" class="sheet" hidden role="dialog" aria-labelledby="startHead">
     <h2 id="startHead">Drive</h2>
     <div class="modes" role="group" aria-label="What to drive"><button data-mode="race"><b>Race</b><span>Computer drivers, lights and laps</span></button><button data-mode="trial"><b>Time trial</b><span>Your best lap drives along as a ghost</span></button><button data-mode="free"><b>Free drive</b><span>The road to yourself</span></button></div>
@@ -89,6 +117,12 @@
     </div>
     <p id="m-note"></p>
     <div class="row"><button id="go" class="hot">Start</button><button id="m-exit">Exit</button></div>
+  </div>
+  <div id="pause" hidden role="dialog" aria-modal="true" aria-labelledby="pauseHead">
+    <div class="list"><h2 id="pauseHead">Paused</h2><p id="pauseInfo"></p>
+      <nav><button id="p-go">Resume</button><button id="p-again">Restart</button><button id="p-set" aria-expanded="false" aria-controls="aids">Settings</button><button id="p-menu">Race menu</button><button id="p-exit">Exit to the map</button></nav>
+      <p class="kb"><kbd>↑</kbd><kbd>↓</kbd> Choose <kbd>Enter</kbd> Select <kbd>Esc</kbd> Resume</p></div>
+    <div id="p-side"></div>
   </div>
   <div id="result" class="sheet" hidden role="dialog" aria-labelledby="resHead">
     <h2 id="resHead"></h2><p id="resSub"></p>
