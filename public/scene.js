@@ -5,6 +5,7 @@ import { PIT, smooth, signpost } from './world.js';
 import { placeStands } from './stands.js';
 import { buildPaddock } from './paddock.js';
 import { drawCity } from './city.js';
+import { drawPark } from './parkland.js';
 import { palaceKit } from './landmarks.js';
 import { nightify, lightMap } from './night.js';
 import { buildHorizon } from './horizon.js';
@@ -372,8 +373,10 @@ export function buildCircuit(c) {
   if (masts.length) { const m = new THREE.InstancedMesh(mastLightKit(), vary, masts.length); masts.forEach(([at, h], i) => put(m, i, at, h)); after.add(m); }
   { const el = document.createElement('canvas'); el.width = el.height = 64; const g = el.getContext('2d'), f = g.createRadialGradient(32, 32, 0, 32, 32, 32); f.addColorStop(0, 'rgba(255,255,255,1)'); f.addColorStop(.18, 'rgba(255,240,205,.75)'); f.addColorStop(1, 'rgba(255,214,150,0)'); g.fillStyle = f; g.fillRect(0, 0, 64, 64); const t = new THREE.CanvasTexture(el); t.colorSpace = THREE.SRGBColorSpace; const geo = new THREE.BufferGeometry().setFromPoints(heads); after.add(new THREE.Points(geo, new THREE.PointsMaterial({ map: t, size: 7, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, color: 0xffe9c4 }))); }
   const far = buildHorizon({ w, onLand, shade, pal, flat, grassy, facade, water, r: rngFrom('far' + c.seed) }); far.visible = fine.visible = false; group.add(far);
+  const fun = [drawPark({ c, w, group, after, fine, many, put, V, onLand, flat, vary })].filter(Boolean);
   group.add(after); lightMap(c, w); nightify(group);
   group.userData = { pockets: group.userData.pockets, far, fine, dark: after, drive, route, paintMap, size: Math.max(x1 - x0, y1 - y0), w: x1 - x0, d: y1 - y0, mid: V((x0 + x1) / 2, (y0 + y1) / 2, c.climb * .4) };
+  if (fun.length) { const roads = group.userData.drive; group.userData.drive = dt => { roads(dt); for (const f of fun) f(dt); }; }
   return group;
 }
 
