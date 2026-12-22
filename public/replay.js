@@ -32,7 +32,7 @@ export function createTape(c, mode = 'race') {
   const tape = { c, mode, cast, laps: 0, get length() { return Math.max(0, (count - 1) * T); }, get from() { return first * BLOCK * T; }, get bytes() { return size * BLOCK * (F * 4 + I * 2 + B); } };
 
   function join(q) {
-    const a = { k: cast.length, id: q.id, name: q.name || 'You', num: q.num ?? '', team: q.team, look: q.look, kind: q.kind, mine: !!q.self, start: count, end: count, blocks: [], base: Math.floor(count / BLOCK), knock: 0, more: new Map(), field: null, entry: { done: track(), time: track(), penalty: track(), laps: track(), best: track(), out: track(), last: track() } };
+    const a = { k: cast.length, id: q.id, name: q.name || 'You', num: q.num ?? '', team: q.team, look: q.look || (q.self ? { a: 0xd92f0a, b: 0xf6f6f2, c: 0xffc93c } : undefined), kind: q.kind, mine: !!q.self, start: count, end: count, blocks: [], base: Math.floor(count / BLOCK), knock: 0, more: new Map(), field: null, entry: { done: track(), time: track(), penalty: track(), laps: track(), best: track(), out: track(), last: track() } };
     a.show = { id: `film${a.k}`, name: a.name, num: a.num, team: a.team, look: a.look, kind: a.kind, bent: [0, 0, 0, 0, 0], away: true, x: 0, y: 0, z: 0, h: 0, v: 0, yaw: 0, i: 0, lat: 0, progress: 0 }; who.set(q, a); cast.push(a); return a;
   }
   function room(a, b) {

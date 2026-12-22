@@ -433,7 +433,7 @@ for (const b of document.querySelectorAll('[data-pad]')) { const k = b.dataset.p
 
 // ---------------------------------------------------------------- watching it again: the tape runs along while somebody drives, film.js is loaded when it is asked for
 const stage = { renderer, scene, camera, sun, sky, car, beacon, rivals, ghostCar, gantry, pitwork, marshals, effects, sound, onRoad, groundAt, get circuit() { return C; }, get model() { return model; }, get tape() { return race.tape; }, get seed() { return S.seed; },
-  hide() { showLine(null); $('mini').hidden = true; sound.hold(true); }, back() { sound.hold(!!race.halt); rivals.set(contest ? contest.cars : drive ? [drive.car] : []); $('mini').hidden = aids.map === 'off'; camera.near = .3; camera.far = 9000; near2 = null; snap = race.peek = true; gantry.visible = !!contest; resize(); } };
+  hide() { showLine(null); $('mini').hidden = true; sound.hold(true); }, back() { car.visible = true; sound.hold(!!race.halt); rivals.set(contest ? contest.cars : drive ? [drive.car] : []); $('mini').hidden = aids.map === 'off'; camera.near = .3; camera.far = 9000; near2 = null; snap = race.peek = true; gantry.visible = !!contest; resize(); } };
 async function watch(what, o) { if (!C) return; film ||= (await import('./film.js')).createFilm(stage); if (S.view !== 'drive') enter(); return film.open(what, o); }
 $('resFilm').onclick = $('p-film').onclick = () => watch('replay'); $('m-film').onclick = () => watch('race', { ...choice }); Object.assign(globalThis.gp, { watch, stage, film: () => film });
 

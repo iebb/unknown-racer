@@ -47,10 +47,11 @@ export async function survey(renderer, model, c) {
   open(c, (x, y, z) => { map[at(x, y)] = (z - lo) / f; }); return answers((x, y) => map[at(x, y)] * f + lo, Math.max(W / nx, H / ny), box);
 }
 
-/** Catch fences hide nothing, but a race seen through wire mesh is no pleasure. veiled(a, b) tells whether one hangs between two points. */
+/** Catch fences hide nothing, but a race seen through wire mesh is no pleasure, and walls and rails are too thin for the map above.
+ *  net(a, b) and rail(a, b) tell whether one of them is in the way between two points. */
 export function fences(c) {
-  const cell = 1.5, tops = new Map(), key = (x, y) => Math.floor(x / cell) * 131072 + Math.floor(y / cell), P = c.points, n = P.length; for (let i = 0; i < n; i++) for (const s of [1, -1]) {
-    const p = P[i], q = P[(i + 1) % n], a = s > 0 ? p.wl : p.wr, b = s > 0 ? q.wl : q.wr; if (!a || !b || p.tunnel || p.bridge || !(p.place === 'oval' || p.place === 'city' || p.piece === 0)) continue;
-    for (let f = 0; f < 1; f += .2) { const o = s * (a + (b - a) * f + .25), x = p.x + (q.x - p.x) * f, y = p.y + (q.y - p.y) * f, k = key(x - Math.sin(p.h) * o, y + Math.cos(p.h) * o); tops.set(k, Math.max(tops.get(k) ?? -1e9, p.z + 4.6)); } }
-  return (ax, ay, az, bx, by, bz) => { const d = Math.hypot(bx - ax, by - ay), m = Math.ceil(d / .7); for (let k = 1; k < m; k++) { const f = k / m, z = tops.get(key(ax + (bx - ax) * f, ay + (by - ay) * f)); if (z !== undefined && z > az + (bz - az) * f) return true; } return false; };
+  const cell = 1.5, nets = new Map(), rails = new Map(), key = (x, y) => Math.floor(x / cell) * 131072 + Math.floor(y / cell), raise = (map, k, z) => map.set(k, Math.max(map.get(k) ?? -1e9, z)), P = c.points, n = P.length; for (let i = 0; i < n; i++) for (const s of [1, -1]) {
+    const p = P[i], q = P[(i + 1) % n], a = s > 0 ? p.wl : p.wr, b = s > 0 ? q.wl : q.wr; if (!a || !b || p.tunnel) continue; const net = !p.bridge && (p.place === 'oval' || p.place === 'city' || p.piece === 0);
+    for (let f = 0; f < 1; f += .2) { const o = s * (a + (b - a) * f + .25), x = p.x + (q.x - p.x) * f, y = p.y + (q.y - p.y) * f, k = key(x - Math.sin(p.h) * o, y + Math.cos(p.h) * o); raise(rails, k, p.z + 1.15); if (net) raise(nets, k, p.z + 4.6); } }
+  const through = map => (ax, ay, az, bx, by, bz) => { const d = Math.hypot(bx - ax, by - ay), m = Math.ceil(d / .7); for (let k = 1; k < m; k++) { const f = k / m, z = map.get(key(ax + (bx - ax) * f, ay + (by - ay) * f)); if (z !== undefined && z > az + (bz - az) * f) return true; } return false; }; return { net: through(nets), rail: through(rails) };
 }

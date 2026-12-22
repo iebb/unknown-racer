@@ -4,7 +4,7 @@
 // moment before and after, so the picture is steady, a film can be wound to any second, and saving it frame by frame gives the same pictures.
 // Map coordinates throughout: x, y and height z in metres. No three.js, no DOM.
 const FAR = 330, LOW = 165, clamp = (a, lo, hi) => Math.max(lo, Math.min(hi, a)), ease = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); }, wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
-export const ROOF = 1;      // how far above a car's floor its highest part is: this is what has to be seen
+export const ROOF = .55;      // how far above the road the middle of a car is: this much of it has to be seen over walls and parapets
 
 export function findPlaces(c, look) {
   const w = c.scenery, P = c.points, n = P.length, L = c.length, list = [], sees = Array.from({ length: n }, () => []), C = 50, bins = new Map(), key = (x, y) => Math.floor(x / C) * 65536 + Math.floor(y / C); for (const p of P) { const k = key(p.x, p.y); bins.has(k) ? bins.get(k).push(p) : bins.set(k, [p]); }
@@ -77,7 +77,7 @@ export function createCameras(tape, look, { mount = null } = {}) {
     lights(s, t, out) { const f = (t - s.a) / Math.max(1, s.b - s.a) * 5, q = s.place; Object.assign(out, { x: q.x + Math.cos(q.h) * f, y: q.y + Math.sin(q.h) * f, z: q.z, tx: q.tx, ty: q.ty, tz: q.tz, tall: q.tall, near: .5 }); },
     // over the wall of the pit lane, at the box where the crew waits
     pit(s, t, out) { const q = s.place; subject(s, t, .35, Q); const r = Math.max(5, Math.hypot(Q.x - q.x, Q.y - q.y)); Object.assign(out, { x: q.x, y: q.y, z: q.z, tx: Q.x, ty: Q.y, tz: Q.z + .7, angle: clamp(2 * Math.atan(5.5 / r), .3, 1.15), near: .3 }); keep(s, t, out); },
-    heli(s, t, out) { const turn = s.turn + (t - s.a) * s.drift; follow(s.who, t, 1.5, A); const x = A.x + Math.cos(turn) * s.out, y = A.y + Math.sin(turn) * s.out, z = A.z + s.up; subject(s, t, .7, Q); Object.assign(out, { x, y, z, tx: Q.x, ty: Q.y, tz: Q.z, angle: clamp(zoom(s, t, x, y, z, 34), .3, .95), near: 4 }); keep(s, t, out); },
+    heli(s, t, out) { const turn = s.turn + (t - s.a) * s.drift; follow(s.who, t, 1.5, A); const x = A.x + Math.cos(turn) * s.out, y = A.y + Math.sin(turn) * s.out, z = A.z + s.up; subject(s, t, .7, Q); Object.assign(out, { x, y, z, tx: Q.x, ty: Q.y, tz: Q.z, angle: clamp(zoom(s, t, x, y, z, s.pair >= 0 ? 40 : 58), .3, .95), near: 4 }); keep(s, t, out); },
     chase(s, t, out) { calm(s.who, t - .16, .3, B); const h = B.h; follow(s.who, t, .06, A); const back = 8.8 + A.v * .03; calm(s.who, t, .3, B); Object.assign(out, { x: A.x - Math.cos(h) * back, y: A.y - Math.sin(h) * back, z: B.z + 2.9, tx: A.x + Math.cos(A.h) * 9, ty: A.y + Math.sin(A.h) * 9, tz: B.z + 1.1, tall: 50, near: .4 }); climb(s, t, -back, 9, out); within(s.who, t, out); },
     // just ahead of the car, looking back at it and at whoever comes behind
     front(s, t, out) { calm(s.who, t + .12, .3, B); const h = B.h; follow(s.who, t, .06, A); const ahead = 7.6 + A.v * .02; calm(s.who, t, .3, B); Object.assign(out, { x: A.x + Math.cos(h) * ahead + Math.sin(h) * 1.7, y: A.y + Math.sin(h) * ahead - Math.cos(h) * 1.7, z: B.z + 1.9, tx: A.x - Math.cos(A.h) * 4, ty: A.y - Math.sin(A.h) * 4, tz: B.z + .9, tall: 44, near: .4 }); climb(s, t, ahead, -4, out); within(s.who, t, out); },
