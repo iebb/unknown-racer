@@ -7,7 +7,7 @@ import { smooth } from './pits.js';
 import { placeStands } from './stands.js';
 import { router, even } from './routes.js';
 
-const E = WIDTH / 2, BIN = 64;
+const E = WIDTH / 2, BIN = 64, TWIN = E + 15.6;            // TWIN: outer edge of the second carriageway that scene.js lays beside a motorway, away from the pits
 /** A plot is { x, y, w, d, rot }: w runs along its front, d is its depth. Kits face +z, which is this way on the map. */
 export const front = rot => [Math.sin(rot), -Math.cos(rot)];
 export const spot = (b, u, v) => { const co = Math.cos(b.rot), si = Math.sin(b.rot); return [b.x + co * u - si * v, b.y + si * u + co * v]; };
@@ -35,7 +35,7 @@ export function earthworks(box) {
 export function survey({ c, box, near, height, town, taken2, overhead, waterEdge, side, isCity, works, lines = [] }) {
   const P = c.points, co = P.map(p => Math.cos(p.h)), si = P.map(p => Math.sin(p.h));
   /** Metres between a point and the nearest barrier, or the edge of the paddock on the pit side. Below zero it is inside. */
-  const gap = (x, y) => { let d = 1e9; near(x, y, 3, p => { if (p.sub && p.bury) return; const dx = x - p.x, dy = y - p.y, u = dy * co[p.i] - dx * si[p.i], e = Math.sqrt(dx * dx + dy * dy) - (p.pit && u * p.pit.off > 0 ? p.pit.edge : Math.max(E, u > 0 ? p.wl : p.wr)); if (e < d) d = e; }); return d; };
+  const gap = (x, y) => { let d = 1e9; near(x, y, 3, p => { if (p.sub && p.bury) return; const dx = x - p.x, dy = y - p.y, u = dy * co[p.i] - dx * si[p.i], e = Math.sqrt(dx * dx + dy * dy) - (p.pit && u * p.pit.off > 0 ? p.pit.edge : Math.max(p.place === 'highway' && u * side < 0 ? TWIN : E, u > 0 ? p.wl : p.wr)); if (e < d) d = e; }); return d; };
   works.gap = gap; const stands = placeStands(c, { ...town, height, side }), inBox = (x, y, m) => x > box.x0 + m && x < box.x1 - m && y > box.y0 + m && y < box.y1 - m, dry = (x, y, m) => height(x, y).water > waterEdge + m;
   const firm = (x, y, m, e) => { e ??= height(x, y); return !e.city && e.water > waterEdge + m; };          // country, and dry
   /** Nothing within m metres, and at least `lap` metres to the race track. The grandstands' places are kept free. */
