@@ -2,7 +2,7 @@
 // gate, every sight worth a visit and the edges of the map. Only decides where things are; village.js draws them.
 // Roads keep away from the lap. Where they have to cross it they do so on a bridge with long ramps.
 import { Exact as Math, sq } from './exact.js';
-import { rngFrom, townName } from './generator.js';
+import { rngFrom } from './generator.js';
 import { router, steer, even, spring } from './routes.js';
 
 const TAU = Math.PI * 2, C = 12, wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), ease = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -20,9 +20,9 @@ export const outside = (b, x, y) => { const dx = x - b.x, dy = y - b.y, co = Mat
 const infront = (b, u, v) => [b.x + Math.cos(b.rot) * u + Math.sin(b.rot) * v, b.y + Math.sin(b.rot) * u - Math.cos(b.rot) * v];
 const far = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 /** Distance to the nearest of many line pieces, less their half width. */
-class Lines {
-  constructor(cell = 40) { this.s = cell; this.m = new Map(); }
-  add(a, b, half, ref) { const S = this.s; for (let i = Math.floor((Math.min(a[0], b[0]) - 24) / S); i <= (Math.max(a[0], b[0]) + 24) / S; i++) for (let j = Math.floor((Math.min(a[1], b[1]) - 24) / S); j <= (Math.max(a[1], b[1]) + 24) / S; j++) { const k = i * 65536 + j, l = this.m.get(k); l ? l.push([a, b, half, ref]) : this.m.set(k, [[a, b, half, ref]]); } }
+export class Lines {
+  constructor(cell = 40, reach = 24) { this.s = cell; this.r = reach; this.m = new Map(); }
+  add(a, b, half, ref) { const S = this.s, R = this.r; for (let i = Math.floor((Math.min(a[0], b[0]) - R) / S); i <= (Math.max(a[0], b[0]) + R) / S; i++) for (let j = Math.floor((Math.min(a[1], b[1]) - R) / S); j <= (Math.max(a[1], b[1]) + R) / S; j++) { const k = i * 65536 + j, l = this.m.get(k); l ? l.push([a, b, half, ref]) : this.m.set(k, [[a, b, half, ref]]); } }
   line(pts, half, ref) { for (let i = 1; i < pts.length; i++) this.add(pts[i - 1], pts[i], half, ref); }
   gap(x, y, skip) { let d = 1e9; for (const [a, b, half, ref] of this.m.get(Math.floor(x / this.s) * 65536 + Math.floor(y / this.s)) || []) { if (skip && skip(ref)) continue; const dx = b[0] - a[0], dy = b[1] - a[1], t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy || 1))); d = Math.min(d, Math.hypot(a[0] + dx * t - x, a[1] + dy * t - y) - half); } return d; }
 }
@@ -30,20 +30,21 @@ class Lines {
 /** Names on the signs, for landmarks that have one. */
 const NAMED = { castle: 'Castle', church: 'Abbey', manor: 'Manor House', mills: 'Windmills', telescope: 'Observatory', drivein: 'Drive-in', dinos: 'Dinosaur Park', stones: 'Standing Stones', vineyard: 'Vineyard', campsite: 'Campsite', balloons: 'Balloon Field', funfair: 'Funfair', heliport: 'Heliport', airport: 'Airport', turbine: 'Wind Farm', hangars: 'Old Hangars', watch: 'Watch Office', huts: 'Old Camp', relic: 'Bomber', stadium: 'Stadium', karting: 'Karting', park: 'Park' }, SMALL = new Set(['turbine', 'relic', 'huts', 'hangars', 'watch', 'stones', 'balloons', 'heliport']);
 
-export function layCountry({ c, E, box, height, isCity, town, rail, stations, freeway, waterEdge, river, isle, isles, side, airfield, runways, form }) {
+export function layCountry({ c, E, box, height, isCity, town, rail, freeway, network, waterEdge, river, isle, isles, side, airfield, runways, form }) {
+  const tracks = network ? [...network.rails.map(q => [q, 9]), ...network.roads.map(q => [q, 14])] : [[rail, 9], [freeway, 14]];
   const P = c.points, n = P.length, L = c.length, r = rngFrom('country' + c.seed + c.world), nx = Math.floor((box.x1 - box.x0) / C), ny = Math.floor((box.y1 - box.y0) / C), N = nx * ny, X = i => box.x0 + (i + .5) * C, Y = j => box.y0 + (j + .5) * C;
   // ---- what the ground is like, on a coarse grid: height, distance behind the lap's barriers, room left by everything else
   const H = new Float32Array(N), gap = new Float32Array(N).fill(120), rest = new Float32Array(N).fill(99), waterAt = new Float32Array(N), dear = new Float32Array(N).fill(1), urban = new Uint8Array(N), lined = new Uint8Array(N); let open = 0;
   for (let j = 0, k = 0; j < ny; j++) for (let i = 0; i < nx; i++, k++) { const e = height(X(i), Y(j)); H[k] = e.z; rest[k] = waterAt[k] = e.water - waterEdge - 11; urban[k] = e.city > .5 ? 1 : 0; if (!urban[k] && rest[k] > 10) open++; }
   const lerp = (A, x, y) => { const u = Math.max(0, Math.min(nx - 1.001, (x - box.x0) / C - .5)), v = Math.max(0, Math.min(ny - 1.001, (y - box.y0) / C - .5)), i = Math.floor(u), j = Math.floor(v), s = u - i, t = v - j, k = j * nx + i; return (A[k] * (1 - s) + A[k + 1] * s) * (1 - t) + (A[k + nx] * (1 - s) + A[k + nx + 1] * s) * t; };
   const cells = (x, y, R, fn) => { for (let j = Math.max(0, Math.floor((y - R - box.y0) / C)); j < ny && Y(j) <= y + R; j++) for (let i = Math.max(0, Math.floor((x - R - box.x0) / C)); i < nx && X(i) <= x + R; i++) fn(j * nx + i, X(i), Y(j)); };
-  const wall = (p, left) => (p.pit && left * p.pit.off > 0 ? p.pit.edge : p.tunnel ? E + 26 : p.place === 'highway' ? E + 17 : Math.max(E + 1, left > 0 ? p.wl : p.wr));
+  const wall = (p, left) => (p.pit && left * p.pit.off > 0 ? p.pit.edge : p.tunnel ? E + 26 : p.place === 'highway' ? E + 17 : Math.max((p.e ?? E) + 1, left > 0 ? p.wl : p.wr));
   for (const p of P) if (!(p.sub && p.bury)) cells(p.x, p.y, 200, (k, x, y) => { const d = Math.hypot(p.x - x, p.y - y) - wall(p, (y - p.y) * Math.cos(p.h) - (x - p.x) * Math.sin(p.h)); if (d < gap[k]) gap[k] = d; });
   const stamp = (b, m) => cells(b.x, b.y, Math.hypot(b.w, b.d) / 2 + 40, (k, x, y) => { rest[k] = Math.min(rest[k], outside(b, x, y) - m); }), dot = (x, y, R, A = rest) => cells(x, y, R + 40, (k, u, v) => { A[k] = Math.min(A[k], Math.hypot(u - x, v - y) - R); });
-  const marks = town.marks, rural = marks.filter(b => !isCity(b.x, b.y) && !(airfield && airfield.inside(b.x, b.y))); for (const b of marks) b.kind === 'castle' ? dot(b.x, b.y, 45) : stamp(b, 7);
+  const marks = town.marks, rural = marks.filter(b => b.kind !== 'station' && !isCity(b.x, b.y) && !(airfield && airfield.inside(b.x, b.y))); for (const b of marks) b.kind === 'castle' ? dot(b.x, b.y, 45) : stamp(b, 7);
   // under a railway or a freeway only where it is high enough, and square across it
-  for (const [q, wide] of [[rail, 9], [freeway, 14]]) if (q) for (const p of q.pts) { if (p.z - 1.7 - lerp(H, p.x, p.y) < 5.4) dot(p.x, p.y, wide + 5); cells(p.x, p.y, wide + 18, (k, x, y) => { const d = Math.hypot(x - p.x, y - p.y); if (d < wide + 6) dear[k] = Math.max(dear[k], 3); lined[k] = 1; }); }
-  const stops = stations || (rail && rail.stop >= 0 ? [{ ...rail.pts[rail.stop], name: 'Station' }] : []); for (const s of stops) stamp({ x: s.x + Math.sin(s.h) * 6.5, y: s.y - Math.cos(s.h) * 6.5, rot: s.h, w: 146, d: 42 }, 6);
+  for (const [q, wide] of tracks) if (q) for (const p of q.pts) { if (p.z - 1.7 - lerp(H, p.x, p.y) < 5.4) dot(p.x, p.y, wide + 5); cells(p.x, p.y, wide + 18, (k, x, y) => { const d = Math.hypot(x - p.x, y - p.y); if (d < wide + 6) dear[k] = Math.max(dear[k], 3); lined[k] = 1; }); }
+  const doors = network?.stations.map(q => ({ ...q.door, name: 'Station', door: true })), stops = doors || (rail && rail.stop >= 0 ? [{ ...rail.pts[rail.stop], name: 'Station' }] : []); if (network) for (const b of network.plots) stamp(b, 6); else for (const s of stops) stamp({ x: s.x + Math.sin(s.h) * 6.5, y: s.y - Math.cos(s.h) * 6.5, rot: s.h, w: 146, d: 42 }, 6);
   // an airfield keeps its fence: roads and houses stay outside, and one road comes to the gate of its technical site
   if (airfield) { const g = airfield.gate; for (let j = 0, k = 0; j < ny; j++) for (let i = 0; i < nx; i++, k++) { const f = airfield.far(X(i), Y(j)); if (f < 60) rest[k] = Math.min(rest[k], f - 26); } for (const q of airfield.pans) dot(q.x, q.y, 27); if (g) cells(g.x + Math.cos(g.h) * 40, g.y + Math.sin(g.h) * 40, 30, k => { rest[k] = Math.max(rest[k], Math.min(9, waterAt[k])); }); }
   // The builders cut into a hump and fill a hollow, so what counts is the ground as they would leave it
@@ -66,7 +67,7 @@ export function layCountry({ c, E, box, height, isCity, town, rail, stations, fr
   else { // behind the paddock, as near to its gate as there is room
     const home = P.filter(p => p.pit && p.pit.home).sort((a, b) => a.pit.u - b.pit.u); let best = null; if (home.length && !isCity(home[0].x, home[0].y)) for (const pass of [0, 1]) { if (best) break; home.forEach((p, i) => { const out = p.h + side * Math.PI / 2; for (const d of [p.pit.edge + 25, p.pit.edge + 33, p.pit.edge + 45]) { const x = p.x + Math.cos(out) * d, y = p.y + Math.sin(out) * d, g = lerp(gap, x, y); if (g < (pass ? 13 : 20) || lerp(rest, x, y) < (pass ? 4 : 12)) continue; const v = i * 4 + d * 2; if (!best || v < best.v) best = { v, x, y, h: out, ring: pass ? 0 : 11, i: p.i, d }; } }); }
     if (best) wants.push({ ...best, name: 'Circuit', kind: 'gate', cls: 'A' }); else if (home.length && !isCity(home[0].x, home[0].y)) missed.push({ name: 'Circuit', why: 'no room behind the paddock' }); }
-  for (const s of stops) { if (isCity(s.x, s.y)) continue; const x = s.x + Math.sin(s.h) * 25, y = s.y - Math.cos(s.h) * 25, h = s.h - Math.PI / 2, d = dock(x, y, h, { out: [22, 28], along: [0, 12, -12, 26, -26], near: 6 }) || (ok(x + Math.cos(h) * 24, y + Math.sin(h) * 24) ? { x: x + Math.cos(h) * 7, y: y + Math.sin(h) * 7, h } : null); d ? wants.push({ ...d, name: s.name || 'Station', kind: 'station', cls: 'A', at: s }) : missed.push({ name: s.name || 'Station', why: 'no level dry ground in front of the hall' }); }
+  for (const s of stops) { if (isCity(s.x, s.y)) continue; const x = s.x + (s.door ? 0 : Math.sin(s.h) * 25), y = s.y - (s.door ? 0 : Math.cos(s.h) * 25), h = s.door ? s.h : s.h - Math.PI / 2, d = dock(x, y, h, { out: [22, 28], along: [0, 12, -12, 26, -26], near: 6 }) || (ok(x + Math.cos(h) * 24, y + Math.sin(h) * 24) ? { x: x + Math.cos(h) * 7, y: y + Math.sin(h) * 7, h } : null); d ? wants.push({ ...d, name: s.name || 'Station', kind: 'station', cls: 'A', at: s }) : missed.push({ name: s.name || 'Station', why: 'no level dry ground in front of the hall' }); }
   for (const b of rural) {
     const name = NAMED[b.kind] || (b.name ?? 'Attraction'), small = SMALL.has(b.kind), z = b.kind === 'castle' ? b.z + 2.9 : b.z + .15; let d = null;
     if (b.kind === 'airport') { for (const u of [-20, 6, -46, 40, 80]) { const [x, y] = infront(b, u, b.d / 2 + 1); if ((d = dock(x, y, b.rot - Math.PI / 2, { out: [17, 24, 32], near: 7 }))) break; } }
@@ -134,13 +135,13 @@ export function layCountry({ c, E, box, height, isCity, town, rail, stations, fr
   // ---- where a road can cross the lap: over a straight stretch, with room for long ramps, straight or bent, on both sides
   const links = [], drop = s => (s < 7 ? 0 : s < 25 ? SETTLE * sq(s - 7) / 36 : SETTLE * (s - 16)), ramp = (x, y, h, k, len, step) => { const out = []; for (let s = 0; s <= len + .01; s += step) { out.push([x, y, h, s]); const m = h + k * step / 2; x += Math.cos(m) * step; y += Math.sin(m) * step; h += k * step; } return out; };
   const flown = (c.levels || []).map(l => P[l.over]); for (let i = 0; i < n; i += 4) {
-    const p = P[i]; if (p.place === 'city' || p.place === 'highway' || p.pit || p.bridge || p.tunnel || p.span || p.sub || Math.abs(p.k) > 1 / 90 || flown.some(q => Math.hypot(q.x - p.x, q.y - p.y) < 90) || lerp(lined, p.x, p.y) > 0) continue; let near = false, z0 = -1e9; for (let j = -6; j <= 6; j++) { const q = P[(i + j + n) % n]; if (q.pit || q.bridge || q.tunnel) near = true; z0 = Math.max(z0, q.z + Math.sin(Math.abs(q.bank || 0)) * E); } if (near) continue; z0 += 8;
+    const p = P[i]; if (p.place === 'city' || p.place === 'highway' || p.pit || p.bridge || p.tunnel || p.span || p.sub || Math.abs(p.k) > 1 / 90 || flown.some(q => Math.hypot(q.x - p.x, q.y - p.y) < 90) || lerp(lined, p.x, p.y) > 0) continue; let near = false, z0 = -1e9; for (let j = -6; j <= 6; j++) { const q = P[(i + j + n) % n]; if (q.pit || q.bridge || q.tunnel) near = true; z0 = Math.max(z0, q.z + Math.sin(Math.abs(q.bank || 0)) * (q.e ?? E)); } if (near) continue; z0 += 8;
     let best = null; for (const skew of [0, .3, -.3]) { const arms = []; for (const s of [1, -1]) {
-      const h = p.h + skew + s * Math.PI / 2; let u = E, x, y; for (; u < 66; u += 3) { x = p.x + Math.cos(h) * u; y = p.y + Math.sin(h) * u; if (lerp(gap, x, y) >= 3) break; } if (u >= 66 || !inBox(x, y, 60)) break; let arm = null;
+      const h = p.h + skew + s * Math.PI / 2; let u = p.e ?? E, x, y; for (; u < 44; u += 3) { x = p.x + Math.cos(h) * u; y = p.y + Math.sin(h) * u; if (lerp(gap, x, y) >= 3) break; } if (u >= 44 || !inBox(x, y, 60)) break; let arm = null;
       for (const k of [0, 1 / 130, -1 / 130, 1 / 75, -1 / 75]) { let toe = -1, fine = true; const path = ramp(x, y, h, k, 230, 4); for (const [a, b, , t] of path) { if (!inBox(a, b, 24) || lerp(rest, a, b) < 3 || lerp(gap, a, b) < Math.min(14, 2.4 + t * .4) || lerp(lined, a, b) > 0 || lerp(urban, a, b) > 0) { fine = false; break; } if (toe < 0 && t > 8 && z0 - drop(t) < lerp(H, a, b) + .3) toe = t; if (toe >= 0 && t > toe + 22) break; if (toe < 0 && t > 200) { fine = false; break; } } if (fine && toe > 0 && (!arm || toe + (k ? 25 : 0) < arm.cost)) arm = { cost: toe + (k ? 25 : 0), toe, k, x, y, h, u }; } if (!arm) break; arms.push(arm); }
       if (arms.length === 2 && (!best || arms[0].cost + arms[1].cost < best.cost)) best = { cost: arms[0].cost + arms[1].cost, arms }; }
     if (!best) continue; const [A, B] = best.arms, left = ramp(A.x, A.y, A.h, A.k, A.toe, 4), right = ramp(B.x, B.y, B.h, B.k, B.toe, 4), a = left.at(-1), b = right.at(-1), foot = (q, toe) => Math.max(z0 - drop(toe), height(q[0], q[1]).z + .08), za = foot(a, A.toe), zb = foot(b, B.toe);
-    links.push({ kind: 'lap', gate: i, a: [a[0], a[1]], b: [b[0], b[1]], za, zb, ha: a[2] + Math.PI, hb: b[2], cost: 200 + best.cost + A.u + B.u, rough: [...left.map(q => [q[0], q[1]]).reverse(), ...right.map(q => [q[0], q[1]])], make() {
+    links.push({ kind: 'lap', gate: i, a: [a[0], a[1]], b: [b[0], b[1]], za, zb, ha: a[2] + Math.PI, hb: b[2], cost: 200 + best.cost + A.u + B.u + 7 * Math.max(0, A.u + B.u - 44), rough: [...left.map(q => [q[0], q[1]]).reverse(), ...right.map(q => [q[0], q[1]])], make() {
       const up = ramp(A.x, A.y, A.h, A.k, A.toe, 3).reverse(), down = ramp(B.x, B.y, B.h, B.k, B.toe, 3), m = Math.round((A.u + B.u) / 3), pts = up.map(q => [q[0], q[1], z0 - drop(q[3]), 0]); for (let k = 1; k < m; k++) pts.push([A.x + (B.x - A.x) * k / m, A.y + (B.y - A.y) * k / m, z0, 1]); pts.push(...down.map(q => [q[0], q[1], z0 - drop(q[3]), 0]));
       const g = pts.map(q => height(q[0], q[1]).z + .08), keep = pts.map(q => q[2]); pts.forEach((q, k) => { q[2] = Math.max(q[2], g[k]); }); pts[0][2] = za; pts.at(-1)[2] = zb; for (let t = 0; t < 24; t++) { const z = pts.map(q => q[2]); for (let k = 1; k < pts.length - 1; k++) pts[k][2] = Math.max(pts[k][3] ? keep[k] : g[k], (z[k - 1] + z[k + 1]) / 2); } return pts.map(q => [q[0], q[1], q[2]]); } });
   }
@@ -208,5 +209,5 @@ export function layCountry({ c, E, box, height, isCity, town, rail, stations, fr
   left.push(...alone);
   for (const q of left) if (q.kind !== 'gate' || !wants.some(o => o.back)) missed.push({ name: q.name, kind: q.kind, why: 'cut off by water, the lap, a cliff or the city' });
   if (wants.some(o => o.back)) { const i = missed.findIndex(q => q.name === 'Circuit'); if (i >= 0) missed.splice(i, 1); }
-  return { notes, shelf, villages, roads, nodes, wants, reached, missed, decks, exits, networks, links, yards, plots, H, nx, ny, lerp, gap, rest, X, Y, C, clear: () => true };
+  return { alpine: ALP, notes, tracks, lined, shelf, C, dot, laid, villages, roads, nodes, wants, reached, missed, decks, exits, networks, links, yards, plots, H, nx, ny, lerp, gap, rest, X, Y, inBox };
 }
