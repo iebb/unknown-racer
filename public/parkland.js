@@ -1,7 +1,9 @@
 // Draws the theme park that park.js laid out: footpaths over the land, footbridges over the race track, the steel coaster beside the
 // barriers, the monorail loop, lamps and flowers, and the people who walk there. The rides themselves come from rides.js.
 import * as THREE from 'three';
-import { merge, clump, personKit, benchKit, oakKit, birchKit, pineKit } from './props.js';
+import { merge, clump, personKit, benchKit } from './props.js';
+import { FLORA, sortTrees } from './flora.js';
+import { natureOf } from './settings.js';
 import { TAU, B, cyl, cone, ball, WHITE, STEEL, DARK, WOOD, HUES, gable, trackOf, timetable } from './attractions.js';
 import { Sweep, Beams, Boards, halos, evenly, level } from './shapes.js';
 import { RIDE, NAMES, carKit, runTrains } from './rides.js';
@@ -17,7 +19,8 @@ const cartKit = () => { const p = [[B(2.2, 1, 1.2), 0xffffff, 0, .85, 0], [B(2.3
 const podKit = (hue, end) => { const p = [[B(1.9, .5, 3.7), hue, 0, .5, 0], [B(1.86, 1.25, 3.6), 0x33525c, 0, 1.35, 0], [B(1.94, .22, 3.8), WHITE, 0, 2.05, 0], [B(1.6, .1, 3.4), WHITE, 0, 2.2, 0], [B(1.94, .14, 3.72), WHITE, 0, .8, 0]]; for (const s of [-1, 1]) { p.push([B(.5, .9, 3.5), hue, s * .72, -.1, 0]); for (const z of [-1.8, -.6, .6, 1.8]) p.push([B(.06, 1.3, .12), WHITE, s * .95, 1.35, z]); } if (end) p.push([new THREE.SphereGeometry(.95, 12, 6, 0, TAU, 0, Math.PI / 2).rotateX(end * Math.PI / 2).scale(1, .86, 1), hue, 0, 1.18, end * 1.8], [new THREE.SphereGeometry(.86, 12, 6, 0, TAU, 0, Math.PI / 2).rotateX(end * Math.PI / 2).scale(1, .6, 1.12), 0x33525c, 0, 1.45, end * 1.82], ...[-.5, .5].map(x => [ball(.12, 6, 5), 0xfff2c0, x, .62, end * 2.42])); return merge(p); };
 
 export function drawPark({ c, w, group, after, fine, many, put, V, onLand, flat, vary }) {
-  const K = w.park; if (!K) return null; const ticks = [], tick = f => ticks.push(f), neon = vary.clone(), wet = flat({ color: 0x4aa9bd, roughness: .3 }), foam = flat({ color: 0xf4fbfb, transparent: true, opacity: .82 }), boards = new Boards(), lights = [], crowd = []; neon.userData = { neon: .55 }; foam.userData = { neon: .2 }; wet.userData = { neon: .12 };
+  const K = w.park; if (!K) return null; const [paving, kerb] = natureOf(c).ground === 'sand' ? [0xddd4c6, 0x9c7650] : [PATHWAY, EDGE];          // pale stone in the desert, or nobody would find the way
+  const ticks = [], tick = f => ticks.push(f), neon = vary.clone(), wet = flat({ color: 0x4aa9bd, roughness: .3 }), foam = flat({ color: 0xf4fbfb, transparent: true, opacity: .82 }), boards = new Boards(), lights = [], crowd = []; neon.userData = { neon: .55 }; foam.userData = { neon: .2 }; wet.userData = { neon: .12 };
   const hue = (m, i, h) => m.setColorAt(i, tmp.setHex(h)), M = new THREE.Matrix4(), v3 = new THREE.Vector3(), up = q => q.map((p, i) => [p[0], p[1], i]), solid = new Sweep(), beams = new Beams(), pipes = new Beams(true);
 
   // ---- the rides, each in its own corner of the map with its own axes
@@ -25,7 +28,7 @@ export function drawPark({ c, w, group, after, fine, many, put, V, onLand, flat,
     const g = new THREE.Group(); g.position.copy(V(b.x, b.y, b.z)); g.rotation.y = b.rot; g.updateMatrixWorld(); group.add(g); const nth = count[b.kind] = (count[b.kind] ?? -1) + 1, kits = [];
     const world = (x, y, z) => g.localToWorld(v3.set(x, y, z)), k = { g, vary, neon, wet, foam, seed: b.seed, nth, lights: [], tick,
       add(parts, mat = vary, to = g) { const m = new THREE.Mesh(Array.isArray(parts) ? merge(parts) : parts, mat); m.castShadow = m.receiveShadow = true; to.add(m); return m; },
-      pave(color) { kits.push([B(b.w, 1.54, b.d), color, 0, -.63, 0], [B(b.w + .3, 1.5, b.d + .3), EDGE, 0, -.65, 0]); }, lawn() { kits.push([B(15, 1.5, 3), PATHWAY, 0, -.65, b.d / 2 - 1.4]); },
+      pave(color) { kits.push([B(b.w, 1.54, b.d), color, 0, -.63, 0], [B(b.w + .3, 1.5, b.d + .3), kerb, 0, -.65, 0]); }, lawn() { kits.push([B(15, 1.5, 3), paving, 0, -.65, b.d / 2 - 1.4]); },
       /** A few people round a spot, looking the same way more or less. */
       stand(x, z, n, spread, y = .14, rot = 0, deep = .5) { for (let i = 0; i < n; i++) { const a = i * 2.4 + b.seed * 9, r = Math.sqrt((i + .5) / n) * spread / 2, q = world(x + Math.cos(a) * r, y, z + Math.sin(a) * r * Math.min(1, deep)); crowd.push([q.x, q.y, q.z, b.rot + rot + Math.sin(i * 7.7 + b.seed * 30) * .8]); } },
       board(x, y, z, w2, h, text = names[nth % names.length]) { M.makeTranslation(x, y, z).premultiply(g.matrixWorld); boards.add(text, w2, h, M, INK[Math.floor(b.seed * 60) % 6], '#fff'); } }, names = NAMES[b.kind] || [''];
@@ -36,9 +39,9 @@ export function drawPark({ c, w, group, after, fine, many, put, V, onLand, flat,
   { const b = K.gate, g = new THREE.Object3D(); g.position.copy(V(b.x, b.y, b.z + .3)); g.rotation.y = b.rot; g.updateMatrixWorld(); M.makeScale(1, 1, 4.8).setPosition(6, 9, 45.2).premultiply(g.matrixWorld); boards.add(K.name.toUpperCase(), 10.7, 1.7, M, '#7a2f8f', '#ffe9a0'); for (const [x, y, z, h, s] of [[-52, 27, -20, 0xff9ad0, 3], [66, 42, 30, 0xffe08a, 2], [-14, 8, 26, 0xff9ad0, 3], [6, 14, 45, 0xffd9f0, 3], [58, 12, 8, 0xffc08a, 3], [-29, 34, -32, 0xff7a5c, 2]]) { const p = g.localToWorld(v3.set(x, y, z)); lights.push([p.x, p.y, p.z, h, s]); } for (let i = -8; i <= 8; i++) if (Math.abs(i * 8.6 - 6) >= 9) { const p = g.localToWorld(v3.set(i * 8.6, 5.2, 40.2)); lights.push([p.x, p.y, p.z, 0xffdf9e]); } }
 
   // ---- footpaths follow the land; where it is steep they have steps
-  const treads = [], ribbon = line => { const T = solid.over(line, onLand, { half: PATH.half, color: PATHWAY, edge: EDGE, lift: .15 }); for (let i = 1; i < T.length - 1; i++) if (Math.abs(T[i].rise) > .22) for (const f of [0, .5]) { const a = T[i], b = T[i + 1]; treads.push([a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f, Math.atan2(b.y - a.y, b.x - a.x)]); } };
+  const treads = [], ribbon = line => { const T = solid.over(line, onLand, { half: PATH.half, color: paving, edge: kerb, lift: .15 }); for (let i = 1; i < T.length - 1; i++) if (Math.abs(T[i].rise) > .22) for (const f of [0, .5]) { const a = T[i], b = T[i + 1]; treads.push([a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f, Math.atan2(b.y - a.y, b.x - a.x)]); } };
   if (K.road) solid.over(K.road, onLand, { half: 2.7, rim: .22, color: 0x6a6f70, edge: 0xb4b2a6, lift: .14, step: 1.5 });
-  for (const q of K.paths) ribbon(q); for (const q of K.nodes) solid.spread(q.x, q.y, onLand, { r: q.r, color: PATHWAY, edge: EDGE, lift: .18 });
+  for (const q of K.paths) ribbon(q); for (const q of K.nodes) solid.spread(q.x, q.y, onLand, { r: q.r, color: paving, edge: kerb, lift: .18 });
 
   // ---- footbridges: a truss over the road, and at each end a stair that turns back on itself behind the barrier
   const ways = K.paths.map(q => ({ q, len: (q.length - 1) * 3 })); K.bridges.forEach((l, nth) => {
@@ -71,7 +74,7 @@ export function drawPark({ c, w, group, after, fine, many, put, V, onLand, flat,
 
   // ---- furniture
   const low = q => onLand(q.x, q.y); many(lampKit(), neon, K.lamps, (m, q, i) => { put(m, i, V(q.x, q.y, low(q)), q.rot); }); for (const q of K.lamps) for (const s of [-.62, .62]) lights.push([q.x + Math.cos(q.rot) * s, low(q) + 4.2, -(q.y + Math.sin(q.rot) * s), 0xffdf9e]); many(benchKit(), vary, K.benches, (m, q, i) => put(m, i, V(q.x, q.y, low(q) + .02), q.rot)); for (let k = 0; k < 6; k++) many(bedKit(k), vary, K.beds.filter(q => q.hue === k), (m, q, i) => put(m, i, V(q.x, q.y, low(q)), q.rot, q.s, 1, q.s)); many(poleKit(), vary, K.flags, (m, q, i) => put(m, i, V(q.x, q.y, low(q)), q.rot)); many(bannerKit(), neon, K.flags, (m, q, i) => { put(m, i, V(q.x, q.y, low(q)), q.rot); hue(m, i, HUES[q.hue]); }); many(cartKit(), vary, K.kiosks, (m, q, i) => { put(m, i, V(q.x, q.y, low(q)), q.rot); hue(m, i, [0xffffff, 0xffd3e2, 0xcfeaff, 0xfff0b8, 0xd6f3d0, 0xf6d9b8][q.hue]); });
-  [[oakKit(), [0x6f9a55, 0x7fa85c, 0x5f8d4c]], [birchKit(), [0x8fb56a, 0x7dab5f, 0x9dbb6c]], [pineKit(), [0x4c7a4b, 0x567f4a, 0x446f47]]].forEach(([kit, cols], k) => many(kit, vary, K.trees.filter(q => q.kind === k), (m, q, i) => { put(m, i, V(q.x, q.y, low(q) - .2), q.rot * 3 + i, q.s, q.s * (.9 + (i % 4) * .08), q.s); hue(m, i, cols[i % 3]); }));
+  const sorts = natureOf(c).trees || [['oak', .34, [0x6f9a55, 0x7fa85c, 0x5f8d4c]], ['birch', .33, [0x8fb56a, 0x7dab5f, 0x9dbb6c]], ['pine', .33, [0x4c7a4b, 0x567f4a, 0x446f47]]]; sortTrees(sorts, K.trees).forEach((l, k) => { const cols = sorts[k][2]; many(FLORA[sorts[k][0]](), vary, l, (m, q, i) => { put(m, i, V(q.x, q.y, low(q) - .2), q.rot * 3 + i, q.s, q.s * (.9 + (i % 4) * .08), q.s); hue(m, i, cols[i % cols.length]); }); });        // whatever grows round here
   many(new THREE.BoxGeometry(.34, .16, PATH.half * 2 - .3), flat({ color: 0xc9b78e }), treads, (m, [x, y, h], i) => put(m, i, V(x, y, onLand(x, y) + .12), h), false);
   // strings of coloured bulbs from lamp to lamp
   const wires = [], bulbs = []; for (let i = 1; i < K.lamps.length; i++) { const a = K.lamps[i - 1], b = K.lamps[i], d = Math.hypot(a.x - b.x, a.y - b.y); if (d > 27 || d < 8) continue; const A = V(a.x, a.y, low(a) + 4), D = V(b.x, b.y, low(b) + 4), at = t => A.clone().lerp(D, t).setY(A.y + (D.y - A.y) * t - 3.6 * t * (1 - t)); if ([.25, .5, .75].some(t => { const q = at(t); return q.y - onLand(q.x, -q.z) < 2.5; })) continue; for (let k = 0; k < 12; k++) { wires.push(at(k / 12), at((k + 1) / 12)); if (k) bulbs.push(at(k / 12)); } }
