@@ -3,7 +3,6 @@
 // Plain geometry with exact arithmetic, shared by the theme park and the karting track.
 import { Exact as Math, sq } from './exact.js';
 import { smooth } from './pits.js';
-import { natureOf } from './settings.js';
 import { placeStands } from './stands.js';
 import { router, even } from './routes.js';
 
@@ -27,7 +26,7 @@ export function earthworks(box) {
   work.drop = q => { for (const l of [work.list, ...bins.values()]) { const i = l.indexOf(q); if (i >= 0) l.splice(i, 1); } };
   work.shape = (x, y, e) => {
     const l = bins.get(key(x, y)); if (!l) return e; let W = 0, Z = 0, top = 0; for (const q of l) { const w = 1 - smooth(rim, rim + q.skirt, beside(q, x, y)); if (w <= 0) continue; const v = w / (1.0005 - w); W += v; Z += v * q.z; top = Math.max(top, w); }
-    if (!W) return e; let up = (Z / W - e.z) * top; if (e.d < 120 && work.gap) { const g = work.gap(x, y); up *= Math.max(0, Math.min(1, (g - 2) / 6)); if (g < 18) up = Math.min(up, sq(Math.max(0, g - 3)) * .04); } e.z += up; return e; };       // the verge of the race track stays as it is, and a bank rises slowly from it: on a long lap the drawn land has cells of 17 m, and a steep bank would show through the road
+    if (!W) return e; let up = (Z / W - e.z) * top; if (e.d < 120 && work.gap) { const g = work.gap(x, y); up *= Math.max(0, Math.min(1, (g - 2) / 6)); up = Math.min(up, sq(Math.max(0, g - 3)) * .04); } e.z += up; return e; };       // the verge of the race track stays as it is, and a bank rises slowly from it: on a long lap the drawn land has cells of 17 m, and a steep bank would show through the road
   return work;
 }
 
@@ -49,7 +48,7 @@ export function survey({ c, box, near, height, town, taken2, overhead, waterEdge
   const lie = b => { let lo = 1e9, hi = -1e9, z = 0; const q = over(b, 10); for (const [x, y] of q) { const h = height(x, y).z; lo = Math.min(lo, h); hi = Math.max(hi, h); z += h / q.length; } return { lo, hi, z }; };
   /** Mark a plot as taken for everyone who comes later. The list holds squares, so a turned plot is covered by several small ones. */
   const reserve = (b, m = 2) => { const nu = Math.max(1, Math.round(b.w / 14)), nv = Math.max(1, Math.round(b.d / 14)), a = b.w / nu / 2, d = b.d / nv / 2, cs = Math.abs(Math.cos(b.rot)), sn = Math.abs(Math.sin(b.rot)), r = Math.max(a * cs + d * sn, a * sn + d * cs) + m; for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) { const [x, y] = spot(b, (i + .5 - nu / 2) * 2 * a, (j + .5 - nv / 2) * 2 * d); taken2.push({ x, y, r }); } };
-  return { c, P, box, bumps: natureOf(c).bumps, near, height, town, overhead, waterEdge, side, isCity, works, gap, stands, inBox, dry, open, under, over, lie, reserve, taken: taken2 };
+  return { c, P, box, near, height, town, overhead, waterEdge, side, isCity, works, gap, stands, inBox, dry, open, under, over, lie, reserve, taken: taken2 };
 }
 
 /** A lane from a plot to the service road that runs behind the barriers of the circuit, or null when there is no way through.
