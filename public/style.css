@@ -44,8 +44,8 @@ select { font: inherit; font-size: 13px; font-weight: 600; color: var(--ink); he
 .range { display: grid; grid-template-columns: auto 1fr 22px; align-items: center; gap: 12px; font-weight: 600; }
 .range output { font-variant-numeric: tabular-nums; text-align: right; }
 input[type=range] { accent-color: var(--ink); width: 100%; min-width: 0; }
-.go { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
-.go button { min-height: 44px; border: 1.5px solid var(--line); }
+.go { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; }
+.go button { min-height: 44px; border: 1.5px solid var(--line); padding: 0 10px; }
 .go .primary { background: var(--ink); color: #fff; border-color: var(--ink); font-weight: 700; }
 .go .primary:hover { background: #26392f; }
 .go .primary:disabled { opacity: .6; cursor: progress; }
