@@ -7,12 +7,16 @@ import { createMinimap } from './minimap.js';
 import { figures, turnArrow } from './figures.js';
 import { createDrive, autopilot, pitCrew } from './drive.js';
 import { brakeAssist } from './line.js';
-import { createRace, STOP_FROM } from './race.js';
+import { createRace, stopDue } from './race.js';
 import { createPilot, queue, passing } from './pilot.js';
 import { wake, jostle } from './traffic.js';
 import { createRecorder, createGhost, ghostShelf } from './ghost.js';
 import { createRivals, createGhostCar, createStartLights, brakeLight, stand } from './rivals.js';
 import { put, revs, tower, gaps, result, clock, nth } from './display.js';
+import { createSound, crowdAt } from './sound.js';
+import { createEffects } from './effects.js';
+import { daylight, dress } from './weather.js';
+import { placeStands } from './stands.js';
 import { buildCar } from './props.js';
 import { buildCircuit, onRoad, groundAt, dispose } from './scene.js';
 
@@ -39,6 +43,7 @@ const air = new THREE.HemisphereLight(0xffffff, 0x9fb09a, 1.9); scene.add(air);
 const sun = new THREE.DirectionalLight(0xfff1dc, 2.4); sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -.0006; sun.shadow.normalBias = 1.2; scene.add(sun, sun.target);
 const car = buildCar(); nightify(car); scene.add(car); const tail = brakeLight(); car.add(tail);
 const rivals = createRivals(scene), ghostCar = createGhostCar(), gantry = createStartLights(); nightify(gantry); scene.add(ghostCar, gantry);
+const sound = createSound(), effects = createEffects(scene, { onRoad, circuit: () => C }); let stands = [];
 const sky = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 20), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, depthTest: false, vertexShader: 'varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix * vec4(mat3(modelViewMatrix) * position, 1.); }',
   fragmentShader: `varying vec3 d; uniform float uNight; float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); } float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + 1.), f.x), f.y); }
   void main(){ vec3 v = normalize(d); vec3 c = mix(vec3(.875, .906, .902), vec3(.36, .58, .76), smoothstep(0., .55, v.y)); vec2 az = normalize(v.xz + 1e-5) + 20.; for (int k = 0; k < 2; k++) { float q = float(k), hl = .012 + .026 * n(az * (3. - q) + 9. * q) + .012 * n(az * 11. + q * 4.) + .004 * n(az * 40.) - q * .008; c = mix(c, mix(vec3(.80, .86, .88), vec3(.72, .81, .84), q), step(v.y, hl) * smoothstep(-.01, .012, v.y) * .8); } if (v.y > .02) { vec2 p = v.xz / (v.y + .12) * 1.6; float q = n(p) * .5 + n(p * 2.1) * .28 + n(p * 4.3) * .15 + n(p * 9.) * .07; c = mix(c, vec3(.98, .98, .96), smoothstep(.5, .74, q) * smoothstep(.02, .2, v.y) * .85); } float s = max(0., dot(v, normalize(vec3(-.75, .95, -.45)))); c += vec3(1., .85, .6) * (pow(s, 400.) + .12 * pow(s, 12.)); if (uNight > .5) { c = mix(vec3(.20, .17, .20), vec3(.02, .035, .075), smoothstep(-.02, .32, v.y)); vec2 g = vec2(atan(v.z, v.x) * 90., v.y * 120.), i = floor(g); float star = step(.985, h(i)) * smoothstep(.45, .0, length(fract(g) - .5)) * smoothstep(.1, .4, v.y); c += star * (.4 + .6 * h(i + 7.)); float m = dot(v, normalize(vec3(-.75, .95, -.45))); c += vec3(.95, .95, .88) * smoothstep(.99955, .9997, m) + vec3(.10, .12, .16) * pow(max(0., m), 60.); } gl_FragColor = vec4(c, 1.); }` })); sky.material.uniforms.uNight = NIGHT.uNight; sky.renderOrder = -10; sky.frustumCulled = false; sky.visible = false; scene.add(sky);
@@ -76,6 +81,7 @@ function goTo(v, ms = 900) {
 function setTime() {
   let h = 7; for (const k of S.seed + S.world) h = (h * 31 + k.charCodeAt(0)) >>> 0; const dark = S.time === 'night' || (S.time === 'any' && !!C.scenery.city && (h >>> 5) % 10 < 4); NIGHT.uNight.value = +dark; const back = dark ? 0x10161f : 0xdfe7e6;
   scene.background.setHex(back); scene.fog.color.setHex(dark ? 0x2b2730 : back); air.color.setHex(dark ? 0x8fa6d8 : 0xffffff); air.groundColor.setHex(dark ? 0x2a2c33 : 0x9fb09a); air.intensity = dark ? .42 : 1.9; sun.color.setHex(dark ? 0xa9c0f0 : 0xfff1dc); sun.intensity = dark ? .5 : 2.4; model.userData.dark.visible = dark; document.body.classList.toggle('night', dark);
+  if (!dark) effects.sunlight(dress(daylight(S.seed), { scene, sky, air, sun }).white);
 }
 // ---------------------------------------------------------------- circuit lifecycle
 const newSeed = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), b => 'abcdefghjkmnpqrstuvwxyz23456789'[b % 31]).join('');
@@ -96,7 +102,7 @@ function make(push) {
   }, 30);
 }
 function show(c) {
-  if (S.view === 'drive') leave(); c.scenery = buildWorld(c); C = c; if (model) { scene.remove(model); dispose(model); } model = buildCircuit(c); scene.add(model); setTime();
+  if (S.view === 'drive') leave(); c.scenery = buildWorld(c); C = c; if (model) { scene.remove(model); dispose(model); } model = buildCircuit(c); scene.add(model); effects.clear(); stands = placeStands(c, c.scenery); setTime();
   const u = model.userData; near2 = null; aimSun(false);
   controls.maxDistance = u.size * 3.2; S.t = 0; S.piece = -1; let num = 0;
   c.pieces.forEach(p => { p.num = p.type === 'bend' ? ++num : 0; });
@@ -163,8 +169,8 @@ const eye = new THREE.Vector3(), look = new THREE.Vector3(), v3 = new THREE.Vect
 function frame(now) {
   requestAnimationFrame(frame); const dt = Math.min(.1, (now - last) / 1000); last = now; if (!C) return; const low = S.view === 'chase' || S.view === 'drive', D0 = low ? 0 : camera.position.distanceTo(controls.target), ground = low || S.view === 'orbit' && D0 < 1100 && camera.position.y - controls.target.y < D0 * .66; sky.visible = model.userData.far.visible = model.userData.fine.visible = ground; for (const m of model.userData.route) m.visible = aids.route && D0 > 420; scene.fog.near = low ? 500 : ground ? 900 : 1e5; scene.fog.far = low ? 3200 : ground ? 3700 : 2e5; if (S.playing || S.view === 'drive') model.userData.drive(dt); aimSun(low);
   // slower machines get a lower resolution instead of a slideshow
-  if (low && document.hasFocus()) { slow = dt > .026 ? slow + dt : Math.max(0, slow - dt * 2); if (slow > 1.5 && detail > .55) { detail *= .8; slow = 0; resize(); } }
-  if (S.view === 'drive') { driveFrame(dt); renderer.render(scene, camera); return; }
+  if (low && document.hasFocus()) { slow = dt > .026 ? slow + dt : Math.max(0, slow - dt * 2); if (slow > 1.5 && detail > .55) { detail *= .8; slow = 0; effects.quality(detail); resize(); } }
+  if (S.view === 'drive') { driveFrame(dt); feedback(dt); renderer.render(scene, camera); return; }
   if (S.playing) S.t = (S.t + dt) % C.lap;
   const p = sample(S.t); settleCar(p.i, p.x, p.y, p.h); for (const w of car.userData.wheels) w.rotation.z -= p.v * dt / .36 * (S.playing ? 1 : 0); tail.set(S.playing && sample((S.t + .1) % C.lap).v < p.v - .8 ? 1 : 0);
   const chase = S.view === 'chase'; beacon.visible = !chase; car.visible = true;
@@ -213,7 +219,7 @@ addEventListener('keydown', e => { if (S.view === 'drive' || e.target.closest?.(
 addEventListener('resize', resize); addEventListener('popstate', () => { readUrl(); if (S.seed) make(null); });
 
 // ---------------------------------------------------------------- driving
-const keys = new Set(), pads = new Set(), race = {}; let drive, audio, contest = null, recorder = null, ghost = null;
+const keys = new Set(), pads = new Set(), race = {}; let drive, contest = null, recorder = null, ghost = null;
 const num = (k, d, a, b) => { const v = parseInt(store.get(k), 10); return v >= a && v <= b ? v : d; }, one = (k, list) => (list.includes(store.get(k)) ? store.get(k) : list[0]);
 const choice = { mode: one('mode', ['race', 'trial', 'free']), laps: num('laps', 3, 1, 10), rivals: num('rivals', 11, 3, 19), level: one('level', ['normal', 'easy', 'hard', 'legend']), slot: one('slot', ['back', 'middle', 'front']) }, shelf = ghostShelf({ get: store.get, set: store.set, del: k => { try { localStorage.removeItem(k); } catch { /* private mode */ } } });
 const LAYOUT = {
@@ -243,7 +249,7 @@ const bestKey = () => `randomgp:${link()}`;
 function enter() {
   if (!C) return; select(-1); setView('orbit'); S.view = 'drive'; fly = null; controls.enabled = false; controls.autoRotate = false;
   document.body.classList.add('driving'); $('race').hidden = false; $('mini').hidden = false; beacon.visible = false; for (const l of labels) l.el.style.visibility = 'hidden';
-  camera.fov = 66; camera.near = .3; camera.far = 9000; camera.clearViewOffset(); camera.updateProjectionMatrix(); gantry.place(C); seat(null); menu();
+  camera.fov = 66; camera.near = .3; camera.far = 9000; camera.clearViewOffset(); camera.updateProjectionMatrix(); gantry.place(C); effects.clear(); if (store.get('sound') === 'on') noise(true); seat(null); menu();
 }
 /** A fresh car on the grid, alone or with others. `mode` null just parks it there while the menu is open. */
 function seat(mode) {
@@ -259,9 +265,9 @@ function menu() {
   $('result').hidden = true; $('start').hidden = false; document.body.classList.add('choosing'); const m = choice.mode, kept = shelf.load(bestKey());
   for (const b of $('start').querySelectorAll('[data-mode]')) b.setAttribute('aria-pressed', b.dataset.mode === m); for (const b of $('start').querySelectorAll('[data-level]')) b.setAttribute('aria-pressed', b.dataset.level === choice.level);
   $('raceset').hidden = m !== 'race'; $('m-laps').value = choice.laps; $('m-lapsOut').value = choice.laps; $('m-rivals').value = choice.rivals; $('m-rivalsOut').value = choice.rivals; $('m-slot').value = choice.slot; $('go').textContent = m === 'race' ? 'To the grid' : 'Start';
-  $('m-note').textContent = m === 'race' ? `About ${Math.max(1, Math.round(C.lap * 1.09 * choice.laps / 60))} min. ${choice.laps >= STOP_FROM ? 'One pit stop is compulsory.' : 'No pit stop needed.'} Wait for the lights to go out.` : m === 'trial' ? (kept ? `Your ghost did ${clock(kept.time, 2)}.` : 'No ghost here yet. Your first clean lap becomes one.') : 'Lap times count, nobody is in the way.'; $('go').focus({ preventScroll: true, focusVisible: false });
+  $('m-note').textContent = m === 'race' ? `About ${Math.max(1, Math.round(C.lap * 1.09 * choice.laps / 60))} min. ${stopDue(C, choice.laps) ? 'One pit stop is compulsory.' : 'No pit stop needed.'} Wait for the lights to go out.` : m === 'trial' ? (kept ? `Your ghost did ${clock(kept.time, 2)}.` : 'No ghost here yet. Your first clean lap becomes one.') : 'Lap times count, nobody is in the way.'; $('go').focus({ preventScroll: true, focusVisible: false });
 }
-function leave() { showAids(false); $('mini').hidden = true; showLine(null); rivals.set([]); ghostCar.visible = gantry.visible = false; contest = null; tail.set(0); car.visible = true; $('start').hidden = $('result').hidden = true; document.body.classList.remove('driving', 'racing', 'choosing'); $('race').hidden = true; car.rotation.set(0, 0, 0); hush(); setView('orbit'); }
+function leave() { showAids(false); $('mini').hidden = true; showLine(null); rivals.set([]); ghostCar.visible = gantry.visible = false; contest = null; tail.set(0); car.visible = true; $('start').hidden = $('result').hidden = true; document.body.classList.remove('driving', 'racing', 'choosing'); $('race').hidden = true; car.rotation.set(0, 0, 0); noise(false); effects.clear(); setView('orbit'); }
 function tell(t, ms = 2200) { $('say').textContent = t; race.say = performance.now() + ms; }
 function input() {
   const on = k => keys.has(k) || pads.has(k), o = { steer: (on('left') ? 1 : 0) - (on('right') ? 1 : 0), gas: on('gas') ? 1 : 0, brake: on('brake') ? 1 : 0 };
@@ -278,17 +284,17 @@ function driveFrame(dt) {
   if (race.auto && !crew && !over && (Math.abs(I.steer) > .3 || I.gas > .3 || I.brake > .3)) setAuto(false);
   const auto = (race.auto || over) && wait <= 0 && !held; if (auto && !contest) { race.stuck = d.v < 1.5 ? race.stuck + dt : 0; if (race.stuck > 4 && !crew) { race.stuck = 0; drive.recover(); snap = true; } }
   if (auto && contest && !race.co) { race.co = createPilot(C, drive, { seed: 'co', pace: .97, slips: 0, nerve: .5 }); } if (!auto) race.co = null; if (over && race.co && !race.co.calm) { race.co.calm = true; race.co.pace = .75; }      // in a race auto-drive has to mind the others
-  if (!auto && !crew && aids.brake === 'on' && !d.off && d.v > 0) { const b = brakeAssist(C, d); if (b > I.brake) { I.brake = b; I.gas = 0; } }
+  if (!auto && !crew && aids.brake === 'on' && (!d.off || d.hard) && d.v > 0) { const b = brakeAssist(C, d); if (b > I.brake) { I.brake = b; I.gas = 0; } }
   while (race.acc > FIX && !idle) {
     race.acc -= FIX; if (auto) I = race.co ? race.co.think(rivals.list, FIX) : autopilot(C, d);
     if (race.pit && wait <= 0) { const from = race.pit.state, q = race.pit.step(d, FIX), to = race.pit.state; if (q) I = contest ? queue(C, d, q, rivals.list) : q; if (to !== from) { if (to === 'in') tell('Pit entry', 1500); if (to === 'stop') tell('Tyres', 2600); if (to === 'out') tell('Go', 1200); if (to === 'done') { race.pit = null; $('box').setAttribute('aria-pressed', false); if (!race.auto) tell('You have control', 1500); } } d.boxing = to === 'in' ? Math.sign(race.pit?.box.pit.off || 0) : 0; if (to !== 'called') race.helped = true; }
     const was = d.best, u = drive.step(I, FIX); recorder.tick(d); if (u.event) event(u.event, was);
     if (contest) { contest.step(FIX); for (const q of contest.news.splice(0)) report(q); } if (rivals.list.length > 1) { wake(rivals.list, FIX); jostle(rivals.list, FIX); }      // cars from a network are in the same list
   }
-  if (idle) { d.v = 0; race.acc = 0; } if (wait > 0) { $('say').textContent = Math.ceil(wait / 870); race.lit = true; } else if (race.lit) { race.lit = false; tell('Go', 900); } else if (now > race.say) put($('say'), '');
-  const p = C.points[d.i], jolt = (d.sand ? -.06 : 0) + (d.off && Math.abs(d.v) > 3 ? .05 + Math.sin(now * .05) * .05 : 0) + d.kerb * Math.sin(d.progress * 2.3) * .018;
+  if (idle) { d.v = 0; race.acc = 0; } if (wait > 0) { const n = String(Math.ceil(wait / 870)); if ($('say').textContent !== n) { $('say').textContent = n; sound.event('light'); } race.lit = true; } else if (race.lit) { race.lit = false; sound.event('go'); tell('Go', 900); } else if (now > race.say) put($('say'), '');
+  const p = C.points[d.i], jolt = (d.sand ? -.06 : 0) + (d.off && Math.abs(d.v) > 3 ? (.05 + Math.sin(now * .05) * .05) * (d.hard ? .25 : 1) : 0) + d.kerb * Math.sin(d.progress * 2.3) * .018;
   const rel = d.h - p.h, sl = settleCar(d.i, d.x, d.y, d.h + d.yaw, jolt), y = car.position.y; car.userData.wheels.forEach((w, i) => { w.rotation.z -= d.v * dt / .36 * (1 - .92 * d.lock) * (i > 1 ? 1 + d.spin * 1.4 : 1) + (i > 1 && d.v < 8 ? d.spin * dt * 40 : 0); w.rotation.y = i < 2 ? d.steer * .28 - d.yaw * .6 : 0; }); tail.set(d.brake);
-  rivals.update(C, dt, camera); haunt(d); const near = aids.cam !== 'chase' && !idle; if (snap) race.h = d.h; const k = f => (snap ? 1 : 1 - Math.exp(-dt * f)), tremble = calm ? 0 : d.hit * .16 + d.kerb * .02 + (d.off && Math.abs(d.v) > 3 ? .03 : 0), rnd = () => (Math.random() - .5) * tremble;
+  rivals.update(C, dt, camera); haunt(d); const near = aids.cam !== 'chase' && !idle; if (snap) race.h = d.h; const k = f => (snap ? 1 : 1 - Math.exp(-dt * f)), tremble = calm ? 0 : d.hit * .16 + d.kerb * .02 + (d.off && Math.abs(d.v) > 3 ? d.hard ? .012 : .03 : 0), rnd = () => (Math.random() - .5) * tremble;
   if (near) {      // fixed to the car: above the driver, or low on the nose
     const nose = aids.cam === 'nose'; car.updateMatrixWorld(); camera.position.set(...(nose ? [1.62, .78, 0] : [-.21, 1.24, 0])).applyMatrix4(car.matrixWorld); eye.copy(camera.position); const to = v3.set(12, nose ? .55 : .35, 0).applyMatrix4(car.matrixWorld); look.lerp(to, k(26)); camera.position.x += rnd() * .4; camera.position.y += rnd() * .5; camera.up.set(0, 1, 0).applyQuaternion(car.quaternion); camera.lookAt(look); camera.up.set(0, 1, 0);
   } else {
@@ -305,25 +311,25 @@ function driveFrame(dt) {
   $('next').classList.toggle('slow', d.v > soon * 1.06 && d.v > 12); finish(d, I);
 }
 function finish(d, I) {
-  drawMini(d); showLine(d.v < -.5 ? null : { i: d.i, v: d.v }); hum(d, I);
+  drawMini(d); showLine(d.v < -.5 ? null : { i: d.i, v: d.v });
 }
 /** Lap by lap in free drive and time trial. In a race the race itself keeps the times. */
 function event(e, was) {
-  if (e === 'cut') return tell('Corner cut', 1500); if (e === 'reset') { snap = true; return tell('Back on the road', 1400); } const d = drive.car, helped = race.helped; race.helped = race.auto; if (contest) return;
+  if (e === 'cut') return tell('Corner cut', 1500); if (e === 'wide') return contest ? 0 : tell('Off the track, lap not counted', 2000); if (e === 'reset') { snap = true; return tell('Back on the road', 1400); } const d = drive.car, helped = race.helped; race.helped = race.auto; if (contest) return;
   if (e === 'void') { race.mate = race.mode === 'trial' ? ghost : null; return tell('Lap not counted', 2600); }
   if (helped) { d.best = was; return tell(`Auto-drive lap ${clock(d.last, 2)}`, 3000); }
   const lap = recorder.take(d.last); if (lap && (!ghost || d.last < ghost.time)) { const g = createGhost(C, lap); if (g) { shelf.save(bestKey(), lap); ghost = g; if (race.mode === 'trial') figures($('rGoal'), clock(g.time, 2)); } } race.mate = race.mode === 'trial' ? ghost : null;
-  if (e === 'best') { store.set(bestKey(), d.best); tell(`Best lap ${clock(d.best, 2)}`, 3500); } else tell(`Lap ${clock(d.last, 2)}`, 3000);
+  if (e === 'best') { store.set(bestKey(), d.best); sound.event('best'); tell(`Best lap ${clock(d.best, 2)}`, 3500); } else tell(`Lap ${clock(d.last, 2)}`, 3000);
 }
 /** News from the race worth a word on the screen. */
 function report({ kind, who, t }) {
-  if (kind === 'go') return tell('Go', 900); if (!who?.self) return; const left = contest.laps - who.laps.length;
+  if (kind === 'go') { sound.event('go'); return tell('Go', 900); } if (!who?.self) return; const left = contest.laps - who.laps.length;
   if (kind === 'jump') tell('Jump start, 5 seconds', 2600); else if (kind === 'stop') figures($('rGoal'), contest.stops ? 'done' : nth(who.grid)); else if (kind === 'lap' && !who.done && left > 0) tell(contest.stops && !who.stops && left < 3 ? 'Pit stop still to do' : left === 1 ? 'Last lap' : clock(t, 2), 2600);
-  else if (kind === 'finish') { race.over = performance.now() + 2600; setAuto(false, false); race.pit = null; $('box').setAttribute('aria-pressed', false); const at = contest.order().indexOf(who) + 1; tell(at === 1 ? 'You won' : nth(at), 2600); }
+  else if (kind === 'finish') { sound.event('cheer'); race.over = performance.now() + 2600; setAuto(false, false); race.pit = null; $('box').setAttribute('aria-pressed', false); const at = contest.order().indexOf(who) + 1; tell(at === 1 ? 'You won' : nth(at), 2600); }
 }
 /** Position, order, gaps, tyres and lights: a few times a second is plenty for most of it. */
 function board(d) {
-  const now = performance.now(); if (contest) { $('lights').hidden = contest.state !== 'lights'; if (race.bulbs !== contest.lights) { race.bulbs = contest.lights; gantry.set(contest.lights); [...$('lights').children].forEach((e, i) => e.classList.toggle('on', i < contest.lights)); } }
+  const now = performance.now(); if (contest) { $('lights').hidden = contest.state !== 'lights'; if (race.bulbs !== contest.lights) { if (contest.lights) sound.event('light'); race.bulbs = contest.lights; gantry.set(contest.lights); [...$('lights').children].forEach((e, i) => e.classList.toggle('on', i < contest.lights)); } }
   if (now < race.tick) return; race.tick = now + 200; const left = Math.round((1 - d.wear) * 100), worn = d.heat < .8 ? 'cold' : d.heat > 1.18 ? 'hot' : ''; put($('tyres'), `Tyres ${left}%`); $('tyres').className = worn || (left < 45 ? 'worn' : ''); put($('extra'), d.damage > .1 ? 'Damaged' : d.tow > .25 && !d.pit ? 'Slipstream' : worn === 'cold' ? 'Cold' : worn === 'hot' ? 'Hot' : d.dirty > .4 && !d.pit ? 'Dirty air' : ''); $('extra').className = d.damage > .1 ? 'bad' : '';
   if (!contest) return; const small = narrow.matches || innerHeight < 560 || matchMedia('(pointer: coarse)').matches, { list, me } = tower(contest, small ? 3 : Math.max(3, Math.min(list0(), Math.floor((innerHeight - 440) / 25)))); figures($('rPos'), me + 1); figures($('rOf'), `/${list.length}`); figures($('rLap'), contest.me.done ? 'Finished' : `Lap ${Math.min(contest.laps, Math.max(1, d.lap))}/${contest.laps}`); gaps(contest, list, me);
   if (race.over && now > race.over) { result(contest); if ($('result').hidden) { $('result').hidden = false; document.body.classList.add('choosing'); $('resAgain').focus({ preventScroll: true, focusVisible: false }); } }
@@ -347,14 +353,14 @@ function drawMini(car) {
   if (S.view === 'drive') { const dot = (q, r, fill, edge) => { g.beginPath(); g.arc(q.x, -q.y, r / s, 0, 7); g.fillStyle = fill; g.fill(); g.lineWidth = 3 / s; g.strokeStyle = edge; g.setLineDash([]); g.stroke(); }; for (const q of rivals.list) if (!q.self && !q.away) dot(q, 9, '#' + (q.look?.a ?? 0x6b7a74).toString(16).padStart(6, '0'), '#fff'); if (ghostCar.visible) dot({ x: ghostCar.position.x, y: -ghostCar.position.z }, 8, '#fff', '#2459d3'); }
   g.setTransform(1, 0, 0, 1, W / 2, W / 2); g.beginPath(); g.moveTo(0, -19); g.lineTo(12, 12); g.lineTo(0, 6); g.lineTo(-12, 12); g.closePath(); g.lineWidth = 6; g.strokeStyle = '#fff'; g.stroke(); g.fillStyle = '#e23a0f'; g.fill();
 }
-function hum(d, I) {
-  if (!audio) return; const t = audio.ctx.currentTime, gear = Math.min(7, Math.floor(d.v / 11)), rev = .35 + .65 * ((d.v - gear * 11) / 11 + (gear === 7 ? 0 : 0)), f = 70 + 150 * Math.min(1.5, rev);
-  audio.a.frequency.setTargetAtTime(f, t, .03); audio.b.frequency.setTargetAtTime(f * 1.506, t, .03); audio.gain.gain.setTargetAtTime(.035 + I.gas * .05, t, .05); audio.lp.frequency.setTargetAtTime(700 + I.gas * 1500 + d.v * 12, t, .05);
+/** What the car does to the road, the air and the ears, once a frame after everybody has moved. */
+function feedback(dt) {
+  const d = drive.car, p = C.points[d.i], others = rivals.list.filter(q => q !== d && !q.away); effects.update([d, ...others], dt, camera); if (!sound.playing) return;
+  sound.update(d, dt, { tunnel: p.tunnel ? (p.open ? .5 : 1) : 0, crowd: crowdAt(stands, d.x, d.y) }); sound.others(others, d);
 }
-function hush() { audio?.ctx.close(); audio = null; $('sound').textContent = 'Sound on'; $('sound').ariaPressed = 'false'; }
-$('sound').onclick = e => {
-  e.target.blur(); if (audio) return hush(); const ctx = new AudioContext(), gain = ctx.createGain(), lp = ctx.createBiquadFilter(), a = ctx.createOscillator(), b = ctx.createOscillator(); a.type = 'sawtooth'; b.type = 'square'; lp.type = 'lowpass'; gain.gain.value = 0; a.connect(lp); b.connect(lp); lp.connect(gain); gain.connect(ctx.destination); a.start(); b.start(); audio = { ctx, gain, lp, a, b }; e.target.textContent = 'Sound off'; e.target.ariaPressed = 'true';
-};
+/** Sound needs a click first, so a remembered choice takes effect with the click on Drive. */
+function noise(on) { if (on) on = sound.start(); else sound.stop(); $('sound').textContent = on ? 'Sound off' : 'Sound on'; $('sound').setAttribute('aria-pressed', on); }
+$('sound').onclick = e => { e.target.blur(); const on = !sound.playing; store.set('sound', on ? 'on' : 'off'); noise(on); };
 function showAids(on) { $('aids').hidden = !on; $('cog').setAttribute('aria-expanded', on); }
 $('cog').onclick = e => { e.currentTarget.blur(); showAids($('aids').hidden); };
 $('auto').onclick = e => { e.currentTarget.blur(); setAuto(!race.auto); };

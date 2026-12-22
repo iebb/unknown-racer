@@ -24,7 +24,7 @@ const pitsOf = c => { const lane = c.points.filter(p => p.pit).sort((a, b) => a.
 const apart = (a, b, L) => { let d = (a - b) % L; if (d > L / 2) d -= L; if (d < -L / 2) d += L; return d; };
 /** In the pit lane: queue behind the car in front. Changes the controls in place. */
 export function queue(c, car, I, cars) {
-  for (const o of cars) { if (o === car || o.away || o.parked) continue; const g = apart(o.progress, car.progress, c.length); if (g > 1 && g < 60 && Math.abs(o.lat - car.lat) < 1.9 && Math.abs(o.z - car.z) < 4) { const room = g - LONG - 1.6, t = room > 0 ? Math.sqrt(o.v * o.v + 2 * 7 * room) : Math.max(0, o.v - 1); if (car.v > t) { I.gas = 0; I.brake = Math.max(I.brake, clamp((car.v - t) / 2, .1, 1)); } } } return I;
+  for (const o of cars) { if (o === car || o.away || o.parked) continue; const g = apart(o.progress, car.progress, c.length); if (g > 1 && g < 60 && Math.abs(o.lat - car.lat) < 2.35 && Math.abs(o.z - car.z) < 4) { const room = g - LONG - 1.6, t = room > 0 ? Math.sqrt(o.v * o.v + 2 * 7 * room) : Math.max(0, o.v - 1); if (car.v > t) { I.gas = 0; I.brake = Math.max(I.brake, clamp((car.v - t) / 2, .1, 1)); } } } return I;
 }
 /** Is somebody driving past the box right now? */
 export const passing = (c, car, cars) => cars.some(o => { if (o === car || o.away || o.parked || !o.pit) return false; const g = apart(o.progress, car.progress, c.length); return g > -26 && g < 5; });
@@ -78,7 +78,7 @@ export function createPilot(c, drive, { seed = '', pace = 1, push = 1, slips = .
 
   /** One physics step's worth of thinking. Returns the controls. */
   me.think = (cars, dt) => {
-    const v = car.v, lying = P[car.i].pit; if (!me.crew && lying?.wall && Math.abs(car.lat) > lying.w && car.lat * lying.off > 0) { me.crew = pitCrew(c, 0, box); if (me.crew) me.crew.state = 'out'; }      // pushed into the pit lane: drive through it
+    const v = car.v, lying = P[car.i].pit; if (!me.crew && lying?.wall && Math.abs(car.lat) > lying.w && car.lat * lying.off > 0) { const due = pitLap && !me.done; me.crew = pitCrew(c, due ? 2.5 : 0, box); if (me.crew) { me.crew.state = due ? 'in' : 'out'; me.crew.busy = () => me.crew.wait > -6 && passing(c, car, cars); } }      // pushed into the pit lane: make the stop now if one is due, else drive through
     if (me.crew || pitLap && car.lap === pitLap && !me.done) {
       if (!me.crew) { me.crew = pitCrew(c, 2.2 + r() * 1.1, box); if (me.crew) me.crew.busy = () => me.crew.wait > -6 && passing(c, car, cars); else me.done = true; }
       const I = me.crew?.step(car, dt); car.boxing = me.crew?.state === 'in' ? pits.side : 0; if (me.crew?.state === 'done') { me.crew = null; me.done = true; me.merge = 7; me.dev = me.goal = car.lat - P[car.i].line; }
@@ -94,7 +94,7 @@ export function createPilot(c, drive, { seed = '', pace = 1, push = 1, slips = .
     const limit = Math.min(1 / 6.5, 1.75 * G / Math.max(v * v, 1) + .00135), steer = clamp(2 * Math.sin(e) / Math.max(d, 1) / limit, -1, 1), t = Math.min(aim, cap);
     const I = { steer, gas: v < t ? Math.min(1, (t - v) * .8 + .25) * push : 0, brake: v > t + .4 ? clamp((v - t) / 3.2, 0, 1) : 0 };
     if (Math.abs(wrap(car.h - p.h)) > .9) { I.gas = v < 6 ? .6 : 0; I.brake = v > 8 ? 1 : 0; }      // pointing the wrong way: turn round gently
-    if (car.off) I.gas = Math.min(I.gas, .7);
+    if (car.off && !car.hard) I.gas = Math.min(I.gas, .7);
     // no progress for a while: back to the middle of the road, where there is room
     me.stuck = Math.abs(v) < 1.2 && cap > 3 ? me.stuck + dt : Math.max(0, me.stuck - dt * 2); blocked = Math.abs(v) < 1.2 ? blocked + dt : 0; if (blocked > 8) me.stuck = 9; if (me.stuck > 3.5) { blocked = 0; for (const k of [0, 1, 2, 3, 4, 5, 6, 7, 8]) { const lat = [0, 3.5, -3.5][k % 3], at = (car.i + Math.floor(k / 3) * 3) % n, q = P[at], x = q.x - Math.sin(q.h) * lat, y = q.y + Math.cos(q.h) * lat; if (cars.some(o => o !== car && !o.away && Math.hypot(o.x - x, o.y - y) < 7)) continue; drive.recover(at, lat); me.dev = me.goal = lat - q.line; me.stuck = 0; me.resets++; break; } }
     return I;

@@ -113,6 +113,7 @@ export function createEffects(scene, { onRoad = null, circuit = null, random = M
     if (s.i >= 0) for (let j = -4; j <= 4; j++) { const i = (s.i + j + n) % n, d = away(i); if (d < bd) { bd = d; bi = i; } } if (bd > 1600) for (let i = 0; i < n; i++) { const d = away(i); if (d < bd) { bd = d; bi = i; } }
     const side = p => -(x - p.x) * Math.sin(p.h) + (y - p.y) * Math.cos(p.h), along = p => (x - p.x) * Math.cos(p.h) + (y - p.y) * Math.sin(p.h), p = P[bi], u = along(p), q = P[(bi + (u < 0 ? n - 1 : 1)) % n], v = along(q), f = Math.abs(u) / (Math.abs(u) + Math.abs(v) || 1), a = side(p), b = side(q), o = a + (b - a) * f, w = Math.abs(o), pave = p.pave && p.pave.s * o > 0 ? Math.max(0, p.pave.to - EDGE) : 0;
     s.i = bi; spot.o = o; spot.old = !!p.old; spot.dim = p.tunnel && !p.open ? .45 : 1; spot.kind = p.trap && o * p.trap.s > p.trap.from && o * p.trap.s < p.trap.to ? 'sand' : w > EDGE + pave && !p.pit && p.place !== 'city' && !p.bridge && !p.tunnel ? 'grass' : 'road';
+    if (spot.kind === 'grass' && c.scenery?.airfield?.paved(x, y)) { spot.kind = 'road'; spot.old = true; }
     spot.z = onRoad(p, a).y * (1 - f) + onRoad(q, b).y * f + (spot.kind === 'sand' ? .13 : spot.kind === 'grass' ? .09 : w > E && w < E + 1.6 ? .16 + .075 * (w - E) : .175); return spot;
   }
 

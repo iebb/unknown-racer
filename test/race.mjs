@@ -4,13 +4,13 @@ import { readFileSync } from 'node:fs';
 import { prepare, generate } from '../public/generator.js';
 import { buildWorld } from '../public/world.js';
 import { createDrive, autopilot, gridSlot } from '../public/drive.js';
-import { createRace, LEVELS, NOSTOP } from '../public/race.js';
+import { createRace, stopDue, LEVELS, NOSTOP } from '../public/race.js';
 import { wake, jostle, overlap, follow } from '../public/traffic.js';
 import { createRecorder, createGhost, ghostShelf, pack, unpack } from '../public/ghost.js';
 const db = prepare(JSON.parse(readFileSync(new URL('../public/corners.json', import.meta.url)))), dt = 1 / 120, KEYS = Object.keys(LEVELS);
 const [N, shard, shards] = [+process.argv[2] || 25, +process.argv[3] || 0, +process.argv[4] || 1]; let bad = 0, done = 0, passes = 0, stops = 0, worst = 0, hard = 0; const pace = {};
 const fail = (...a) => { bad++; console.log('FAIL', ...a); };
-const circuit = i => { const c = generate(db, { seed: `r${i}`, corners: i % 6 === 3 ? [2, 50, 3, 30, 4, 40, 5, 6][Math.floor(i / 6) % 8] : 8 + i % 17, world: ['mixed', 'street', 'semi', 'country', 'airport'][i % 5], land: ['any', 'bay', 'islands'][Math.floor(i / 5) % 3] }); buildWorld(c); return c; };
+const circuit = i => { const c = generate(db, { seed: `r${i}`, corners: i % 6 === 3 ? [2, 50, 3, 30, 4, 40, 5, 6][Math.floor(i / 6) % 8] : 8 + i % 17, world: ['mixed', 'street', 'semi', 'country', 'airport'][i % 5], land: ['any', 'bay', 'islands'][Math.floor(i / 5) % 3] }); c.scenery = buildWorld(c); return c; };
 
 function run(c, name, o) {
   const race = createRace(c, o), P = c.points, wall = new Map(), touch = new Map(); let t = 0, last = null, swaps = 0, k = 0; const limit = c.lap * (o.laps + 1) * 1.6 + 60;
@@ -31,10 +31,12 @@ for (let i = shard; i < N; i += shards) {
   // every level on the same circuit: harder must be faster
   if (i % 5 === 0) { const m = KEYS.map(k => { const q = createRace(c, { rivals: 1, laps: 2, level: k }); while (q.state !== 'over' && q.clock < 1500) q.step(dt); return q.field[0].best / c.lap; }); if (!m.every((v, j) => !j || v < m[j - 1] - .004)) fail(`r${i}`, 'levels', m.map(v => v.toFixed(3)).join(' ')); }
   // longer races with pit stops and a full grid
-  if (i % 4 === 1) { const q = run(c, `r${i} ${c.world} long`, { rivals: 20, laps: 5, level: 'hard' }); stops += q.field.reduce((a, f) => a + f.stops, 0); for (const f of q.field) if (f.stops !== 1 || f.penalty) fail(`r${i}`, 'pit stops', f.car.id, f.stops, f.why); }
+  if (i % 4 === 1) { const far = stopDue(c, 3), q = run(c, `r${i} ${c.world} long`, { rivals: 20, laps: far ? 3 : i % 8 === 1 ? 4 : 5, level: 'hard' }); if (far !== c.length * 3 > 25000) fail(`r${i}`, 'stop by distance'); stops += q.field.reduce((a, f) => a + f.stops, 0); for (const f of q.field) if (f.stops !== 1 || f.penalty) fail(`r${i}`, 'pit stops', f.car.id, f.stops, f.why); }
   if (i % 6 === 2) for (const when of [0, 20]) { // a player who never starts, or stops in the middle of the road: the others must find a way round
     const d = createDrive(c), race = createRace(c, { player: { drive: d }, rivals: 11, laps: 1, slot: 'front' }); while (race.field.some(q => q.pilot && !q.done) && race.clock < c.lap * 3 + 60) { d.step(race.state === 'lights' ? { steer: 0, gas: 0, brake: 0 } : race.time < when ? autopilot(c, d.car) : { steer: 0, gas: 0, brake: d.car.v > .5 ? 1 : 0 }, dt); race.step(dt); wake(race.cars, dt); jostle(race.cars, dt); }
     const left = race.field.filter(q => q.pilot && !q.done).length; if (left) fail(`r${i}`, left, 'cars held up by a stopped player', when); }
+  { // the grid: on the road, apart from each other and behind the line, on the shortest lap as well
+    const box = Array.from({ length: 20 }, (_, a) => gridSlot(c, a)); box.forEach((p, a) => { if (Math.abs(p.lat) > 5 || p.progress > -8) fail(`r${i}`, 'grid box', a); for (let b = 0; b < a; b++) if (Math.hypot(p.x - box[b].x, p.y - box[b].y) < 7) fail(`r${i}`, 'grid boxes too close', a, b); }); }
   { // nobody rolls off a sloping grid without touching a pedal
     const d = createDrive(c); d.grid(5); const from = d.car.progress; for (let t = 0; t < 6; t += dt) d.step({ steer: 0, gas: 0, brake: 0 }, dt); if (Math.abs(d.car.progress - from) > .05) fail(`r${i}`, 'rolls off the grid', d.car.progress - from); }
   { // the ghost repeats the lap it was made from, and survives being stored
@@ -46,6 +48,9 @@ if (shard === 0) {
   { // a player who goes before the lights, and one who never stops for tyres
     const d = D(), race = createRace(c, { player: { drive: d }, rivals: 5, laps: 4 }); let jumped = false; while (race.state !== 'over' && race.clock < 1800) { const wait = race.state === 'lights'; d.step(wait ? { steer: 0, gas: race.clock > 3 ? 1 : 0, brake: 0 } : race.me.done ? { steer: 0, gas: 0, brake: 0 } : autopilot(c, d.car), dt); race.step(dt); wake(race.cars, dt); jostle(race.cars, dt); if (race.news.some(q => q.kind === 'jump' && q.who.self)) jumped = true; }
     if (!jumped || race.me.penalty !== 5 + NOSTOP) fail('penalties', jumped, race.me.penalty, race.me.why); }
+  { // old runway concrete beside the road: nearly as good as asphalt, no dirt, but the lap no longer counts
+    let seen = 0; for (let j = 4; j < 60 && seen < 3; j += 5) { const a = circuit(j), f = a.scenery.airfield; if (!f) continue; const k = a.points.findIndex((p, m) => m > 20 && !p.pit && !p.trap && !p.pave && (!p.wl || p.wl > 16) && [0, 5, 10, 15].every(u => { const q = a.points[(m + u) % a.points.length]; return Math.abs(q.k) < 1 / 900 && !q.pit && (!q.wl || q.wl > 16) && f.onRun(q.x - Math.sin(q.h) * 11, q.y + Math.cos(q.h) * 11, -1); })); if (k < 0) continue; seen++;
+      const d = createDrive(a); d.car.started = true; d.car.lap = 1; d.recover(k, 11); d.car.v = 40; d.step({ steer: 0, gas: 1, brake: 0 }, dt); for (let t = 0; t < .5; t += dt) d.step({ steer: 0, gas: 1, brake: 0 }, dt); if (!d.car.off || !d.car.hard || d.car.dirt || d.car.v < 41 || d.car.valid) fail('runway', `r${j}`, k, d.car.off, d.car.hard, d.car.dirt, d.car.v, d.car.valid); } if (!seen) fail('no runway beside the road found'); }
   { // put back on the road right on the line: the laps still count
     const d = D(); d.recover(0); let t = 0; while (d.car.lap < 3 && t < c.lap * 4) { d.step(autopilot(c, d.car), dt); t += dt; } if (d.car.lap < 3) fail('laps not counted after a recovery on the line', d.car.lap, d.car.progress); }
   { // the grid boxes: apart from each other, on the road, behind the line
