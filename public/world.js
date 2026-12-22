@@ -6,6 +6,7 @@ import { racingLine } from './line.js';
 import { growTown, layRailway } from './town.js';
 import { PIT, planPits, smooth } from './pits.js';
 import { layCountry } from './country.js';
+import { level } from './lanes.js';
 export { PIT, smooth };
 
 const E = WIDTH / 2, TAU = Math.PI * 2;
@@ -103,7 +104,8 @@ export function buildWorld(c) {
   }
   if (river && partTown) settleBank(river.sideOf);
   const wet = river && hashPoints(river.pts, 60);
-  const height = (x, y, raw) => {
+  let tilt = null; const height = (x, y, raw) => { const e = height0(x, y, raw); if (tilt && !raw) e.z = tilt(x, y, e); return e; };       // country roads shape the ground they lie on
+  const height0 = (x, y, raw) => {
     const e = land(x, y, raw); e.water = 200;
     if (shore) { const b = beyond(x, y); e.water = Math.max(0, -b); e.z = Math.min(e.z, sea - 3 - Math.max(0, b) * .05 + Math.max(0, -b) * 2.1); }
     if (!wet) return e; let W = 0, Z = 0, d2 = 1e9; wet(x, y, 2, q => { const d = sq(q.x - x) + sq(q.y - y), w = 1 / sq(d + 20); W += w; Z += w * q.z; d2 = Math.min(d2, d); });
@@ -188,6 +190,7 @@ export function buildWorld(c) {
   const free = (x, y, d) => { let ok = true; near(x, y, 2, p => { const u = (y - p.y) * Math.cos(p.h) - (x - p.x) * Math.sin(p.h); if (Math.hypot(p.x - x, p.y - y) < Math.max(d + (p.pit || p.place === 'highway' ? 12 : 0), pitSide(p, x, y) ? p.pit.edge + 7 : (u > 0 ? p.rl : p.rr) + 7)) ok = false; }); return ok && overhead(x, y) > 9; };
   // ---- villages and country roads, wherever there is open land outside the city
   const t0 = globalThis.performance?.now(), country = layCountry({ c, E, box, height, isCity, town, rail, freeway, waterEdge, river, isle, isles, side, airfield, runways }); country.ms = globalThis.performance?.now() - t0;
+  tilt = level(country, { height: height0, rail, freeway, marks: town.marks, waterEdge, sea: shore ? sea : null, alpine: form === 'alpine', STEEP: .1 }); country.ms2 = globalThis.performance?.now() - t0 - country.ms;
   // ---- the city's name, and the places its road signs point to
   const place = rngFrom('name' + c.seed), local = [], away = [], same = /^(?:Grand Prix of|Streets of|Circuit de|City of) (.+)$/.exec(c.pieces.every(q => q.type !== 'bend' || q.src.plain) ? c.name : airfield ? `City of ${c.name.replace(/ Airfield$/, '')}` : ''), region = { name: same ? same[1] : townName(place), local, away }, city = hasTown ? region : null;
   {
