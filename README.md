@@ -17,6 +17,7 @@ Random closed-loop race circuits, stitched together from famous real corners and
 - Time penalties are served at the next pit stop before anybody touches the car, or added at the finish
 - Breakdowns and crashes bring out yellow flags, a virtual safety car or the real one, and passing behind it costs 5 seconds
 - Time trial against the ghost of your own best lap
+- Race films: watch your own race again through television cameras, or a race among robots, and save it as a video
 - A tyre display that shows wear, warmth and damage part by part, with damage from none to severe, where a big crash ends the race
 - Tyre grip, warmth and wear, gears, engine sound, smoke, skid marks and sparks, by day or by night
 - Racing line that uses the kerbs, braking assist in three strengths, auto-drive and automatic pit stops
@@ -44,6 +45,9 @@ It is a static site with no build step.
 npm start               # http://localhost:4173, needs Node
 npm test                # generates circuits and has robots drive them
 node test/page.mjs      # tries the page itself, needs Chrome
+
+# a film of three laps with twelve cars, also with Chrome
+WHAT=whole node tools/film.mjs "seed=monza&corners=12&world=street" race.mp4
 ```
 
 `tools/` holds the scripts that build `public/corners.json`.
