@@ -11,6 +11,9 @@ import { PLACES, anyNature, anyPlace, natureOf } from './settings.js';
 import { airfieldLap, airfieldAround, shiftField } from './airfield.js';
 
 export const WIDTH = 15;                 // road width, metres
+/** Which laps this file makes. A link names its version, and the page builds links of older versions with the copies in gen/, so a link
+ *  gives the same lap for ever. Before changing what any seed gives: raise this, and run tools/freeze.mjs once the new laps are final. */
+export const VERSION = 1;
 export const CORNERS = [2, 50];          // fewest and most corners on offer: from two hairpins to a small Nordschleife
 const CLEAR = 50, CELL = 52, COARSE = 6; // spacing goal, spatial hash cell, coarse stride (samples)
 const TAU = Math.PI * 2, RAD = Math.PI / 180;
@@ -407,7 +410,7 @@ export { townName, streetName };
 
 /** Generate a circuit. Same seed and options always give the same lap. */
 export function generate(db, opts) {
-  const o = { seed: 'randomgp', corners: 14, cats: ['f1', 'gp', 'legend', 'us', 'game'], relief: 1, world: 'mixed', land: 'any', ...opts };
+  const o = { seed: 'randomgp', corners: 14, cats: ['f1', 'gp', 'legend', 'us', 'game'], relief: 1, world: 'mixed', land: 'any', ...Object.fromEntries(Object.entries(opts || {}).filter(([, v]) => v !== undefined)), version: VERSION };
   if (!o.cats.length) o.cats = ['f1'];
   // `land` may name a landscape from settings.js: a terrain with a nature, houses and place names of its own. Links from before had it as `world`.
   o.layout = o.layout || 'any'; let id = PLACES[o.land] ? o.land : null; if (PLACES[o.world]) { id = o.world; o.world = PLACES[id].world; } else if (o.land === 'any') id = anyPlace(rngFrom(`${o.seed}|place`), o.world);

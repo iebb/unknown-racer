@@ -12,7 +12,7 @@ export const PLOT = { central: { u: 74, front: 41, back: 13 }, halt: { u: 70, fr
 export class Grid {
   constructor(size, pts = []) { this.s = size; this.m = new Map(); for (const p of pts) this.add(p.x, p.y, p); }
   add(x, y, v) { const k = Math.floor(x / this.s) * 65536 + Math.floor(y / this.s), l = this.m.get(k); l ? l.push(v) : this.m.set(k, [v]); }
-  *around(x, y, reach = 1) { const a = Math.floor(x / this.s), b = Math.floor(y / this.s); for (let i = -reach; i <= reach; i++) for (let j = -reach; j <= reach; j++) { const l = this.m.get((a + i) * 65536 + b + j); if (l) yield* l; } }
+  around(x, y, reach = 1) { const a = Math.floor(x / this.s), b = Math.floor(y / this.s), out = []; for (let i = -reach; i <= reach; i++) for (let j = -reach; j <= reach; j++) { const l = this.m.get((a + i) * 65536 + b + j); if (l) for (let k = 0; k < l.length; k++) out.push(l[k]); } return out; }
 }
 /** Position on a line of samples { x, y, z, h, s } at distance s along it. */
 export function along(pts, s) {

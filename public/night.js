@@ -12,6 +12,7 @@ export function lightMap(c, w) {
   const pool = (b, full, ink, wide) => { const co = Math.cos(b.rot) * Math.max(.5, b.w - b.d) / 2, si = Math.sin(b.rot) * Math.max(.5, b.w - b.d) / 2; for (let i = 0, was = 0; i < 24; i++) { const f = i / 23, a = Math.round(full * f * (2 - f)) - was; was += a; if (a > 0) line([[b.x - co, b.y - si], [b.x + co, b.y + si]], Math.min(b.w, b.d) + wide * (.75 - f), ink(a)); } };      // light that fades out toward its edge
   if (w.park) { for (const [wd, a] of [[34, 12], [25, 18], [17, 24], [10, 16]]) for (const q of w.park.paths) line(q, wd, `rgb(0,${a},0)`); for (const b of w.park.rides) if (!w.marks.includes(b)) pool(b, 120, a => `rgb(0,${a},0)`, 34); }      // the theme park glows along its paths and round every ride
   if (w.karting) pool(w.karting.plot, 176, a => `rgb(${a},0,0)`, 110);      // floodlit from edge to edge
+  for (const q of w.roads || []) if (q.v !== undefined) { line(q.pts, 34, 'rgb(0,34,0)'); line(q.pts, 18, 'rgb(0,70,0)'); } for (const b of w.country?.aprons || []) line([[b.x, b.y], [b.x + 1, b.y]], b.w, 'rgb(0,110,0)');
   const t = new THREE.CanvasTexture(el); t.flipY = false; t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; NIGHT.uGlow.value?.dispose(); NIGHT.uGlow.value = t; NIGHT.uBox.value.set(x0, y0, 1 / W, 1 / H);
 }
 /** Teach every standard material under `root` to read the map. material.userData: neon = shines by itself, lit = share of the floodlight it takes. */

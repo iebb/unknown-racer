@@ -12,7 +12,7 @@ const HUES = [0xf2f3ef, 0x23292b, 0x8f989a, 0xb3261a, 0x2b4f86, 0xd9d2bd, 0x3958
 const place = (p, h, u, v) => [p.x + Math.cos(h) * u - Math.sin(h) * v, p.y + Math.sin(h) * u + Math.cos(h) * v];
 
 /** solid, tar, mark: the strips the city is made of. crossing(x, y, d): is there a street corner within d? Returns the running service and tick(dt, hooks). */
-export function drawLines({ w, group, many, put, V, onLand, flat, vary, neon, solid, tar, mark, r, crossing }) {
+export function drawLines({ w, group, many, put, V, onLand, flat, vary, neon, solid, tar, mark, r, rnd, crossing }) {
   const N = w.network, T = w.transit, Q = new THREE.Object3D(), tmp = new THREE.Color(), boxes = [], panes = [], lights = [], boards = [], ticks = [], trams = T.lines.filter(l => l.kind === 'tram'), beams = T.lines.filter(l => l.kind === 'monorail');
   // windows that stay dark by day and are lit from inside at night
   const pane = vary.clone(); pane.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\nglowAdd = vec3(1., .83, .55) * .72;'); }; pane.customProgramCacheKey = () => 'pane';
@@ -127,7 +127,7 @@ export function drawLines({ w, group, many, put, V, onLand, flat, vary, neon, so
   const cube = new THREE.BoxGeometry(1, 1, 1), lay = (m, [x, y, z, h, l, t, wd, color, p], i) => { Q.position.copy(V(x, y, z)); Q.rotation.set(0, h, p, 'YZX'); Q.scale.set(l, t, wd); Q.updateMatrix(); m.setMatrixAt(i, Q.matrix); m.setColorAt(i, tmp.setHex(color)); }, bare = merge1(cube); many(bare, vary, boxes, lay); many(bare, pane, panes, lay, false); many(bare, neon, lights, lay, false); drawBoards(boards, group, V);
 
   // ---- vehicles
-  const service = runNetwork(w), fleet = (list, n, parts) => {
+  const service = runNetwork(w, rnd), fleet = (list, n, parts) => {
     for (const end of [true, false]) { const cars = list.flatMap(v => Array.from({ length: n }, (_, k) => ({ v, k }))).filter(q => (q.k === 0 || q.k === n - 1) === end); if (!cars.length) continue; for (const [kit, mat, tint] of parts) { const m = many(kit(end), mat, cars, (k, q, i) => { if (tint) k.setColorAt(i, tmp.setHex(q.v.line.color)); }); m.frustumCulled = false; ticks.push(() => { cars.forEach(({ v, k }, i) => { const a = v.cars[k], back = k === n - 1; if (!a?.on) Q.scale.set(1e-3, 1e-3, 1e-3), Q.position.set(0, -500, 0); else { Q.scale.set(1, 1, 1); Q.position.copy(V(a.x, a.y, a.z)); Q.rotation.set(0, a.h + (back ? Math.PI : 0), back ? -a.p : a.p, 'YZX'); } Q.updateMatrix(); m.setMatrixAt(i, Q.matrix); }); m.instanceMatrix.needsUpdate = true; }); } }
   };
   fleet(service.trains, 6, [[trainKit, vary], [trainGlass, pane]]); fleet(service.trams, 3, [[tramPaint, vary, true], [tramTrim, vary], [tramGlass, pane]]); fleet(service.city.filter(v => v.kind === 'monorail'), 3, [[monoKit, vary], [monoStripe, vary, true], [monoGlass, pane]]);

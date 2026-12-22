@@ -89,7 +89,7 @@ export function layTransit({ c, r, box, height, network, waterEdge, net, decks, 
     for (const q of stops) if (q.kind === 'tram') { const p = cuts(q, line.pts); if (p) return { bad: p.st, from: states }; }
     for (const p of line.pts) for (const g of [3, 0, -3]) { const [x, y] = at(p, g); if (onMark(x, y, .8) || !edges[p.e].closed && spare(x, y) < -2.4) return { bad: p.st, from: states }; } const s = finishTram(line); if (s >= 0) return { bad: s, from: states, edge: true };
     // both tracks must have become one inside the closed street, clear of the junction before it
-    for (const [k, o] of [[0, top.y], [1, top.x]]) if (line.ends[k] === 'stop') { const own = line.pts.filter(p => p.e === o.s >> 1), room = k ? line.length - own[0].s : own.at(-1).s; if (room < TRAM.end + TRAM.join + (own.some(p => p.bend) ? 4 : -2)) return { bad: o.s, from: states, edge: true }; }
+    for (const [k, o] of [[0, top.y], [1, top.x]]) if (line.ends[k] === 'stop') { const own = line.pts.filter(p => p.e === o.s >> 1), room = !own.length ? -1 : k ? line.length - own[0].s : own.at(-1).s; if (room < TRAM.end + TRAM.join + (own.some(p => p.bend) ? 4 : -2)) return { bad: o.s, from: states, edge: true }; }
     return line;
   }
   let heart = heart0;
