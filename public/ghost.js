@@ -16,7 +16,7 @@ export function createRecorder(c) {
   };
 }
 
-/** Five characters a value would be plain; differences in base 36 come to about seven bytes a sample. */
+/** As text: only the differences from sample to sample, in base 36, which comes to about twelve bytes a sample. */
 export function pack(g) { let a = [0, 0, 0, 0]; return `1|${Math.round(g.time * 1000)}|` + g.rows.map(q => { const t = q.map((v, i) => (v - a[i]).toString(36)).join(','); a = q; return t; }).join(';'); }
 export function unpack(text) {
   try { const [v, time, body] = text.split('|'); if (v !== '1') return null; let a = [0, 0, 0, 0]; const rows = body.split(';').map(t => (a = t.split(',').map((x, i) => a[i] + parseInt(x, 36)))); return rows.length > 8 && +time > 0 && rows.every(q => q.length === 4 && q.every(Number.isFinite)) ? { time: +time / 1000, rows } : null; } catch { return null; }

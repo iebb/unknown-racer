@@ -20,7 +20,7 @@ export function createRace(c, { player = null, rivals = 11, laps = 3, level = 'n
   const L = c.length, MARK = 40, EARLY = 10, r = rngFrom('race' + seed + c.seed), lv = LEVELS[level] || LEVELS.normal, total = Math.min(20, rivals + (player ? 1 : 0)), race = { laps, cars: [], field: [], state: 'lights', lights: 0, clock: 0, time: 0, out: 6.4 + r() * 2.2, stops, news: [] };
   const mix = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
   const names = mix([...NAMES]), nums = mix(Array.from({ length: 98 }, (_, i) => i + 2).filter(q => q !== 27)), mine = !player ? -1 : slot === 'front' ? 0 : slot === 'middle' ? total >> 1 : total - 1;
-  const enter = (car, more = {}) => { const q = { car, done: false, time: 0, best: 0, laps: [], from: 0, stops: 0, penalty: 0, why: '', grid: race.field.length + 1, seen: car.lap || 0, marks: [], mark: Math.floor((car.progress || 0) / 40) + 10, ...more }; race.field.push(q); race.cars.push(car); return q; };
+  const enter = (car, more = {}) => { const q = { car, done: false, time: 0, best: 0, laps: [], from: 0, stops: 0, penalty: 0, why: '', grid: race.field.length + 1, seen: car.lap || 0, marks: [], mark: Math.floor((car.progress || 0) / MARK) + EARLY, ...more }; race.field.push(q); race.cars.push(car); return q; };
 
   // quick drivers start further up, with some shuffling, so there is always somebody to pass
   const skill = Array.from({ length: rivals }, (_, i) => 1 - (rivals > 1 ? i / (rivals - 1) : 0)).map(s => ({ s, at: s + (r() - .5) * .7 })).sort((a, b) => b.at - a.at); let k = 0;

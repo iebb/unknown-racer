@@ -26,7 +26,7 @@ function masked(g) {
 /** The simple car for the distance, wheels included. */
 const farKit = () => { const ink = 0x14191a, carbon = 0x23292b, both = f => [1, -1].flatMap(f); return merge([
   [B(2.9, .08, 1.5), carbon, -.5, .13, 0], [lying(.07, .27, 2.1, 6), RED, 1.75, .38, 0], [B(1.3, .4, .66), RED, .1, .46, 0], [lying(.27, .08, 2, 6), RED, -1.15, .6, 0], [B(.34, .3, .3), RED, -.32, .86, 0], [new THREE.IcosahedronGeometry(.16, 1), YELLOW, .1, .85, 0],
-  [B(.06, .05, .44), ink, .55, .96, 0], ...both(s => [[B(.72, .05, .05), ink, .2, .94, s * .24], [B(1.9, .3, .42), RED, -.35, .42, s * .54], [B(.6, .26, .03), RED, 2.66, .2, s * .95], [B(.5, .58, .03), RED, -2.38, .69, s * .49], ...[[1.85, .84, .32], [-1.72, .81, .42]].map(([x, z, w]) => [new THREE.CylinderGeometry(.36, .36, w, 14).rotateX(Math.PI / 2), 0x1a1d1d, x, .36, s * z]), [B(.07, .05, 1.2).rotateY(0), ink, s > 0 ? 1.85 : -1.72, .4, 0]]),
+  [B(.06, .05, .44), ink, .55, .96, 0], ...both(s => [[B(.72, .05, .05), ink, .2, .94, s * .24], [B(1.9, .3, .42), RED, -.35, .42, s * .54], [B(.6, .26, .03), RED, 2.66, .2, s * .95], [B(.5, .58, .03), RED, -2.38, .69, s * .49], ...[[1.85, .84, .32], [-1.72, .81, .42]].map(([x, z, w]) => [new THREE.CylinderGeometry(.36, .36, w, 14).rotateX(Math.PI / 2), 0x1a1d1d, x, .36, s * z]), [B(.07, .05, 1.2), ink, s > 0 ? 1.85 : -1.72, .4, 0]]),
   [B(.42, .04, 1.86), WHITE, 2.62, .2, 0], [B(.34, .05, .96), WHITE, -2.42, .91, 0], [B(.2, .1, .7), carbon, -2.3, .48, 0]]); };
 
 /** Rear lamp and the two strips on the wing's end plates. */
