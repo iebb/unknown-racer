@@ -148,9 +148,10 @@ export function layNetwork({ c, r, box, height, isCity, waterEdge, airfield = fa
     out.sort((a, b) => b.v - a.v); return out;
   }
   if (rails.length && urban) {
-    const main = rails[0]; if (wish < .3 && size > 1.2) halt(main); if (main.stops.length > 1 && !profile(main, RAIL)) { stations.splice(1); main.stops.length = 1; main.busy.length = 1; profile(main, RAIL); } finish(main);
+    // more stations along the main line, about one per kilometre; a line that will fork keeps room for the points
+    const main = rails[0], more1 = (line, most) => { for (let k = 0; k < most && halt(line); k++) if (!profile(line, RAIL)) { stations.pop(); line.stops.pop(); line.busy.pop(); profile(line, RAIL); return; } }; more1(main, wish > .45 ? 1 : 3); finish(main);
     if (wish > .45) { const b = fork(main, more < .7); if (b && !b.stops.length && !rails.some(o => o.join) && halt(b)) { settle(b); finish(b); } }
-    if (more > (wish > .45 ? .72 : .5) && size > 1.5) for (const w of second(RAIL.half, 'rail', 60).slice(0, 5)) { const line = { kind: 'rail', half: RAIL.half, pts: w.pts, hops: w.hops, stops: [], busy: [] }; measure(line.pts); const had = stations.length; if (!halt(line) || !profile(line, RAIL)) { stations.length = had; continue; } rails.push(finish(line)); break; }
+    if (more > (wish > .45 ? .72 : .5) && size > 1.5) for (const w of second(RAIL.half, 'rail', 60).slice(0, 5)) { const line = { kind: 'rail', half: RAIL.half, pts: w.pts, hops: w.hops, stops: [], busy: [] }; measure(line.pts); const had = stations.length; if (!halt(line) || !profile(line, RAIL)) { stations.length = had; continue; } more1(line, 2); rails.push(finish(line)); break; }
   }
 
   // ---- freeways: wide sweeps from edge to edge on stilts, so through traffic keeps moving over the closed circuit
