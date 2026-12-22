@@ -38,7 +38,7 @@ export function drawPark({ c, w, group, after, fine, many, put, V, onLand, flat,
   // ---- footpaths follow the land; where it is steep they have steps
   const treads = [], ribbon = line => { const T = solid.over(line, onLand, { half: PATH.half, color: PATHWAY, edge: EDGE }); for (let i = 1; i < T.length - 1; i++) if (Math.abs(T[i].rise) > .22) for (const f of [0, .5]) { const a = T[i], b = T[i + 1]; treads.push([a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f, Math.atan2(b.y - a.y, b.x - a.x)]); } };
   if (K.road) solid.over(K.road, onLand, { half: 2.7, rim: .22, color: 0x6a6f70, edge: 0xb4b2a6, lift: .075, step: 2 });
-  for (const q of K.paths) ribbon(q);
+  for (const q of K.paths) ribbon(q); for (const q of K.nodes) solid.spread(q.x, q.y, onLand, { r: q.r, color: PATHWAY, edge: EDGE });
 
   // ---- footbridges: a truss over the road, and at each end a stair that turns back on itself behind the barrier
   const ways = K.paths.map(q => ({ q, len: (q.length - 1) * 3 })); K.bridges.forEach((l, nth) => {

@@ -36,6 +36,11 @@ export class Sweep {
       offs.forEach((o, k) => { this.p.push(q[i].x - ty * o, z[k], -(q[i].y + tx * o)); this.n.push(N.x, N.y, N.z); this.c.push(ink[k].r, ink[k].g, ink[k].b); }); if (was >= 0) for (let k = 0; k < 9; k++) if (k !== 2 && k !== 6) this.i.push(was + k + 1, was + k, m + k, was + k + 1, m + k, m + k + 1); was = m; out.push({ x: q[i].x, y: q[i].y, rise }); }
     return out;
   }
+  /** A round place where paths meet, laid over the land as they are. Its middle lies a little higher than a path and its rim a little lower. */
+  spread(x, y, onLand, { r = 3.1, rim = .3, color = 0xd9caa6, edge = 0xb7a684, lift = .13, sides = 24 } = {}) {
+    const m = this.p.length / 3, N = D.set(onLand(x - r, y) - onLand(x + r, y), 2 * r, onLand(x, y + r) - onLand(x, y - r)).normalize(), rings = [[r * .4, lift, color], [r * .75, lift, color], [r - rim, lift, color], [r - rim, lift - .05, edge], [r, lift - .05, edge], [r, -.35, edge]], dot = (u, v, h, ink) => { C.setHex(ink); this.p.push(u, onLand(u, v) + h, -v); this.n.push(N.x, N.y, N.z); this.c.push(C.r, C.g, C.b); }; dot(x, y, lift, color);
+    for (const [q, h, ink] of rings) for (let k = 0; k < sides; k++) { const a = k / sides * Math.PI * 2; dot(x + Math.cos(a) * q, y + Math.sin(a) * q, h, ink); } for (let k = 0; k < sides; k++) { const e = (k + 1) % sides; this.i.push(m, m + 1 + k, m + 1 + e); for (let j = 1; j < rings.length; j++) { const a = m + 1 + (j - 1) * sides, b = a + sides; this.i.push(a + k, b + k, b + e, a + k, b + e, a + e); } }
+  }
   mesh(mat, cast = true) { if (!this.i.length) return null; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 3)); g.setIndex(this.i); const m = new THREE.Mesh(g, mat); m.castShadow = cast; m.receiveShadow = true; return m; }
 }
 

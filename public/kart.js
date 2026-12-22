@@ -3,7 +3,7 @@
 import { Exact as Math, sq } from './exact.js';
 import { rngFrom } from './generator.js';
 import { even } from './routes.js';
-import { spot, laneOut } from './ground.js';
+import { spot, local, laneOut } from './ground.js';
 import { wantsPark } from './park.js';
 
 const ODDS = { country: .62, airport: .5 }, WIDE = 8, EDGE = 5, STRIP = 47;            // width of the track, verge round the field, depth of the paddock strip
@@ -49,13 +49,15 @@ export function gauge(q, skip = 27) {
 /** Finds a level plot near the paddock and lays everything out on it, or returns null. */
 export function planKarting(site, funfair = null) {
   const { c, P, box, works } = site, r = rngFrom('karting' + c.seed), wish = r(); if (P.some(p => p.place === 'city') || funfair || (wish > ODDS[c.world] && !wantsPark(c))) return null;       // one attraction to a circuit; where the park found no room, a karting track may
-  const home = P.filter(p => p.pit?.home), hub = home[home.length >> 1] || P[0], order = r() < .5 ? [0, 1, 2] : [1, 2, 0]; let best = null;
-  for (const z of order) { const s = SIZES[z], w = s.W + 2 * EDGE, d = s.D + EDGE + STRIP; for (let t = 0; t < 700; t++) {
+  const home = P.filter(p => p.pit?.home), hub = home[home.length >> 1] || P[0], order = r() < .5 ? [0, 1, 2] : [1, 2, 0], wing = r() < .5 ? 1 : -1; let best = null, road = null;
+  for (const z of order) { const s = SIZES[z], w = s.W + 2 * EDGE, d = s.D + EDGE + STRIP, sites = []; for (let t = 0; t < 700; t++) {
       const a = r() * 6.2832, far = 90 + r() * 620, x = hub.x + Math.cos(a) * far, y = hub.y + Math.sin(a) * far, turn = r(), look = Math.atan2(hub.x - x, y - hub.y), rot = turn < .55 ? look : hub.h + Math.floor(turn * 97) % 4 * Math.PI / 2, b = { x, y, w, d, rot }; if (!site.inBox(x, y, d / 2 + 14) || site.gap(x, y) < d / 2) continue;
       if (![[0, 0], [1, 1], [1, -1], [-1, 1], [-1, -1]].every(([i, j]) => { const [u, v] = spot(b, i * w / 2, j * d / 2); return site.inBox(u, v, 18) && site.gap(u, v) > 21; })) continue; if (!site.over(b, 9, 3).every(([u, v]) => site.open(u, v, 5, 21))) continue;
-      const g = site.lie(b), rough = g.hi - g.lo; if (rough > 15) continue; const v = far + rough * 26 + (turn < .55 ? 0 : 50) + z * 30; if (!best || v < best.v) best = { v, b: { ...b, z: g.z, cut: Math.max(g.hi - g.z, g.z - g.lo) }, s, z }; }
-    if (best) break; }
-  if (!best) return null; const { b, s } = best; let q = null, m = null; for (let t = 0; t < 14; t++) { const a = weave(s, r), g = gauge(a); if (g.len < 900 || g.len > 1300 || g.near < KART.apart + .3 || g.bend < 5.6 || g.pins < 3) continue; q = a; m = g; break; } if (!q) return null;
+      const g = site.lie(b), rough = g.hi - g.lo; if (rough > 15) continue; const v = far + rough * 26 + (turn < .55 ? 0 : 50) + z * 30; sites.push({ v, b: { ...b, z: g.z, cut: Math.max(g.hi - g.z, g.z - g.lo) }, s }); }
+    // the best place that cars can reach: a karting track nobody can drive to is not built
+    sites.sort((a, b) => a.v - b.v); for (let t = 0; t < 4 && sites.length && !road; t++) { best = sites[0]; const { b } = best; road = laneOut(site, b, [wing * (s.W * .2 - 23), -wing * (w / 2 - 14), wing * (w / 2 - 14)].map(u => [u, -d / 2, 0, -1]), 380); for (let i = sites.length; i--;) if (Math.hypot(sites[i].b.x - b.x, sites[i].b.y - b.y) < 50) sites.splice(i, 1); }
+    if (road) break; }
+  if (!road) return null; const { b, s } = best; let q = null, m = null; for (let t = 0; t < 14; t++) { const a = weave(s, r), g = gauge(a); if (g.len < 900 || g.len > 1300 || g.near < KART.apart + .3 || g.bend < 5.6 || g.pins < 3) continue; q = a; m = g; break; } if (!q) return null;
   const mirror = r() < .5 ? -1 : 1, y0 = b.d / 2 - EDGE - s.D / 2, home2 = -s.D / 2 + 6.5 + y0, n = q.length;       // home2: the start straight, in plot coordinates
   let line = q.map(([x, y]) => [x * mirror, y + y0]); if (mirror < 0) line.reverse(); let start = 0; line.forEach((p, i) => { if (Math.abs(p[1] - home2) < .6 && Math.hypot(p[0] - s.W * .1, p[1] - home2) < Math.hypot(line[start][0] - s.W * .1, line[start][1] - home2)) start = i; }); line = [...line.slice(start), ...line.slice(0, start)];
   const g = gauge(line), pts = line.map(([u, v], i) => { const [x, y] = spot(b, u, v); return { x, y, u, v, s: i * g.step, h: g.h[i] + b.rot, a: g.h[i], k: g.k[i] }; }), off = (p, o) => [p.u - Math.sin(p.a) * o, p.v + Math.cos(p.a) * o];
@@ -65,16 +67,15 @@ export function planKarting(site, funfair = null) {
   // ---- pit lane beside the start straight: leaves it before the line and comes back after it
   const lane = []; { const a = -s.W * .33, e = s.W * .33; for (let u = a; u <= e + .01; u += 2) { const f = Math.min(1, (u - a) / 22, (e - u) / 22), t = Math.max(0, f); lane.push([u, home2 - 9.6 * t * t * (3 - 2 * t)]); } }
   // ---- tyre barriers: round the outside of every bend, and between two legs that run side by side
-  const tyres = []; pts.forEach((p, i) => { for (const sd of [1, -1]) { const [u, v] = off(p, sd * 7.7), d = clear(u, v); if (d < 6.9 || (v < home2 && Math.abs(u) < s.W * .37)) continue; const [fu, fv] = off(p, sd * 13), twin = clear(fu, fv) < 6; let out = false; for (let j = -8; j <= 5; j++) if (pts[(i + j + n) % n].k * sd < -1 / 26) out = true; if ((!twin && !out) || tyres.some(o => Math.abs(o.u - u) < 1.7 && Math.abs(o.v - v) < 1.7)) continue; tyres.push({ u, v, a: p.a }); } });
+  const tyres = []; for (const sd of [1, -1]) pts.forEach((p, i) => { const twin = clear(...off(p, sd * 13)) < 6; let out = false; for (let j = -8; j <= 5; j++) if (pts[(i + j + n) % n].k * sd < -1 / 26) out = true; if (!twin && !out) return; const q = pts[(i + 1) % n], turn = Math.atan2(Math.sin(q.a - p.a), Math.cos(q.a - p.a));
+    for (let k = 0; k < 8; k++) { const f = k / 8, a = p.a + turn * f, [u, v] = off({ u: p.u + (q.u - p.u) * f, v: p.v + (q.v - p.v) * f, a }, sd * 7.7); if ((v < home2 && Math.abs(u) < s.W * .37) || tyres.some(o => sq(o.u - u) + sq(o.v - v) < 3.8) || clear(u, v) < 6.9) continue; tyres.push({ u, v, a }); } });
   // ---- floodlights round the edge and in the wider islands
   const masts = [], mast = (u, v) => { if (clear(u, v) > 6.4 && masts.every(o => Math.hypot(o.u - u, o.v - v) > 34) && Math.abs(u) < b.w / 2 - 1 && v < b.d / 2 - 1) masts.push({ u, v }); }; for (let i = -2; i <= 2; i++) { mast(i * (b.w / 4 - 1), b.d / 2 - 2.2); mast(i * b.w * .19, home2 - 13.4); } for (const sd of [1, -1]) for (const v of [.1, .5]) mast(sd * (b.w / 2 - 2.2), y0 + s.D * (v - .3)); for (let i = -4; i <= 4; i++) for (let j = -2; j <= 2; j++) mast(i * s.W / 10, y0 + j * s.D / 6);
   // ---- paddock: awnings in two rows, the clubhouse with its terrace, a car park, the gate and the lane that leads to it
-  const wing = r() < .5 ? 1 : -1, club = { u: wing * s.W * .2, v: home2 - 36, w: 34, d: 12 }, tents = [], cars = [], park = { u: -wing * s.W * .2, v: home2 - 38.5, w: 82, d: 17 }; for (let row = 0; row < 2; row++) for (let i = -7; i <= 7; i++) { if (row && Math.abs(i * 8.2 - club.u) < 25) continue; if (Math.abs(i) !== 0) tents.push({ u: i * 8.2, v: home2 - 17.4 - row * 8.6, hue: (i + 7 + row * 3) % 6 }); }
+  const club = { u: wing * s.W * .2, v: home2 - 36, w: 34, d: 12 }, tents = [], cars = [], park = { u: -wing * s.W * .2, v: home2 - 38.5, w: 82, d: 17 }; for (let row = 0; row < 2; row++) for (let i = -7; i <= 7; i++) { if (row && Math.abs(i * 8.2 - club.u) < 25) continue; if (Math.abs(i) !== 0) tents.push({ u: i * 8.2, v: home2 - 17.4 - row * 8.6, hue: (i + 7 + row * 3) % 6 }); }
   for (const row of [-1, 1]) for (let i = 0; i < 28; i++) if (r() < .72) cars.push({ u: park.u + (i - 13.5) * 2.85, v: park.v + row * 5.7, a: row * Math.PI / 2, hue: Math.floor(r() * 8) });
-  const gateU = club.u - wing * 23, gate = spot(b, gateU, -b.d / 2);
+  const gateU = local(b, ...road[0])[0], gate = spot(b, gateU, -b.d / 2);
 
-  // the lane to the service road that runs behind the barriers of the circuit
-  const road = laneOut(site, b, [[gateU, -b.d / 2, 0, -1]]);
   works.add(b); site.reserve(b, 3);
   const A = ['Apex', 'Full Lock', 'Two Stroke', 'Slipstream', 'Redline', 'Late Brake', 'Kerb Hopper', 'Chequers'], B = ['Karting', 'Kart Club', 'Kartodrome', 'Kart Arena'], name = `${A[Math.floor(r() * 8)]} ${B[Math.floor(r() * 4)]}`;
   return { name, plot: b, size: s, line: pts, length: g.len, step: g.step, near: g.near, bend: g.bend, lane, tyres, masts, tents, club, cars, park, gate: { u: gateU, v: -b.d / 2, x: gate[0], y: gate[1] }, road, home: home2, wide: WIDE };
