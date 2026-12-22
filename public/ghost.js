@@ -32,7 +32,7 @@ export function ghostShelf(store) {
 /** Plays a lap back: at(t) is where the ghost is t seconds into the lap, timeAt(s) how long it took to get to s. */
 export function createGhost(c, g) {
   const P = c.points, n = P.length, L = c.length, R = [...g.rows, [Math.round(g.time * 1000), Math.round(L * 10), g.rows.at(-1)[2], g.rows.at(-1)[3]]].map(q => [q[0] / 1000, q[1] / 10, q[2] / 50, q[3] / 5000]); for (let i = 1; i < R.length; i++) R[i][1] = Math.max(R[i][1], R[i - 1][1]);
-  if (R.length < 8 || R.some(q => q[1] > L + 30)) return null;
+  if (R.length < 9 || R.some(q => q[1] > L + 30) || L - R.at(-2)[1] > 40) return null;      // from a lap of another length: the way circuits are built has changed since
   const find = (v, k) => { let a = 0, b = R.length - 1; while (a < b) { const m = (a + b + 1) >> 1; R[m][k] <= v ? a = m : b = m - 1; } return a; }, sampleAt = s => { let a = 0, b = n - 1; while (a < b) { const m = (a + b + 1) >> 1; P[m].s <= s ? a = m : b = m - 1; } return a; };
   return { time: g.time,
     at(t) {

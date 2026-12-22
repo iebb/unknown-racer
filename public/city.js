@@ -21,7 +21,7 @@ class Strips {
 }
 const finer = (pts, step) => { const out = [pts[0]]; for (let i = 1; i < pts.length; i++) { const a = pts[i - 1], b = pts[i], m = Math.max(1, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) / step)); for (let k = 1; k <= m; k++) out.push([a[0] + (b[0] - a[0]) * k / m, a[1] + (b[1] - a[1]) * k / m, (a[2] || 0) + ((b[2] || 0) - (a[2] || 0)) * k / m]); } return out; };
 
-export function drawCity({ pads = [], c, w, group, many, put, V, onLand, flat, asphalt, vary, r }) {
+export function drawCity({ offLap, pads = [], c, w, group, many, put, V, onLand, flat, asphalt, vary, r }) {
   const O2 = new THREE.Object3D(), tmp = new THREE.Color(), P = c.points, solid = new Strips(), tar = new Strips(), mark = new Strips(), H = 4.5;
   const at = (q, i) => { const a = q[Math.max(0, i - 1)], b = q[Math.min(q.length - 1, i + 1)]; return Math.atan2(b[1] - a[1], b[0] - a[0]); };
   const side = (p, h, o) => [p[0] - Math.sin(h) * o, p[1] + Math.cos(h) * o];
@@ -29,12 +29,13 @@ export function drawCity({ pads = [], c, w, group, many, put, V, onLand, flat, a
   // ---- streets: carriageway, kerbs, pavements, centre line
   const planted = [], joins = new Map(), cellOf = (x, y) => Math.floor(x / 30) * 65536 + Math.floor(y / 30); for (const nd of w.net.nodes) if (!nd.exit) { const k = cellOf(nd.x, nd.y), l = joins.get(k); l ? l.push(nd) : joins.set(k, [nd]); }
   const crossing = (x, y, d) => { for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const o of joins.get(cellOf(x + i * 30, y + j * 30)) || []) if ((o.x - x) ** 2 + (o.y - y) ** 2 < d * d) return true; return false; };
+  const lapCells = new Set(); for (const p of P) for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) lapCells.add(cellOf(p.x + a * 24, p.y + b * 24));      // a pavement never reaches over the race road
   for (const st of w.streets) {
     const H = st.w / 2, broad = H > 6, q = finer(st.pts, 3), where = [0]; for (let i = 1; i < st.pts.length; i++) { const m = Math.max(1, Math.round(Math.hypot(st.pts[i][0] - st.pts[i - 1][0], st.pts[i][1] - st.pts[i - 1][1]) / 3)); for (let k = 1; k <= m; k++) where.push(i - 1 + k / m); }
     // a bridge draws its own surface; the street runs right up to both ends of it
     q.forEach((p, i) => { const h = at(q, i), l = side(p, h, H), rr = side(p, h, -H); p[2] = Math.max(onLand(p[0], p[1]), onLand(...l), onLand(...rr)) + .12; p[3] = (st.over || []).some(([a, b]) => where[i] > a + .01 && where[i] < b - .01); });
     const land = i => !q[i][3]; tar.add(q, H, -H, 0, 0, broad ? 0x464c4f : 0x4a5053, land);
-    for (const s of [1, -1]) { const free = i => { if (!land(i)) return false; const [x, y] = side(q[i], at(q, i), s * (H + 1.5)); return w.street(x, y) > 1.2; }, o = H, e = H + 2.8; solid.add(q, s > 0 ? e : -o, s > 0 ? o : -e, .17, .17, 0xc9c5b7, free); solid.add(q, s * o, s * o, .17, -.1, 0x9d9d95, free); solid.add(q, s * e, s * e, .17, -1.2, 0xb5b2a6, free);
+    for (const s of [1, -1]) { const free = i => { if (!land(i)) return false; const [x, y] = side(q[i], at(q, i), s * (H + 1.5)); const far = side(q[i], at(q, i), s * (H + 2.8)); return w.street(x, y) > 1.2 && (!lapCells.has(cellOf(...far)) || offLap(V(far[0], far[1], q[i][2]), .6)); }, o = H, e = H + 2.8; solid.add(q, s > 0 ? e : -o, s > 0 ? o : -e, .17, .17, 0xc9c5b7, free); solid.add(q, s * o, s * o, .17, -.1, 0x9d9d95, free); solid.add(q, s * e, s * e, .17, -1.2, 0xb5b2a6, free);
       if (!broad) mark.add(q, s * 2.52 + .05, s * 2.52 - .05, .03, .03, 0xc9ccc6, i => free(i) && i % 4 < 2); else { mark.add(q, s * 4.5 + .07, s * 4.5 - .07, .03, .03, 0xe9e9e2, i => free(i) && i % 3 < 1.5); mark.add(q, s * 7.9 + .06, s * 7.9 - .06, .03, .03, 0xe9e9e2, free); } }
     if (!broad) { mark.add(q, .08, -.08, .03, .03, 0xe6e6de, i => land(i) && i % 4 < 2); continue; }
     // the central reservation, broken at every crossing
@@ -57,7 +58,7 @@ export function drawCity({ pads = [], c, w, group, many, put, V, onLand, flat, a
   const girth = new Map(); for (const e of w.net.edges) for (const id of [e.a, e.b]) if (nodes[id]) girth.set(nodes[id], Math.max(girth.get(nodes[id]) || 0, e.ramp ? 0 : e.half || 4.5));
   for (const e of w.net.edges) if (!e.deck) for (const k of [0, 1]) { const id = k ? e.b : e.a, nd = nodes[id]; if (!nd || nd.exit) continue; const q = k ? [...e.pts].reverse() : e.pts; let left = 3.5 + girth.get(nd), x = q[0][0], y = q[0][1], i = 1; while (i < q.length) { const l = Math.hypot(q[i][0] - x, q[i][1] - y); if (l >= left) break; left -= l; [x, y] = q[i++]; } if (i >= q.length - 1) continue; const h = Math.atan2(q[i][1] - y, q[i][0] - x); x += Math.cos(h) * left; y += Math.sin(h) * left; ends.push({ nd, x, y, h, half: e.half || 4.5 }); }
   const degree = new Map(); for (const e of ends) degree.set(e.nd, (degree.get(e.nd) || 0) + 1);
-  for (const e of ends) if (degree.get(e.nd) > 2 && stripes.length < 9000) { const m = Math.floor((e.half - .9) / 1.2); for (let k = -m; k <= m; k++) { const [x, y] = side([e.x, e.y], e.h, k * 1.2); stripes.push([x, y, e.h]); } if (lights.length < 420) { const [x, y] = side([e.x, e.y], e.h, e.half + 1.2); lights.push([x, y, e.h]); } }
+  for (const e of ends) if (degree.get(e.nd) > 2 && stripes.length < 9000) { const m = Math.floor((e.half - .9) / 1.2); for (let k = -m; k <= m; k++) { const [x, y] = side([e.x, e.y], e.h, k * 1.2); stripes.push([x, y, e.h]); } if (lights.length < 420) { const [x, y] = side([e.x, e.y], e.h, e.half + 1.2); if (w.street(x, y) > .8 && offLap(V(x, y, onLand(x, y)), 6)) lights.push([x, y, e.h]); } }
   many(new THREE.PlaneGeometry(2.6, .62).rotateX(-Math.PI / 2), flat({ color: 0xe4e5df }), stripes, (m, [x, y, h], i) => put(m, i, V(x, y, Math.max(onLand(x, y), onLand(x + 1.5, y), onLand(x, y + 1.5)) + .18), h), false);
   many(trafficLightKit(), vary, lights, (m, [x, y, h], i) => put(m, i, V(x, y, onLand(x, y) + .2), h));
 

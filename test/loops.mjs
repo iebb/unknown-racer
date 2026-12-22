@@ -6,7 +6,7 @@ const [N, shard, shards] = [+process.argv[2] || 60, +process.argv[3] || 0, +proc
 const fail = (s, m) => { bad++; console.log('FAIL', s, m); };
 if (db.corners < 1000) fail('db', `${db.corners} corners`);
 const sets = [undefined, ['f1'], ['us'], ['legend'], ['game'], ['gp', 'us']];
-for (const corners of [8, 11, 14, 18, 24]) for (let i = 0; i < N / 5; i++) {
+for (const corners of [2, 3, 4, 6, 8, 11, 14, 18, 24, 32, 41, 50]) for (let i = 0; i < N / 12; i++) {
   if (++turn % shards !== shard) continue;
   const seed = `t${corners}-${i}`, o = { seed, corners }; if (sets[i % 6]) o.cats = sets[i % 6]; o.world = ['mixed', 'street', 'semi', 'country'][i % 4]; o.layout = ['any', 'tilke', 'classic'][i % 3];
   const t = performance.now(), c = generate(db, o); time.push(performance.now() - t);

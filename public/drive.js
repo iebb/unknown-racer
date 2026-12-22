@@ -15,18 +15,11 @@ const G = 9.81, E = WIDTH / 2, EDGE = E + 1.6, HALF = 1.05, LIMIT = 80 / 3.6, TO
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), clamp = (a, lo, hi) => Math.max(lo, Math.min(hi, a));
 const FRESH = { heat: .84, wear: 0 };
 
-/** Where kerbs lie, one flag per sample and side: along the inside of a corner, and outside where cars turn in and run wide. Same rule as the scene. */
-const kerbMaps = new WeakMap();
-export function kerbs(c) {
-  if (kerbMaps.has(c)) return kerbMaps.get(c); const P = c.points, n = P.length, out = { 1: new Uint8Array(n), [-1]: new Uint8Array(n) }, bend = p => Math.abs(p.k) > 1 / 420, at = i => P[(i + n) % n];
-  for (const s of [1, -1]) for (let i = 0; i < n; i++) { if (!bend(P[i]) || bend(at(i - 1)) && at(i - 1).k * P[i].k > 0) continue; let m = 0; while (m < n && bend(at(i + m)) && at(i + m).k * P[i].k > 0) m++; const inside = P[i].k * s > 0; for (let j = inside ? -1 : -4; j < m + (inside ? 1 : 7); j++) if (inside || j < Math.max(3, m * .22) || j > m * .55) { const p = at(i + j); if (!(p.pit && Math.sign(p.pit.off) === s) && !p.tunnel && !(p.place === 'city' && Math.abs(p.k) < 1 / 140)) out[s][(i + j + n) % n] = 1; } }
-  kerbMaps.set(c, out); return out;
-}
 /** Painted grid boxes: 0 is pole. Where the middle of a car standing in one is. */
 export function gridSlot(c, k) { const P = c.points, n = P.length, p = P[(n - 3 - k * 2 + 2 * n) % n], lat = k % 2 ? 3 : -3, back = 3.3; return { i: p.i ?? (n - 3 - k * 2 + 2 * n) % n, lat, back, x: p.x - Math.sin(p.h) * lat - Math.cos(p.h) * back, y: p.y + Math.cos(p.h) * lat - Math.sin(p.h) * back, z: p.z, h: p.h, progress: p.s - back - c.length }; }
 
 export function createDrive(c) {
-  const P = c.points, n = P.length, L = c.length, K = kerbs(c);
+  const P = c.points, n = P.length, L = c.length, K = c.kerbs;
   const car = { x: 0, y: 0, z: 0, h: 0, v: 0, steer: 0, i: 0, lat: 0, off: false, slide: 0, slope: 0, bank: 0,
     yaw: 0, swing: 0, load: 0, gear: 0, rpm: 0, shift: 0, slip: 0, lock: 0, spin: 0, kerb: 0, sand: false, dirt: 0, damage: 0, heat: FRESH.heat, wear: 0, fuel: .15, tow: 0, dirty: 0, help: 1, use: 1, grip: 1, parked: false, gas: 0, brake: 0,
     progress: 0, started: false, time: 0, lap: 0, last: 0, best: 0, valid: true, pit: false, hit: 0, event: '' };
@@ -75,7 +68,7 @@ export function createDrive(c) {
     const p0 = P[car.i], v = car.v, off = car.off, trap = p0.trap, sand = off && !!trap && car.lat * trap.s > trap.from && car.lat * trap.s < trap.to, rel = car.h - p0.h, help = car.help, gas = clamp(input.gas, 0, 1), brake = clamp(input.brake, 0, 1), fast = Math.max(v * v, 1);
     car.gas = gas; car.brake = brake; gears(v, gas, dt);
     // a wheel on the kerb: a buzz, and a little less rubber on the road
-    const out = Math.abs(car.lat), onKerb = out > E - .85 && out < E + 2.2 && K[car.lat > 0 ? 1 : -1][car.i] && !car.pit ? Math.min(1, Math.abs(v) / 22) : 0; car.kerb += (onKerb - car.kerb) * Math.min(1, dt * 20);
+    const out = Math.abs(car.lat), onKerb = out > E - .85 && out < E + 2.2 && K && K[car.lat > 0 ? 1 : -1].w[car.i] > .3 && !car.pit ? Math.min(1, Math.abs(v) / 22) : 0; car.kerb += (onKerb - car.kerb) * Math.min(1, dt * 20);
     car.dirt = off ? Math.min(1, car.dirt + dt * 1.5) : Math.max(0, car.dirt - dt * Math.abs(v) / 90);
     const rubber = 1.05 * (1 - .05 * Math.max(0, 1 - car.heat) - .05 * Math.max(0, car.heat - 1.12) - .06 * car.wear) * (1 - .05 * car.dirt - .03 * car.kerb), hold = (sand ? .32 : off ? .44 : 1) * rubber, mass = 1 / (1 + .025 * car.fuel);
 
@@ -112,7 +105,7 @@ export function createDrive(c) {
     car.sand = sand; if (sand) a -= Math.min(Math.abs(v) * 1.4, 9) * Math.sign(v || 1) + v * .2; else if (off) a -= 2 + v * .16;      // sand digs in, grass only slows
     // rubber warms with work and cools in the wind; sliding wears it
     const work = use * Math.min(1, v / 40), abuse = car.slip + car.lock + car.spin; car.heat += (.82 + .5 * work + .4 * Math.min(1, abuse) - (off ? .1 : 0) - car.heat) * dt / 15 * Math.min(1, .15 + Math.abs(v) / 30); car.wear = Math.min(1, car.wear + (.4 + 1.1 * work + 1.2 * abuse) * Math.abs(v) * dt / 170000 * car.use); car.fuel = Math.max(0, car.fuel - Math.abs(v) * dt / L / 10);
-    car.v = v + a * dt; if (car.v < 0) car.v = brake > .5 && gas < .1 ? Math.max(-6, v - 5 * dt) : 0;
+    car.v = v + a * dt; if (car.v < 0) car.v = brake > .5 && gas < .1 ? Math.max(-6, v - 5 * dt) : 0; if (gas < .05 && brake < .5 && Math.abs(v) < .2) car.v = 0;      // at rest it stays put, also on a sloping grid
     car.h += turn * dt; car.slide += (Math.abs(car.steer) * Math.min(1, v / 40) - car.slide) * Math.min(1, dt * 6);
     car.x += Math.cos(car.h) * car.v * dt; car.y += Math.sin(car.h) * car.v * dt;
 
@@ -123,8 +116,8 @@ export function createDrive(c) {
     if (wasOff && ds > 14) { car.valid = false; car.event = 'cut'; }
     if (Math.abs(car.lat) > Math.max(32, P[car.i].wl + 6, P[car.i].wr + 6, pit ? pit.b + 6 : 0)) { recover(); car.event = 'reset'; }
     if (car.started) car.time += dt;
-    if (car.progress >= L * car.lap && ds > 0 && s0 < L * car.lap) {
-      const over = ds > 0 ? (car.progress - L * car.lap) / ds * dt : 0;        // time since the line was crossed
+    if (car.progress >= L * car.lap && ds > 0) {               // also when a car was put back on the road just past the line
+      const over = Math.min(1, (car.progress - L * car.lap) / ds) * dt;        // time since the line was crossed
       if (car.started) { const t = car.time - over; if (car.valid) { car.last = t; car.event = !car.best || t < car.best ? 'best' : 'lap'; if (car.event === 'best') car.best = t; } else car.event = 'void'; }
       car.started = true; car.time = over; car.valid = true; car.lap++;
     }

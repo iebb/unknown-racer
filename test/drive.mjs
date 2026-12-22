@@ -19,7 +19,7 @@ function tally(c, w, i) {
   for (const b of w.lots) for (const p of P) { if (p.bury) continue; const dx = p.x - b.x, dy = p.y - b.y, u = Math.max(0, Math.abs(dx * Math.cos(b.rot) + dy * Math.sin(b.rot)) - b.w / 2), v = Math.max(0, Math.abs(-dx * Math.sin(b.rot) + dy * Math.cos(b.rot)) - b.d / 2); if (Math.hypot(u, v) < 12) { bad++; console.log('FAIL building on road', i); return; } }
 }
 for (let i = shard; i < N; i += shards) {
-  const c = generate(db, { seed: `d${i}`, corners: 8 + i % 17, world: ['mixed', 'street', 'semi', 'country', 'airport'][i % 5], land: ['any', 'bay', 'islands'][Math.floor(i / 5) % 3], layout: ['any', 'tilke', 'classic'][i % 3] }), t0 = performance.now(), w = buildWorld(c), d = createDrive(c), dt = 1 / 120; styles[w.pitStyle] = (styles[w.pitStyle] || 0) + 1; ms.push(performance.now() - t0); tally(c, w, i); let t = 0, off = 0, resets = 0;
+  const c = generate(db, { seed: `d${i}`, corners: i % 6 === 5 ? [2, 3, 4, 5, 6, 30, 40, 50][Math.floor(i / 6) % 8] : 8 + i % 17, world: ['mixed', 'street', 'semi', 'country', 'airport'][i % 5], land: ['any', 'bay', 'islands'][Math.floor(i / 5) % 3], layout: ['any', 'tilke', 'classic'][i % 3] }), t0 = performance.now(), w = buildWorld(c), d = createDrive(c), dt = 1 / 120; styles[w.pitStyle] = (styles[w.pitStyle] || 0) + 1; ms.push(performance.now() - t0); tally(c, w, i); let t = 0, off = 0, resets = 0;
   while (d.car.lap < 3 && t < c.lap * 5) { d.step(robot(c, d.car), dt); t += dt; if (d.car.off) off++; if (d.car.event === 'reset') resets++; }
   const ok = d.car.lap === 3 && d.car.best > 0 && resets === 0 && off * dt < 2 && d.car.best > c.lap * .95; if (!ok) { bad++; console.log('FAIL', `d${i}`, { lap: d.car.lap, best: d.car.best, target: c.lap, off: off * dt, resets }); }
   ratio.push(d.car.best / c.lap);
@@ -29,8 +29,8 @@ for (let i = shard; i < N; i += shards) {
   { // auto-drive: two clean laps
     const a = createDrive(c); let t = 0, wide = 0, hit = 0; while (a.car.lap < 3 && t < c.lap * 4) { a.step(autopilot(c, a.car), dt); t += dt; wide += a.car.off * dt; hit = Math.max(hit, a.car.hit); } auto.push(a.car.best / c.lap);
     if (a.car.lap < 3 || !a.car.best || wide > .5 || hit > .1) { bad++; console.log('FAIL auto', `d${i}`, { lap: a.car.lap, off: wide.toFixed(1), hit: hit.toFixed(2) }); } }
-  { // two keys and no feeling for the car: the stability help must keep it from spinning and off the grass
-      const a = createDrive(c); let t = 0, next = 0, key = 0, q, wide = 0, turned = 0; while (a.car.lap < 2 && t < c.lap * 3) { if (t >= next) { next = t + .06; q = robot(c, a.car, .96, true); key = Math.abs(q.steer) > .42 ? Math.sign(q.steer) : 0; } a.step({ steer: key, gas: q.gas, brake: q.brake > .5 ? 1 : 0 }, dt); t += dt; wide += a.car.off * dt; turned = Math.max(turned, Math.abs(a.car.yaw)); }
+  { // two keys and no feeling for the car, so not over the kerbs: the stability help must keep it from spinning and off the grass
+      const a = createDrive(c); let t = 0, next = 0, key = 0, q, wide = 0, turned = 0; while (a.car.lap < 2 && t < c.lap * 3) { if (t >= next) { next = t + .06; q = robot(c, a.car, .96, p => Math.max(-4.5, Math.min(4.5, p.line))); key = Math.abs(q.steer) > .42 ? Math.sign(q.steer) : 0; } a.step({ steer: key, gas: q.gas, brake: q.brake > .5 ? 1 : 0 }, dt); t += dt; wide += a.car.off * dt; turned = Math.max(turned, Math.abs(a.car.yaw)); }
       if (a.car.lap < 2 || wide > 2 || turned > .35) { bad++; console.log('FAIL keys', `d${i}`, { lap: a.car.lap, off: wide.toFixed(1), yaw: turned.toFixed(2) }); } }
   { const a = ratio.at(-1), b = auto.at(-1); if (a < 1.02 || a > 1.1 || b < 1 || b > 1.08) { bad++; console.log('FAIL pace', `d${i}`, a.toFixed(3), b.toFixed(3)); } }      // the lap simulation stays the reference
   { // automatic pit stop on the second lap: stops in the box, touches nothing, comes back out
