@@ -198,7 +198,7 @@ export function buildWorld(c) {
   // ---- a theme park all round the circuit, or a karting track beside the paddock: before anyone else builds in the country
   { const site = survey({ c, box, near, height, town, taken2, overhead, waterEdge, side, isCity, works, network }), park = planPark(site), karting = planKarting(site, park); Object.assign(town, { park, karting, theme: park ? 'park' : null }); }
   // ---- villages and country roads, wherever there is open land outside the city
-  const country = layCountry({ c, E, box, height, isCity, town, rail, freeway, network: typeof network === 'object' ? network : null, waterEdge, river, isle, isles, side, airfield, runways, form, sea: shore ? sea : null });
+  const country = layCountry({ c, E, box, height, isCity, town, rail, freeway, network: typeof network === 'object' ? network : null, waterEdge, river, isle, isles, side, airfield, runways, form, sea: shore ? sea : null, taken: taken2, park: town.park, karting: town.karting });
   const lanes = layLanes(country, { c, box, height: height0, town, rail, freeway, waterEdge, sea: shore ? sea : null, river, airfield, isCity }); tilt = lanes.tilt;
   // ---- the city's name, and the places its road signs point to
   const place = rngFrom('name' + c.seed), local = [], away = [], region = { name: c.town, local, away }, city = hasTown ? region : null;

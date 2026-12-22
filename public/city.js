@@ -60,6 +60,8 @@ export function drawCity({ offLap, pads = [], c, w, group, many, put, V, onLand,
     if (d.link) continue; const every = d.river ? 2 : d.ramp ? 14 : 6; q.forEach((p, i) => { if (i % every || !i || i > q.length - 2 || H(i) < 3) return; const g = d.river ? w.height(p[0], p[1]).z - 2 : gr[i] - 1; if (p[2] - g < 4) return; if (P.some(o => !(o.sub && o.tunnel) && (o.x - p[0]) ** 2 + (o.y - p[1]) ** 2 < (Math.max(o.wl, o.wr) + 1.6) ** 2) || tramAt(p[0], p[1]) < 6) return; piers.push({ x: p[0], y: p[1], z: p[2] - 1.1, g, h: at(q, i) }); });
   }
 
+  if (w.park) for (let i = piers.length; i--;) if (w.park.pathGap(piers[i].x, piers[i].y) < 3.6) piers.splice(i, 1);          // people walk under the ramps
+
   // ---- crossings with zebra stripes and signals where open streets meet
   const nodes = [...w.net.nodes], stripes = [], lights = [], ends = [];
   const girth = new Map(); for (const e of w.net.edges) for (const id of [e.a, e.b]) if (nodes[id]) girth.set(nodes[id], Math.max(girth.get(nodes[id]) || 0, e.ramp ? 0 : e.half || 4.5));
@@ -134,7 +136,7 @@ export function drawCity({ offLap, pads = [], c, w, group, many, put, V, onLand,
   const links = nodes.map(() => []); roads.forEach(e => { links[e.a]?.push(e); links[e.b]?.push(e); }); const gates = roads.filter(e => nodes[e.b].exit || nodes[e.a].exit), axis = e => { const a = e.q[0], b = e.q.at(-1); return Math.abs(Math.round(Math.atan2(b[1] - a[1], b[0] - a[0]) / (Math.PI / 2))) % 2; };
   roads.forEach(e => { e.axis = axis(e); }); let clock = 0;
   const movers = Array.from({ length: roads.length > 3 ? Math.min(260, Math.round(roads.length * .5)) : 0 }, (_, i) => { let e = roads[Math.floor(r() * roads.length)]; for (let t = 0; t < 9 && e.tram; t++) e = roads[Math.floor(r() * roads.length)]; return { e, d: e.way ? +(e.way === 'down') : r() < .5 ? 0 : 1, u: r() * e.L, v: 0, top: 8 + r() * 5, van: i % 7 === 0, fast: i % 7 > 0 && i % 2 === 0, x: null }; });
-  const rural = manners({ roads, links, nodes, movers, r, chance: () => chance() });          // country roads have rules of their own: giving way, circles, bends
+  const rural = manners({ roads, links, nodes, movers, r, chance: () => chance(), zebras: w.country?.zebras, folk: () => w.park?.folk || [] });          // country roads have rules of their own: giving way, circles, bends
   const spot = (e, d, u, o) => { const s = d ? e.L - u : u; let a = 0, b = e.cum.length - 1; while (b - a > 1) { const k = (a + b) >> 1; e.cum[k] <= s ? a = k : b = k; } const A = e.q[a], B = e.q[b], f = Math.max(0, Math.min(1, (s - e.cum[a]) / (e.cum[b] - e.cum[a] || 1))), h = Math.atan2(B[1] - A[1], B[0] - A[0]) + (d ? Math.PI : 0); return [A[0] + (B[0] - A[0]) * f + Math.sin(h) * o, A[1] + (B[1] - A[1]) * f - Math.cos(h) * o, A[2] + (B[2] - A[2]) * f, h, (B[2] - A[2]) / (e.cum[b] - e.cum[a] || 1) * (d ? -1 : 1)]; };
   const fleet = [false, true, 'bus'].map(v => { const own = movers.filter(m => m.van === v), m = many(v === 'bus' ? busKit() : v ? boxVanKit() : cityCarKit(), vary, own, (m, _, i) => m.setColorAt(i, tmp.setHex(HUES[Math.floor(r() * 8)]))); if (m) m.frustumCulled = false; return [m, own]; }), O = new THREE.Object3D();
   // What trams and street traffic see of each other: a tram stops at red and behind the cars in its lane, cars queue behind a tram and
@@ -146,6 +148,7 @@ export function drawCity({ offLap, pads = [], c, w, group, many, put, V, onLand,
   for (const l of T.lines || []) if (l.kind === 'tram') l.pts.forEach((p, i) => { const e = p.bend && roadOf.get(w.net.edges[p.e]); if (!e) return; const t = e.turn ||= [0, 0], u = l.u[i]; if (u < e.L / 2) t[0] = Math.max(t[0], u); else t[1] = Math.max(t[1], e.L - u); });
   const chance = rngFrom('cars' + c.seed);
   function drive(dt) {
+    rural.cross(dt);
     for (const t of trains) t(dt); lines.tick(dt, { red, cars }); clock += dt; const green = Math.floor(clock / 9) % 2, amber = clock % 9 > 7.4; for (const e of roads) e.lanes[0].length = e.lanes[1].length = 0; for (const m of movers) m.e.lanes[m.d].push(m); for (const v of service.trams) if (v.off <= 0) for (const k of v.cars) { const e = k.on && roadOf.get(w.net.edges[k.e]); if (e && !e.broad) e.lanes[k.d].push({ tram: true, u: (k.d ? e.L - k.u : k.u) - 2 }); } for (const e of roads) for (const l of e.lanes) if (l.length > 1) l.sort((a, b) => b.u - a.u);
     for (const e of roads) for (const l of e.lanes) l.forEach((m, k) => {
       if (m.tram) return;
