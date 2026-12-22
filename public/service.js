@@ -36,12 +36,12 @@ function railService(rails, rnd) {
   const suits = (g, v) => [...g.lock].every(o => o === v || (o.route.main && v.route.main) || o.route === v.route);
   function tick(dt) {
     for (const g of groups) { const all = g.trains.map(v => [v, spots(v)]);
-      // whoever has asked first goes first, but a train on the main line counts as having asked 25 seconds earlier
+      // only the train next to the area may ask: one behind it could be let in and never get there. Whoever has asked first goes first, but a train on the main line counts as having asked 25 seconds earlier
       g.clock = (g.clock || 0) + dt; g.queue.sort((a, b) => a.asked - b.asked); while (g.queue.length && suits(g, g.queue[0])) { const v = g.queue.shift(); v.held = true; g.lock.add(v); }
       for (const v of g.trains) {
         if (v.off > 0) { v.off -= dt; if (v.off <= 0) { const pool = g.routes.filter(q => ahead(v, q, 0, all) > 190), main = pool.filter(q => q.main), side = pool.filter(q => !q.main), from = side.length && (!main.length || rnd() < .55) ? side : main; if (!from.length) { v.off = 3; continue; } v.route = from[Math.floor(rnd() * from.length)]; v.S = 0; v.v = 17; v.next = 0; all.find(q => q[0] === v)[1] = spots(v); } else { for (const c of v.cars) c.on = false; continue; } }
         const R = v.route; v.idle = v.v > .1 || v.wait > 0 ? 0 : v.idle + dt; if (v.wait > 0) { v.wait -= dt; v.v = 0; } else {
-          let room = Math.max(0, ahead(v, R, v.S, all) - 26), call = 1e9; if (v.next < R.stops.length) call = R.stops[v.next] + len / 2 - v.S; if (!v.held && v.S < R.z0 + 1) { const d = R.z0 - v.S; if (d < 330 && !g.queue.includes(v)) { v.asked = g.clock - (R.main ? 25 : 0); g.queue.push(v); } room = Math.min(room, Math.max(0, d)); }
+          let room = Math.max(0, ahead(v, R, v.S, all) - 26), call = 1e9; if (v.next < R.stops.length) call = R.stops[v.next] + len / 2 - v.S; if (!v.held && v.S < R.z0 + 1) { const d = R.z0 - v.S; if (d < 330 && !g.queue.includes(v) && ahead(v, R, v.S, all) > d) { v.asked = g.clock - (R.main ? 25 : 0); g.queue.push(v); } room = Math.min(room, Math.max(0, d)); }
           v.S += steer(v, { cap: T.top, go: T.go, brake: T.brake }, Math.min(room, Math.max(0, call)), dt); if (call < .12) { v.wait = T.dwell; v.v = 0; v.next++; v.served++; } }
         if (v.held && v.S - len > R.z1 + 2) { v.held = false; g.lock.delete(v); }
         if (v.S - len > R.length + 4) { v.off = 5 + rnd() * 16; if (v.held) { v.held = false; g.lock.delete(v); } }
@@ -62,7 +62,9 @@ function cityService(w, rnd) {
     if (l.kind !== 'tram') continue;
     // where along each edge of the street network every sample lies
     const size = net.edges.map(() => null), cum = e => size[e] ||= net.edges[e].pts.reduce((a, p, i, all) => { a.push(i ? a[i - 1] + Math.hypot(p[0] - all[i - 1][0], p[1] - all[i - 1][1]) : 0); return a; }, []); l.u = q.map(p => { const e = net.edges[p.e].pts, c = cum(p.e); let best = 1e9, u = 0; for (let i = 1; i < e.length; i++) { const dx = e[i][0] - e[i - 1][0], dy = e[i][1] - e[i - 1][1], f = Math.max(0, Math.min(1, ((p.x - e[i - 1][0]) * dx + (p.y - e[i - 1][1]) * dy) / (dx * dx + dy * dy || 1))), d = Math.hypot(e[i - 1][0] + dx * f - p.x, e[i - 1][1] + dy * f - p.y); if (d < best) { best = d; u = c[i - 1] + (c[i] - c[i - 1]) * f; } } return u; });
-    for (let j = 1; j < l.states.length; j++) { const a = l.states[j - 1], b = l.states[j], id = a & 1 ? net.edges[a >> 1].a : net.edges[a >> 1].b, nd = net.nodes[id], at = q.findIndex(p => p.st === b); if (at < 0 || !nd) continue; let i = at, d0 = 1e9; for (let t = Math.max(0, at - 14); t < Math.min(q.length, at + 15); t++) { const d = Math.hypot(q[t].x - nd.x, q[t].y - nd.y); if (d < d0) { d0 = d; i = t; } } const wide = Math.max(...nd.e.map(e => (net.edges[e].ramp ? 0 : net.edges[e].half || 4.5))); l.nodes.push({ id, s: q[i].s, wide, from: [a >> 1, b >> 1] }); }
+    for (let j = 1; j < l.states.length; j++) { const a = l.states[j - 1], b = l.states[j], id = a & 1 ? net.edges[a >> 1].a : net.edges[a >> 1].b, nd = net.nodes[id], at = q.findIndex(p => p.st === b); if (at < 0 || !nd) continue; let i = at, d0 = 1e9; for (let t = Math.max(0, at - 14); t < Math.min(q.length, at + 15); t++) { const d = Math.hypot(q[t].x - nd.x, q[t].y - nd.y); if (d < d0) { d0 = d; i = t; } } const wide = Math.max(...nd.e.map(e => (net.edges[e].ramp ? 0 : net.edges[e].half || 4.5))); // a tram that turns here leaves its lane well before the corner and is back in one well after it
+      let u = i, z = i; for (let t = -3; t <= 3; t++) if (q[i + t]?.bend) { u = z = i + t; break; } while (u > 0 && q[u - 1].bend && q[i].s - q[u].s < 45) u--; while (z < q.length - 1 && q[z + 1].bend && q[z].s - q[i].s < 45) z++;
+      l.nodes.push({ id, s: q[i].s, wide, from: [a >> 1, b >> 1], bend: [q[i].s - q[u].s, q[z].s - q[i].s] }); }
     // junctions a few metres apart are one to a tram: it waits before the first and then clears them all
     l.nodes.sort((a, b) => a.s - b.s).forEach((n, i, all) => { n.halt = [!i || n.s - all[i - 1].s > 24, i === all.length - 1 || all[i + 1].s - n.s > 24]; });
   }
@@ -89,7 +91,7 @@ function cityService(w, rnd) {
       v.idle = v.v > .05 || v.wait > 0 ? 0 : v.idle + dt; if (v.wait > 0) { v.wait -= dt; v.v = 0; if (v.wait <= 0 && !l.loop && (v.last === 0 && l.ends[0] === 'stop' || v.last === l.at.length - 1 && l.ends[1] === 'stop')) v.way = v.last ? -1 : 1; } else {
         const f = front(v), tail = f - v.way * len; let room = seen(v, f) - 4, call = 1e9, stop = -1; l.at.forEach((s, i) => { if (i === v.last) return; const d = gapOf(l, v.s, s, v.way); if (d > -.05 && d < call) { call = d; stop = i; } });
         // signals and street traffic
-        if (l.nodes.length) { for (const n of l.nodes) { const d = (n.s - f) * v.way - n.wide - 5.6; if (n.halt[v.way > 0 ? 0 : 1] && d > -1.2 && d < 70 && red(n.from[v.way > 0 ? 0 : 1], n.id)) room = Math.min(room, Math.max(0, d)); } const i = idx(l, f), p = l.pts[i], e = net.edges[p.e]; if (!e.closed && f > 0 && f < L) room = Math.min(room, Math.max(0, cars(p.e, (p.st & 1) ^ (v.way < 0 ? 1 : 0), l.u[i], p.st, v) - 2.4)); }
+        if (l.nodes.length) { for (const n of l.nodes) { let d = (n.s - f) * v.way - Math.max(n.wide + 5.6, n.bend[v.way > 0 ? 0 : 1] + 2); if (d < -1.2) d = (n.s - f) * v.way - n.wide - 5.6; if (n.halt[v.way > 0 ? 0 : 1] && d > -1.2 && d < 70 && red(n.from[v.way > 0 ? 0 : 1], n.id)) room = Math.min(room, Math.max(0, d)); } const i = idx(l, f), p = l.pts[i], e = net.edges[p.e]; if (!e.closed && f > 0 && f < L) room = Math.min(room, Math.max(0, cars(p.e, (p.st & 1) ^ (v.way < 0 ? 1 : 0), l.u[i], p.st, v) - 2.4)); }
         // areas where tracks meet: ask for the next one together with all that the vehicle would still stand in after it
         const next = l.zones.filter(z => !v.locks.has(z.id)).map(z => [(span(z, v.way)[0] - f) * v.way, z]).filter(q => q[0] > -1 && q[0] < 400).sort((a, b) => a[0] - b[0]); if (next.length && next[0][0] < 110) { const want = [next[0][1]]; let reach = (span(next[0][1], v.way)[1] - f) * v.way + len + 5; for (const [d, z] of next.slice(1)) if (d < reach) { want.push(z); reach = Math.max(reach, (span(z, v.way)[1] - f) * v.way + len + 5); }
           const dead = want.some(z => z.key === null); if (next[0][0] < 14 + v.v * v.v / k.brake && want.every(z => free(v, z)) && (dead ? seen(v, f) > next[0][0] + 4 : seen(v, f) > reach) && !(room < next[0][0] + 1)) for (const z of want) { v.locks.set(z.id, z); lockOf(z.id).set(v, z.key); } else room = Math.min(room, Math.max(0, next[0][0] - .2)); }
@@ -101,8 +103,8 @@ function cityService(w, rnd) {
       if (l.u && v.off <= 0) for (let j = 0; j < K.cars; j++) { const u = v.s + v.way * (len / 2 - (j + .5) * K.car), i = idx(l, u), p = l.pts[i], c = v.cars[j]; c.e = p.e; c.d = (p.st & 1) ^ (v.way < 0 ? 1 : 0); c.u = l.u[i]; }
     }
   }
-  /** Is a tram standing on this junction, about to enter it or only just past it? Cars wait then. */
+  /** Is a tram standing on this junction, about to roll onto it or only just past it? Cars wait then. */
   const near = new Map(); for (const l of trams) for (const n of l.nodes) (near.get(n.id) || near.set(n.id, []).get(n.id)).push([l, n]);
-  const blocked = id => { for (const [l, n] of near.get(id) || []) for (const v of list) if (v.line === l && v.off <= 0) { const f = front(v), a = Math.min(f, f - v.way * lenOf(l)), b = Math.max(f, f - v.way * lenOf(l)); if (b > n.s - n.wide - (v.way > 0 ? 2 : 9) && a < n.s + n.wide + (v.way > 0 ? 9 : 2)) return true; } return false; };
+  const blocked = id => { for (const [l, n] of near.get(id) || []) for (const v of list) if (v.line === l && v.off <= 0) { const f = front(v), a = Math.min(f, f - v.way * lenOf(l)), b = Math.max(f, f - v.way * lenOf(l)), [pre, post] = v.way > 0 ? n.bend : [n.bend[1], n.bend[0]], soon = v.v > .8 ? Math.max(n.wide, pre) + 2 + v.v * 3 : n.wide + 2, gone = Math.max(n.wide + 9, post + 4); if (b > n.s - (v.way > 0 ? soon : gone) && a < n.s + (v.way > 0 ? gone : soon)) return true; } return false; };
   return { list, tick, blocked };
 }
