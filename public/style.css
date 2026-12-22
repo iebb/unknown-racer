@@ -135,3 +135,6 @@ body.choosing #race > :not(.sheet), body.choosing #mini { display: none !importa
   #setup { grid-template-columns: 1fr 1fr; } #setup > * { grid-column: 1 / -1; } #setup > .range { grid-column: 1; gap: 8px; } #setup > .seed { grid-column: 2; gap: 8px; } .seed input { font-size: 16px; }
   .sheet { padding: 18px 16px; gap: 13px; } .modes { grid-template-columns: 1fr; } .modes button { padding: 9px 12px; } #result .scroll { margin: 0 -16px; } #result .wide { display: none; } #result :is(th, td):nth-child(4) { padding-right: 16px; } #result :is(th, td):first-child { padding-left: 16px; } #result td { padding-inline: 6px; } .sheet .row button { padding: 0 11px; }
 }
+/* little height: the running order makes way, the buttons come first and the rest scrolls */
+@media (max-height: 700px) and (max-width: 820px) { #order { display: none; } #panel { max-height: 57vh; overflow-y: auto; } #deck { bottom: calc(57vh + 20px); } #views { display: grid; grid-template-columns: 1fr 1fr; } #names::before { display: none; } #names { margin: 0; } #sky { margin: 0; padding: 0; border: 0; } }
+@media (max-height: 560px) { #order { display: none; } #panel { overflow-y: auto; scrollbar-width: thin; } #panel header { padding: 12px 20px 10px; } h1 { font-size: 27px; margin: 4px 0 8px; } #setup .go { order: -1; } }
