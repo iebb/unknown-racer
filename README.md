@@ -10,6 +10,7 @@ Random closed-loop race circuits, stitched together from famous real corners and
 - Road width as on the real thing: 8 to 15 m from street to street, 14 to 21 m on a modern purpose-built circuit, 11 to 14 m on an older one, and the full 45 m of concrete down an airfield's runway
 - Old airfields: runways, perimeter road and hangars come first, the lap is laid out on them, as at Silverstone
 - Cities with one connected street network, traffic, freeways, ferries, a business district and a waterfront; railways that fork and join, and tram and monorail lines with a stop every few hundred metres
+- Out in the country: small towns joined by roads to stations, airports and the circuit gates, a karting track beside some circuits, and at others an amusement park that spreads around the whole lap
 - Landmarks of all kinds in town and in the country, from an opera house and a pagoda to an aqueduct and a ski jump
 - Races against up to 19 computer drivers at four levels, with starting lights, slipstream and a result table
 - Pit stops with a crew of 17 that changes all four wheels; a race can ask for one, two or three of them
