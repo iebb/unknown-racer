@@ -19,7 +19,7 @@ const within = (b, x, y, m) => { const dx = x - b.x, dy = y - b.y, co = Math.cos
 class Bins { constructor(size) { this.s = size; this.m = new Map(); } key(x, y) { return Math.floor(x / this.s) * 65536 + Math.floor(y / this.s); } add(x, y, v) { const k = this.key(x, y), l = this.m.get(k); l ? l.push(v) : this.m.set(k, [v]); }
   *around(x, y) { const a = Math.floor(x / this.s), b = Math.floor(y / this.s); for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const l = this.m.get((a + i) * 65536 + b + j); if (l) yield* l; } } }
 
-export function growTown({ c, airfield, r, E, box, near, height, isCity, rail, waterEdge, river, isle = () => 0, isles = 1, freeway = null, beyond = null }) {
+export function growTown({ c, airfield, r, E, box, near, height, isCity, rail, waterEdge, river, isle = () => 0, isles = 1, network = null, plan: planTransit = null, beyond = null }) {
   const P = c.points, n = P.length, L = c.length, lots = [], marks = [], streets = [], junctions = [], decks = [], closures = [], net = { nodes: [], edges: [] };
   const inBox = (x, y, m) => x > box.x0 + m && x < box.x1 - m && y > box.y0 + m && y < box.y1 - m, dry = (x, y, m) => height(x, y).water > waterEdge + m;
   const urbanLap = P.some(p => p.place === 'city');
@@ -34,6 +34,8 @@ export function growTown({ c, airfield, r, E, box, near, height, isCity, rail, w
   for (let j = 0, m = 0; j < gy; j++) for (let i = 0; i < gx; i++, m += 2) { const x = box.x0 + i * G, y = box.y0 + j * G; let u = Math.cos(a0) * 4e-8, v = Math.sin(a0) * 4e-8; for (const p of some) { const w = 1 / heavy(sq(p.x - x) + sq(p.y - y) + 700); u += w * Math.cos(4 * p.h); v += w * Math.sin(4 * p.h); } let l = Math.hypot(u, v) || 1; u /= l; v /= l; const q = plans[isle(x, y)]; if (q.kind !== 'follow') { let d = 1e9; for (const p of some) d = Math.min(d, sq(p.x - x) + sq(p.y - y)); const w = Math.min(2.2, Math.max(0, Math.sqrt(d) - 45) / 38), a = q.kind === 'ring' ? Math.atan2(y - q.y, x - q.x) : q.a + (q.kind === 'old' ? .55 * Math.sin(x * .012 + q.a) + .45 * Math.sin(y * .014) : 0); u += w * Math.cos(4 * a); v += w * Math.sin(4 * a); l = Math.hypot(u, v) || 1; u /= l; v /= l; } F[m] = u; F[m + 1] = v; }
   const field = (x, y, toward) => { const u = Math.max(0, Math.min(gx - 1.001, (x - box.x0) / G)), v = Math.max(0, Math.min(gy - 1.001, (y - box.y0) / G)), i = Math.floor(u), j = Math.floor(v), f = u - i, g = v - j; let a = 0, b = 0; for (const [di, dj, w] of [[0, 0, (1 - f) * (1 - g)], [1, 0, f * (1 - g)], [0, 1, (1 - f) * g], [1, 1, f * g]]) { const m = ((j + dj) * gx + i + di) * 2; a += F[m] * w; b += F[m + 1] * w; } const h = Math.atan2(b, a) / 4; return h + Math.round(wrap(toward - h) / (Math.PI / 2)) * Math.PI / 2; };
 
+  // ---- stations have theirs already
+  for (const q of network?.plots || []) { q.c = corners(q); marks.push(q); }
   // ---- landmarks take their plots first. The whole footprint must clear the lap, not just its corners
   // the roads that carry on past each street corner are spoken for before any landmark is placed
   const verge = []; if (urbanLap) for (const q of c.pieces) { if (q.type !== 'bend' || Math.abs(q.ang) < .5) continue; const own = P.filter(p => p.piece === q.id), a = own[0], b = own.at(-1), det = Math.cos(a.h) * Math.sin(b.h) - Math.sin(a.h) * Math.cos(b.h); if (Math.abs(det) < .35 || !own.every(p => p.place === 'city')) continue; const t = ((b.x - a.x) * Math.sin(b.h) - (b.y - a.y) * Math.cos(b.h)) / det; for (const dir of [a.h, b.h + Math.PI]) for (let u = 14; u < 110; u += 12) verge.push([a.x + Math.cos(a.h) * t + Math.cos(dir) * u, a.y + Math.sin(a.h) * t + Math.sin(dir) * u]); }
@@ -102,6 +104,8 @@ export function growTown({ c, airfield, r, E, box, near, height, isCity, rail, w
     }
     const queue = [], late = [], seed = st => { if (!st) return; const m = st.pts.length, wide = 62 + r() * 34; for (let i = 5; i < m; i += 9) { const [x, y, h] = st.pts[i]; for (const s of [1, -1]) { queue.push([x - Math.sin(h) * s * wide, y + Math.cos(h) * s * wide, h, true]); late.push([x - Math.sin(h) * s * 57, y + Math.cos(h) * s * 57, h, true]); } } for (let i = 3 + Math.floor(r() * 8); i < m - 2; i += 15 + Math.floor(r() * 5)) { const [x, y, h] = st.pts[i]; for (const s of [1, -1]) queue.push([x - Math.sin(h) * s * 1, y + Math.cos(h) * s * 1, h + s * Math.PI / 2, true]); } };
     const off = (p, o) => [p.x - Math.sin(p.h) * o, p.y + Math.cos(p.h) * o]; let since = 99;
+    // the first street of all runs along the front of the central station
+    if (network?.hub) { const q = network.hub, st = lay(q.x - Math.sin(q.h) * q.side * 54, q.y + Math.cos(q.h) * q.side * 54, q.h, true); if (st) st.front = true; seed(st); }
     // At a street corner the lap turns off a road that carries on: both roads continue beyond the barriers, so it is a real crossroads.
     for (const q of c.pieces) {
       if (q.type !== 'bend' || !q.src.plain || Math.abs(q.ang) < .6) continue; const own = P.filter(p => p.piece === q.id), a = own[0], b = own.at(-1); if (!own.every(p => p.place === 'city' && openAt(p) && !p.bridge)) continue;
@@ -174,7 +178,7 @@ export function growTown({ c, airfield, r, E, box, near, height, isCity, rail, w
     // ---- avenues: the longest through streets get two lanes each way and a row of trees down the middle. A road the lap turns off
     // at a corner is as wide as the lap itself, so those come first.
     {
-      const size = st => st.pts.length * STEP, turnOff = st => st.ends.some(e => e.end === 'track' && [-14, -8, 8, 14].some(k => Math.abs(P[(e.gate + k + n) % n].k) > 1 / 45)), rank = live.filter(st => !st.link && size(st) > 170).map(st => [size(st) + (turnOff(st) ? 260 : 0) + (st.ends.some(e => e.end === 'map') ? 120 : 0) + r() * 160, st]).sort((a, b) => b[0] - a[0]);
+      const size = st => st.pts.length * STEP, turnOff = st => st.ends.some(e => e.end === 'track' && [-14, -8, 8, 14].some(k => Math.abs(P[(e.gate + k + n) % n].k) > 1 / 45)), rank = live.filter(st => !st.link && size(st) > 170).map(st => [size(st) + (turnOff(st) ? 260 : 0) + (st.ends.some(e => e.end === 'map') ? 120 : 0) + (st.front ? 900 : 0) + r() * 160, st]).sort((a, b) => b[0] - a[0]);
       let left2 = live.reduce((a, st) => a + size(st), 0) * .2; const taken = new Bins(110); for (const [, st] of rank) {
         if (left2 <= 0) break; let near2 = 0, ok = true; for (const [x, y, h, wet, z] of st.pts) { if (wet && z !== undefined || onMark(x, y, 11.6)) { ok = false; break; } for (const o of taken.around(x, y)) if (sq(o[0] - x) + sq(o[1] - y) < 105 * 105 && Math.abs(Math.sin(o[2] - h)) < .5) { near2++; break; } }
         if (!ok || near2 > st.pts.length * .2) continue; st.half = WIDE; left2 -= size(st); st.pts.forEach(q => taken.add(q[0], q[1], q)); }
@@ -190,16 +194,16 @@ export function growTown({ c, airfield, r, E, box, near, height, isCity, rail, w
       for (const k of [0, 1]) { const E0 = st.ends[k]; if (!open(k)) continue; const pts = k ? slice(p1, to) : slice(from, p0).reverse(), a = node(k ? st.x.at(-1).q : st.x[0].q); if (pts.length < 2) continue; if (E0.end === 'map') { net.nodes.push({ x: pts.at(-1)[0], y: pts.at(-1)[1], e: [], exit: true }); edge(a, net.nodes.length - 1, pts, { half }); } else { const e = edge(a, -1, pts, { closed: true, gate: E0.gate, side: E0.side, half }); stubs.push(e); const p = P[E0.gate]; if (p.place !== 'city' || p.bridge) continue; const j = junctions.find(q => { const d = Math.abs(P[q.i].s - p.s); return Math.min(d, L - d) < 15; }); j ? j.arms.includes(E0.side) || j.arms.push(E0.side) : junctions.push({ i: E0.gate, arms: [E0.side] }); } }
     }
     // ---- freeway junctions: a street that passes under the freeway gets slip roads, off before it and on after it, for both directions
-    const ramps = []; if (freeway) {
-      const F = freeway.pts, OUT = 16.6, T = 17, found = [], spotAt = (f, o) => [f.x - Math.sin(f.h) * o, f.y + Math.cos(f.h) * o];
-      net.edges.forEach(e => { if (e.closed || e.pts.some(q => q[3])) return; for (let i = 1; i < e.pts.length; i++) { const a = e.pts[i - 1], b = e.pts[i]; F.forEach((f, j) => { if (j < T + 9 || j > F.length - T - 10 || Math.hypot(f.x - a[0], f.y - a[1]) > 14) return; const la = (x, y) => -(x - f.x) * Math.sin(f.h) + (y - f.y) * Math.cos(f.h), al = Math.cos(f.h) * (a[0] - f.x) + Math.sin(f.h) * (a[1] - f.y); if (la(a[0], a[1]) * la(b[0], b[1]) >= 0 || Math.abs(al) > 5 || Math.abs(Math.sin(Math.atan2(b[1] - a[1], b[0] - a[0]) - f.h)) < .75) return; found.push({ e, i, j }); }); } });
+    for (const freeway of network?.roads || []) {
+      const ramps = [], F = freeway.pts, OUT = 16.6, T = 17, found = [], spotAt = (f, o) => [f.x - Math.sin(f.h) * o, f.y + Math.cos(f.h) * o];
+      net.edges.forEach(e => { if (e.closed || e.pts.some(q => q[3])) return; for (let i = 1; i < e.pts.length; i++) { const a = e.pts[i - 1], b = e.pts[i]; F.forEach((f, j) => { if (j < T + 9 || j > F.length - T - 10 || freeway.shut(j) || Math.hypot(f.x - a[0], f.y - a[1]) > 14) return; const la = (x, y) => -(x - f.x) * Math.sin(f.h) + (y - f.y) * Math.cos(f.h), al = Math.cos(f.h) * (a[0] - f.x) + Math.sin(f.h) * (a[1] - f.y); if (la(a[0], a[1]) * la(b[0], b[1]) >= 0 || Math.abs(al) > 5 || Math.abs(Math.sin(Math.atan2(b[1] - a[1], b[0] - a[0]) - f.h)) < .75) return; found.push({ e, i, j }); }); } });
       const plan2 = ({ e, i, j }) => { const f = F[j], lat = q => -(q[0] - f.x) * Math.sin(f.h) + (q[1] - f.y) * Math.cos(f.h), out = []; for (const s of [1, -1]) {
         let land = null; for (let k = 1; k < e.pts.length && !land; k++) { const a = lat(e.pts[k - 1]) * s, b = lat(e.pts[k]) * s; if ((a - OUT) * (b - OUT) > 0 || Math.abs(k - i) > 6) continue; const g = (OUT - a) / (b - a || 1), A = e.pts[k - 1], B = e.pts[k]; land = [A[0] + (B[0] - A[0]) * g, A[1] + (B[1] - A[1]) * g]; } if (!land) continue;
         for (const t of [1, -1]) { const pts = [[...land, height(...land).z + .12]], top = F[j + t * T].z; let ok = top - pts[0][2] < 15; pts[0][3] = 3.2; const M = T - 1, END = T + 6, ez = v => { v = Math.max(0, Math.min(1, v)); return v * v * (3 - 2 * v); };
           for (let u = 1; u <= END + .01 && ok; u += .25) {                     // u counts freeway samples from the street; edges are worked out in metres from the freeway's centre
             const k = j + t * u, i0 = Math.floor(k), w0 = k - i0, A = F[i0], B = F[i0 + 1] || A, q = { x: A.x + (B.x - A.x) * w0, y: A.y + (B.y - A.y) * w0, z: A.z + (B.z - A.z) * w0, h: A.h + wrap(B.h - A.h) * w0 };
             const inner = OUT - 3.2 - (OUT - 12.8) * ez((u - 7) / (M - 7)), outer = u <= M ? inner + 6.4 : 16 - 6.3 * ez((u - M) / (END - M)), o = (inner + outer) / 2, [x, y] = spotAt(q, s * o), g = height(x, y), m = Math.min(1, Math.max(0, (u - .8) / (T - 7.5))), z = pts[0][2] + (q.z - pts[0][2]) * (ez(m) * .25 + m * .75);
-            if (!inBox(x, y, 6) || onMark(x, y, 6) || !(g.water > waterEdge + 14) || spare(x, y) < 1 || z < g.z - .4 || (rail && rail.line && rail.line.gap(x, y) < 11)) { ok = false; break; } if (z - g.z < 5.2 && u > 1.6) for (const v of samples.around(x, y)) if (sq(v.x - x) + sq(v.y - y) < 64) { ok = false; break; }
+            if (!inBox(x, y, 6) || onMark(x, y, 6) || !(g.water > waterEdge + 14) || spare(x, y) < 1 || z < g.z - .4 || freeway.foul(x, y) < 11) { ok = false; break; } if (z - g.z < 5.2 && u > 1.6) for (const v of samples.around(x, y)) if (sq(v.x - x) + sq(v.y - y) < 64) { ok = false; break; }
             pts.push([x, y, m === 1 ? q.z : Math.max(z, g.z + .12), (outer - inner) / 2, u < M]); }
           if (ok) out.push({ s, t, land, pts, way: t === s ? 'down' : 'up', e }); } } return { j, out }; };
       const all2 = found.map(plan2).filter(q => q.out.length > 0).sort((a, b) => b.out.length - a.out.length), used = [];
@@ -231,10 +235,15 @@ export function growTown({ c, airfield, r, E, box, near, height, isCity, rail, w
       across(e.pts.at(-1), e.pts.at(-2), 1.6, true); if (length(e.pts) > 46) across(e.pts[0], e.pts[1], 11, false);
     }
 
+    // ---- trams and monorails follow the finished streets; houses keep clear of their curves and stations
+    const lines = planTransit?.({ net, decks, closures, street, onMark, spare }); var transit = lines;
+
     // ---- buildings: along both sides of the circuit, then along both sides of every street
-    const cells = new Bins(48), towers = P.filter(p => p.place === 'city'), core = towers[Math.floor(towers.length * (.25 + r() * .5))], tall = 30 + r() * 60, cbd = (() => { let best = null; for (let k = 0; k < 26; k++) { const p = towers[Math.floor(r() * towers.length)], a = r() * TAU, x = p.x + Math.cos(a) * 80, y = p.y + Math.sin(a) * 80; if (!inBox(x, y, 60) || !town(x, y)) continue; const wet = inland(x, y), v = (wet < 150 ? 1 : 0) + (plans[isle(x, y)].tall > 1 ? 1 : 0) - (wet < 30 ? 2 : 0) + r() * .8; if (!best || v > best.v) best = { x, y, v, R: 190 + r() * 90, H: 120 + r() * 95 }; } return best || { ...core, R: 200, H: 120 }; })(), cores = plans.map((q, k) => { const own = isles > 1 ? towers.filter(p => p.isle === k) : [core]; return own.length ? own[Math.floor(own.length * .5)] : core; });
+    const cells = new Bins(48), towers = P.filter(p => p.place === 'city'), core0 = towers[Math.floor(towers.length * (.25 + r() * .5))], core = network?.centre || core0, tall = 30 + r() * 60, cbd = (() => { let best = null; if (network?.centre) return { ...network.centre, R: 200 + r() * 80, H: 120 + r() * 95 }; for (let k = 0; k < 26; k++) { const p = towers[Math.floor(r() * towers.length)], a = r() * TAU, x = p.x + Math.cos(a) * 80, y = p.y + Math.sin(a) * 80; if (!inBox(x, y, 60) || !town(x, y)) continue; const wet = inland(x, y), v = (wet < 150 ? 1 : 0) + (plans[isle(x, y)].tall > 1 ? 1 : 0) - (wet < 30 ? 2 : 0) + r() * .8; if (!best || v > best.v) best = { x, y, v, R: 190 + r() * 90, H: 120 + r() * 95 }; } return best || { ...core, R: 200, H: 120 }; })(), cores = plans.map((q, k) => { const own = isles > 1 ? towers.filter(p => p.isle === k) : [core]; return own.length ? own[Math.floor(own.length * .5)] : core; });
     const add = (x, y, rot, w, d, row) => {
       const b = { x, y, w, d, rot, row }; if (!inBox(x, y, 12) || spare(x, y) < d / 2 - 1 || !town(x, y) || street(x, y) < d / 2) return; b.c = corners(b);
+        if (lines && !lines.room(b)) return;
+        if (railGap(x, y) < 12 + d / 2 - 7 || b.c.some(([u, v], q) => { const [s, t] = b.c[(q + 1) % 4]; return railGap((u + s) / 2, (v + t) / 2) < 9; })) return;      // a deck may not slip between two corners either
       for (let q = 0; q < 4; q++) { const [u, v] = b.c[q], [s, t] = b.c[(q + 1) % 4]; if (!inBox(u, v, 4) || street(u, v) < 2.3 || street((u + s) / 2, (v + t) / 2) < 2.3 || spare(u, v) < 0 || spare((u + s) / 2, (v + t) / 2) < 0 || railGap(u, v) < 9) return; }
       const mid = Math.hypot(x - cbd.x, y - cbd.y) / cbd.R, lofty = mid < 1 && w > 21 && d > 20; for (const z of cells.around(x, y)) if (!apart(b, z, lofty && z.shape !== undefined ? 13 : lofty || z.shape !== undefined ? 5 : .25)) return; if (marks.some(m => Math.abs(m.x - x) < 90 + (m.R || 40) && Math.abs(m.y - y) < 90 + (m.R || 40) && !apart(b, m, 2)) || !dry(x, y, 19)) return;
       let lo = 1e9, hi = -1e9; for (const [u, v] of b.c) { const e = height(u, v); lo = Math.min(lo, e.z); hi = Math.max(hi, e.z); if (e.water < waterEdge + 6) return; } if (hi - lo > 9) return; b.z = lo; b.top = hi;
@@ -253,27 +262,5 @@ export function growTown({ c, airfield, r, E, box, near, height, isCity, rail, w
     var cellsOf = cells, heart = { x: core.x, y: core.y }, business = cbd;
   }
   const built = (x, y, m) => { if (onMark(x, y, m)) return true; if (cellsOf) for (const b of cellsOf.around(x, y)) if (within(b, x, y, m)) return true; return false; };
-  return { lots, marks, streets, junctions, decks, closures, net, street, heart, business, clear: (x, y, m) => street(x, y) > m && !built(x, y, m) && railGap(x, y) > 7 + m };
-}
-
-/** An elevated railway from one edge of the map to the other. It crosses the circuit on a bridge where it can do so cleanly. */
-export function layRailway({ c, E, r, box, height, isCity, waterEdge, road = false, avoid = null }) {
-  const P = c.points, n = P.length; let best = null;
-  const grid = new Bins(60); P.forEach(p => grid.add(p.x, p.y, p));
-  for (let t = 0; t < (road ? 420 : 150); t++) {
-    const a = r() * TAU, co = Math.cos(a), si = Math.sin(a), pr = P.map(p => p.x * co + p.y * si), hi = Math.max(...pr), lo = Math.min(...pr), through = t % 5 !== 0, out = through ? lo + (hi - lo) * (.12 + .76 * r()) : hi + 66 + r() * 46, w = through ? 4 + r() * 16 : 12 + r() * 12, f = TAU / (900 + r() * 700), ph = r() * TAU, pts = [];
-    for (let v = -3200; v <= 3200; v += 8) { const u = out + w * (1 + Math.sin(v * f + ph)), x = u * co - v * si, y = u * si + v * co; if (x > box.x0 + 1 && x < box.x1 - 1 && y > box.y0 + 1 && y < box.y1 - 1) pts.push({ x, y }); }
-    if (pts.length < 60) continue; let ok = true, cross = new Set(), wet = 0, city = 0, top = 0;
-    for (let i = 1; i < pts.length && ok; i++) { const q = pts[i], h = Math.atan2(q.y - pts[i - 1].y, q.x - pts[i - 1].x); for (const p of grid.around(q.x, q.y)) { const d = Math.hypot(p.x - q.x, p.y - q.y), lane = Math.max(p.rl, p.rr); if (d > Math.max(30, lane + 10) || (p.sub && p.tunnel)) continue; if (Math.abs(Math.sin(p.h - h)) < .72 || p.pit || p.piece === 0 || p.tunnel || p.bridge || p.span || lane > E + 24 || Math.abs(p.k) > 1 / 60) { ok = false; break; } if (d < 7) cross.add(Math.round(p.s / 90)); } if (avoid && avoid.gap(q.x, q.y) < 34) ok = false; if (i % 4 === 0) { const e = height(q.x, q.y); wet += e.water < waterEdge + 6; city += isCity(q.x, q.y); top = Math.max(top, e.z); } }
-    if (!ok || wet / (pts.length / 4) > .14) continue; const m = pts.length / 4, score = city / m * 1.5 - wet / m * 2.5 - top / 26 + (cross.size ? 1.6 : 0) + r() * .4; if (!best || score > best.score) best = { score, pts };
-  }
-  if (!best) return null; const q = best.pts, m = q.length;
-  q.forEach(p => { const e = height(p.x, p.y); p.g = e.z; p.wet = e.water < waterEdge + 3; p.over = null; let d0 = 1e9; for (const o of grid.around(p.x, p.y)) { if (o.sub && o.tunnel) continue; const d = Math.hypot(o.x - p.x, o.y - p.y); if (d < 22) p.g = Math.max(p.g, o.z + .6); if (d < d0) { d0 = d; if (d < Math.max(o.rl, o.rr) + 3) p.over = o.i; } } });
-  q.forEach((p, i) => { let z = -1e9; for (let j = -4; j <= 4; j++) z = Math.max(z, (q[i + j] || p).g); p.z = Math.max(z, -4) + 8.6; });
-  for (let i = 1; i < m; i++) q[i].z = Math.max(q[i].z, q[i - 1].z - .24); for (let i = m - 2; i >= 0; i--) q[i].z = Math.max(q[i].z, q[i + 1].z - .24); for (let k = 0; k < 40; k++) { const z = q.map(p => p.z); for (let i = 1; i < m - 1; i++) q[i].z = Math.max(z[i], (z[i - 1] + z[i + 1]) / 2); }
-  q.forEach((p, i) => { const a = q[Math.max(0, i - 1)], b = q[Math.min(m - 1, i + 1)]; p.h = Math.atan2(b.y - a.y, b.x - a.x); p.s = i ? q[i - 1].s + Math.hypot(p.x - q[i - 1].x, p.y - q[i - 1].y) : 0; });
-  let stop = -1, sc = -1e9; for (let i = 14; i < m - 14 && !road; i++) { let d = 1e9; for (let k = 0; k < n; k += 3) for (const j of [-7, 0, 7]) d = Math.min(d, Math.hypot(P[k].x - q[i + j].x, P[k].y - q[i + j].y) - Math.max(P[k].rl, P[k].rr)); if (d < 42) continue; const v = (isCity(q[i].x, q[i].y) ? 300 : 0) - d - Math.abs(i - m / 2) * .8 - (q[i].wet ? 600 : 0) - Math.abs(q[i + 10].h - q[i - 10].h) * 900 - (q[i].z - q[i].g) * 6; if (v > sc) { sc = v; stop = i; } }
-  if (stop >= 0) { let top = -1e9; for (let j = -9; j <= 9; j++) top = Math.max(top, q[stop + j].z); q.forEach((p, i) => { p.z = Math.max(p.z, top - Math.max(0, Math.abs(i - stop) - 9) * .24); }); }       // level platforms
-  const bins = new Bins(64); q.forEach(p => bins.add(p.x, p.y, p)); const gap = (x, y) => { let d = 1e9; for (const p of bins.around(x, y)) d = Math.min(d, Math.hypot(p.x - x, p.y - y)); if (road) d -= 6; if (stop >= 0) { const o = q[stop], u = (x - o.x) * Math.cos(o.h) + (y - o.y) * Math.sin(o.h), v = -(x - o.x) * Math.sin(o.h) + (y - o.y) * Math.cos(o.h); if (Math.abs(u) < 70 && Math.abs(v) < 27) d = Math.min(d, Math.abs(v) < 12 ? 0 : 5); } return d; };
-  return { pts: q, stop, bins, gap, length: q[m - 1].s, crosses: q.filter((p, i) => p.over !== null && q[i - 1]?.over === null).length };
+  return { transit, built, lots, marks, streets, junctions, decks, closures, net, street, heart, business, clear: (x, y, m) => street(x, y) > m && !built(x, y, m) && railGap(x, y) > 7 + m };
 }

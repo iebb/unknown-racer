@@ -3,7 +3,9 @@
 import { Exact as Math, sq } from './exact.js';
 import { WIDTH, rngFrom, townName, streetName } from './generator.js';
 import { racingLine } from './line.js';
-import { growTown, layRailway } from './town.js';
+import { growTown } from './town.js';
+import { layNetwork, layPiers } from './network.js';
+import { layTransit, nameStops } from './transit.js';
 import { PIT, planPits, smooth } from './pits.js';
 export { PIT, smooth };
 
@@ -161,10 +163,9 @@ export function buildWorld(c) {
       for (let j = 0; j < m; j++) { let a = 0, b = 0, w = 0; for (let k = -2; k <= 2; k++) { const q = run[j + k]; if (q) { a += q.from; b += q.to; w++; } } a /= w; b = Math.min(b / w, run[j].to + .6); const e = Math.min(1, Math.min(j, m - 1 - j) / Math.min(8, m / 2)), q = Math.sqrt(Math.max(0, 1 - sq(1 - e))), mid = a + (b - a) * .4; P[(i + j) % n].trap = { s: run[j].s, from: mid - (mid - a) * q, to: mid + (b - mid) * q }; } } }
   racingLine(c);
 
-  // ---- railway, then the town around both
-  const waterEdge = river ? river.width / 2 : 0, rail = c.world === 'airport' ? null : layRailway({ c, E, r: rngFrom('rail' + c.seed), box, height, isCity, waterEdge });
-  // a freeway on stilts keeps through traffic moving over the closed circuit
-  const freeway = hasTown ? layRailway({ c, E, r: rngFrom('road' + c.seed), box, height, isCity, waterEdge, road: true, avoid: rail }) : null, overhead = (x, y) => Math.min(rail ? rail.gap(x, y) : 1e9, freeway ? freeway.gap(x, y) : 1e9);
+  // ---- railways and freeways, then the town around them
+  const waterEdge = river ? river.width / 2 : 0, network = layNetwork({ c, E, r: rngFrom('network' + c.seed + c.world), box, height, isCity, waterEdge, airfield: c.world === 'airport' }), overhead = (x, y) => Math.min(network.gap(x, y), town?.transit ? town.transit.beam(x, y) : 1e9), rail = network.rails[0] || null, freeway = network.roads[0] || null;
+  let town = null;
   // An abandoned bomber station: up to three runways in the usual crossed pattern, laid along the lap's own straights,
   // a perimeter road joining their ends, and round dispersal pans off it. The race circuit reuses them.
   const runways = [], airfield = c.world === 'airport' ? { loop: [], pans: [] } : null; if (airfield) {
@@ -181,14 +182,14 @@ export function buildWorld(c) {
     airfield.paved = (x, y, m) => runways.some(q => Math.abs((x - q.x) * Math.cos(q.h) + (y - q.y) * Math.sin(q.h)) < q.len / 2 + m && Math.abs(-(x - q.x) * Math.sin(q.h) + (y - q.y) * Math.cos(q.h)) < q.w / 2 + m) || airfield.loop.some(q => Math.hypot(q[0] - x, q[1] - y) < 8 + m) || airfield.pans.some(q => Math.hypot(q.x - x, q.y - y) < 19 + m);
     for (const p of P) p.old = runways.some(q => Math.abs((p.x - q.x) * Math.cos(q.h) + (p.y - q.y) * Math.sin(q.h)) < q.len / 2 && Math.abs(-(p.x - q.x) * Math.sin(q.h) + (p.y - q.y) * Math.cos(q.h)) < q.w / 2 - 4);
   }
-  const town = growTown({ c, airfield, r: rngFrom('town' + c.seed + c.world), E, box, near, height, isCity, rail: { gap: overhead, line: rail }, freeway, waterEdge, river, isle, isles, beyond: shore ? beyond : null });
+  town = growTown({ c, airfield, r: rngFrom('town' + c.seed + c.world), E, box, near, height, isCity, rail: { gap: network.gap }, network, plan: t => layTransit({ c, E, r: rngFrom('transit' + c.seed + c.world), box, height, network, waterEdge, ...t }), waterEdge, river, isle, isles, beyond: shore ? beyond : null });
   const port2 = town.marks.find(b => b.kind === 'airport'); if (port2) runways.push({ x: port2.x + Math.sin(port2.rot) * -50, y: port2.y + Math.cos(port2.rot) * 50, h: port2.rot, len: 600, w: 34, z: port2.z + .3, own: true });
   const onRunway = (x, y, m) => runways.some(q => { const u = (x - q.x) * Math.cos(q.h) + (y - q.y) * Math.sin(q.h), v = -(x - q.x) * Math.sin(q.h) + (y - q.y) * Math.cos(q.h); return Math.abs(u) < q.len / 2 + m && Math.abs(v) < q.w / 2 + m; }), clear0 = town.clear, taken2 = []; town.clear = (x, y, m) => clear0(x, y, m) && !onRunway(x, y, m) && !(airfield && airfield.paved(x, y, m)) && !taken2.some(q => Math.abs(q.x - x) < q.r + m && Math.abs(q.y - y) < q.r + m);
   const free = (x, y, d) => { let ok = true; near(x, y, 2, p => { const u = (y - p.y) * Math.cos(p.h) - (x - p.x) * Math.sin(p.h); if (Math.hypot(p.x - x, p.y - y) < Math.max(d + (p.pit || p.place === 'highway' ? 12 : 0), pitSide(p, x, y) ? p.pit.edge + 7 : (u > 0 ? p.rl : p.rr) + 7)) ok = false; }); return ok && overhead(x, y) > 9; };
   // ---- the city's name, and the places its road signs point to
   const place = rngFrom('name' + c.seed), local = [], away = [], same = /^(?:Grand Prix of|Streets of|Circuit de|City of) (.+)$/.exec(c.pieces.every(q => q.type !== 'bend' || q.src.plain) ? c.name : airfield ? `City of ${c.name.replace(/ Airfield$/, '')}` : ''), region = { name: same ? same[1] : townName(place), local, away }, city = hasTown ? region : null;
   {
-    if (town.heart) local.push({ name: 'City centre', ...town.heart }); if (town.business) local.push({ name: 'Business district', x: town.business.x, y: town.business.y }); const st = rail && rail.stop >= 0 ? rail.pts[rail.stop] : null; if (st) local.push({ name: 'Central station', x: st.x, y: st.y });
+    if (town.heart) local.push({ name: 'City centre', ...town.heart }); if (town.business) local.push({ name: 'Business district', x: town.business.x, y: town.business.y }); for (const st of network.stations.slice(0, 1)) local.push({ name: st.kind === 'central' ? 'Central station' : 'Railway station', x: st.x, y: st.y });
     if (isles > 1) { const seen = new Set([region.name]); region.isles = Array.from({ length: isles }, (_, k) => { const own = P.filter(p => p.isle === k), m = own[own.length >> 1]; let nm = k ? townName(place) : region.name; while (k && seen.has(nm)) nm = townName(place); seen.add(nm); local.push({ name: nm, x: m.x, y: m.y, isle: k }); return nm; }); }
     const NAMED = { castle: 'Castle', stadium: 'Stadium', hospital: 'Hospital', market: 'Market Hall', pool: 'Lido', square: 'Old Square', school: 'College', church: 'Cathedral', port: 'Docks', airport: 'Airport', funfair: 'Funfair', manor: 'Manor House', mills: 'Windmills', telescope: 'Observatory', drivein: 'Drive-in', dinos: 'Dinosaur Park', stones: 'Standing Stones', vineyard: 'Vineyard', campsite: 'Campsite', skydeck: 'Sky Park', lotus: 'Lotus Museum', domes: 'Theatres', flyer: 'Bay Wheel', grove: 'Garden Grove', dolphin: 'Dolphin Point', heliport: 'Heliport' }, used = new Set(); for (const b of town.marks) if (NAMED[b.kind] && !used.has(b.kind)) { used.add(b.kind); local.push({ name: NAMED[b.kind], x: b.x, y: b.y }); }
     if (shore) for (let k = 0; k < 400; k++) { const x = box.x0 + place() * (box.x1 - box.x0), y = box.y0 + place() * (box.y1 - box.y0), b = beyond(x, y); if (Math.abs(b) < 25) { local.push({ name: 'Harbour', x, y }); break; } }
@@ -197,6 +198,8 @@ export function buildWorld(c) {
     for (const q of c.pieces) if (q.type === 'bend' && q.src.plain) { const own = P.filter(p => p.piece === q.id), m = own[own.length >> 1], mark = local.filter(o => o.isle === undefined && o.name !== 'City centre').map(o => [Math.hypot(o.x - m.x, o.y - m.y), o.name.replace(/^Central station$/, 'Station')]).sort((a, b) => a[0] - b[0])[0]; let nm = mark && mark[0] < 170 ? call(`${mark[1]} Corner`) : ''; if (!nm && shore && beyond(m.x, m.y) > -75) nm = call(`${streetName(place)} Quay`); while (!nm) nm = call(`${streetName(place)} ${kinds[Math.floor(place() * kinds.length)]}`); q.name = nm; }
     const a0 = place() * TAU, mx = (box.x0 + box.x1) / 2, my = (box.y0 + box.y1) / 2, names = new Set([region.name]); for (let k = 0; k < 6; k++) { let nm; do nm = townName(place); while (names.has(nm)); names.add(nm); const a = a0 + k * TAU / 6 + (place() - .5) * .5, d = 6000 + place() * 70000; away.push({ name: nm, x: mx + Math.cos(a) * d, y: my + Math.sin(a) * d, away: true }); }
   }
+  network.piers = layPiers({ network, town, height });
+  const lines = nameStops({ transit: town.transit, network, region, city }, c, rngFrom('stops' + c.seed), streetName); for (const q of town.transit?.spots || []) taken2.push(q);
   const lane0 = (x, y) => P.some(p => Math.hypot(p.x - x, p.y - y) < 22);
   // ---- a promenade along the water's edge wherever the town reaches it: the 5 m contour, walked both ways from random starts
   const quays = []; if (hasTown && (shore || river)) {
@@ -205,14 +208,13 @@ export function buildWorld(c) {
     for (let k = 0; k < 3000 && quays.length < 14; k++) { let x = box.x0 + qr() * (box.x1 - box.x0), y = box.y0 + qr() * (box.y1 - box.y0); if (Math.abs(wide(x, y) - 5) > 2 || been.has(key(x, y)) || !good(x, y)) continue; const arms = [1, -1].map(s => { const out = []; let u = x, v = y; for (let q = 0; q < 260; q++) { [u, v] = step(u, v, s); if (Math.abs(wide(u, v) - 5) > 2.5 || !good(u, v) || (q > 3 && been.has(key(u, v)))) break; out.push([u, v]); if (q > 3) been.add(key(...out[q - 4])); } return out; }); for (const [u, v] of [[x, y], ...arms.flat()]) been.add(key(u, v)); const pts = [...arms[1].reverse(), [x, y], ...arms[0]]; if (pts.length < 9) continue; for (const q of pts) q[2] = Math.max(height(q[0], q[1]).z, shore ? 1.2 : -1e9) + .35; for (let t = 0; t < 12; t++) for (let i = 1; i < pts.length - 1; i++) pts[i][2] = Math.max(pts[i][2], (pts[i - 1][2] + pts[i + 1][2]) / 2 - .02) * .5 + (pts[i - 1][2] + pts[i + 1][2]) / 4; quays.push(pts); for (const q of pts) taken2.push({ x: q[0], y: q[1], r: 4 }); }
   }
   // ---- boats in the bay
-  // ---- a monorail down the middle of an avenue, or above the pavement of a long street, and a cable car with a view
-  let monorail = null, cable = null; { const mr = rngFrom('mono' + c.seed);
-    if (hasTown) { let best = []; for (const st of town.streets) { let run = []; const pts = []; for (let i = 1; i < st.pts.length; i++) { const [a, b] = [st.pts[i - 1], st.pts[i]], h = Math.atan2(b[1] - a[1], b[0] - a[0]), o = st.w > 12 ? 0 : 5.8, x = a[0] - Math.sin(h) * o, y = a[1] + Math.cos(h) * o, g = height(x, y); const ok = !st.wet[i] && overhead(x, y) > 15 && g.water > waterEdge + 12 && free(x, y, 24) && !town.decks.some(d => d.pts.some(q => Math.abs(q[0] - x) < 12 && Math.abs(q[1] - y) < 12)) && !town.marks.some(m => Math.hypot(m.x - x, m.y - y) < 34); if (ok) run.push({ x, y, h, g: g.z, mid: !o, clear: !o && town.net.nodes.some(q => !q.exit && sq(q.x - x) + sq(q.y - y) < 144) }); if (!ok || i === st.pts.length - 1) { if (run.length * (o ? 1 : 1.8) > best.length * (best[0]?.mid ? 1.8 : 1)) best = run; run = []; } } }
-      if (best.length > 44 && mr() < .75) { best = best.filter((_, i) => i % 2 === 0); best.forEach((p, i) => { let z = -1e9; for (let j = -4; j <= 4; j++) z = Math.max(z, (best[i + j] || p).g); p.z = z + 7.4; }); for (let k = 0; k < 20; k++) { const z = best.map(p => p.z); for (let i = 1; i < best.length - 1; i++) best[i].z = (z[i - 1] + 2 * z[i] + z[i + 1]) / 4; } best.forEach((p, i) => { p.s = i ? best[i - 1].s + Math.hypot(p.x - best[i - 1].x, p.y - best[i - 1].y) : 0; }); monorail = best; } }
+  // ---- a cable car with a view
+  let cable = null; { const mr = rngFrom('cable' + c.seed), low = (x, y) => overhead(x, y) < 16;
     if (mr() < (form === 'alpine' || shore ? .9 : .5)) { const ends = []; for (let k = 0; k < 2500 && ends.length < 70; k++) { const x = box.x0 + 40 + mr() * (box.x1 - box.x0 - 80), y = box.y0 + 40 + mr() * (box.y1 - box.y0 - 80), g = height(x, y); if (g.water < waterEdge + 24 || !free(x, y, 40) || !town.clear(x, y, 13)) continue; ends.push({ x, y, z: g.z }); }
       let top = null; for (const a of ends) for (const b of ends) { const d = Math.hypot(a.x - b.x, a.y - b.y); if (a === b || a.x > b.x || d < 380 || d > 900) continue; const v = Math.abs(a.z - b.z) * 6 + (isle(a.x, a.y) !== isle(b.x, b.y) ? 260 : 0) - Math.abs(d - 600) * .3 + mr() * 90; if (top && v <= top.v) continue; const h = Math.atan2(b.y - a.y, b.x - a.x), co = Math.cos(h), si = Math.sin(h);
+        { let hit = false; for (let u = 0; u < 120 && !hit; u += 10) hit = low(a.x + co * u, a.y + si * u) || low(b.x - co * u, b.y - si * u); if (hit) continue; }      // it still hangs low near both ends
         if (town.lots.some(q => { const u = (q.x - a.x) * co + (q.y - a.y) * si, w = Math.abs(-(q.x - a.x) * si + (q.y - a.y) * co); return u > -14 && u < d + 14 && w < 15 && (q.h > 23 || u < 60 || u > d - 60) && w < 13; })) continue; const m = Math.max(2, Math.round(d / 210)), masts = []; let ok = true; for (let k = 1; k < m && ok; k++) { let spot = null; for (const off of [0, 14, -14, 28, -28, 42, -42, 56, -56]) { const u = d * k / m + off, x = a.x + co * u, y = a.y + si * u, g = height(x, y); if (free(x, y, 16) && town.clear(x, y, 3) && !(shore && beyond(x, y) > 0 && lane0(x, y))) { spot = { u, x, y, g: Math.max(g.z, shore ? sea - 6 : g.z), z: Math.max(g.z, 0) + 36 }; break; } } spot ? masts.push(spot) : ok = false; } if (ok) top = { v, a, b, h, d, masts }; }
-      cable = top; if (top) { for (const q of [top.a, top.b]) taken2.push({ ...q, r: 15 }); for (const q of top.masts) taken2.push({ ...q, r: 3 }); } } if (monorail) for (const q of monorail) taken2.push({ x: q.x, y: q.y, r: 2.4 }); }
+      cable = top; if (top) { for (const q of [top.a, top.b]) taken2.push({ ...q, r: 15 }); for (const q of top.masts) taken2.push({ ...q, r: 3 }); } } }
   // ferries link shores that face each other over open water, clear of the circuit's bridges
   const ferries = []; if (shore) {
     const pr = rngFrom('ferry' + c.seed), docks = []; for (let k = 0; k < 5000 && docks.length < 90; k++) { const x = box.x0 + 30 + pr() * (box.x1 - box.x0 - 60), y = box.y0 + 30 + pr() * (box.y1 - box.y0 - 60), b = beyond(x, y); if (b > -3 || b < -9 || !free(x, y, 46) || !town.clear(x, y, 9)) continue; docks.push({ x, y, k: isle(x, y) }); }
@@ -222,7 +224,7 @@ export function buildWorld(c) {
   for (const f of ferries) for (const q of [f.a, f.b]) taken2.push({ ...q, r: 12 });
   const lane = (x, y) => ferries.some(f => { const u = Math.max(0, Math.min(f.d, (x - f.a.x) * Math.cos(f.h) + (y - f.a.y) * Math.sin(f.h))); return Math.hypot(f.a.x + Math.cos(f.h) * u - x, f.a.y + Math.sin(f.h) * u - y) < 22; });
   const boats = []; if (shore) for (let k = 0; k < 900 && boats.length < 46; k++) { const x = box.x0 + 12 + r() * (box.x1 - box.x0 - 24), y = box.y0 + 12 + r() * (box.y1 - box.y0 - 24), b = beyond(x, y); if (b > 24 && b < 170 && free(x, y, 34) && !lane(x, y) && boats.every(q => Math.hypot(q.x - x, q.y - y) > 24)) boats.push({ x, y, rot: r() * TAU, s: .7 + r() * r() * 2 }); }
-  return { form, isle, isles, sea: shore ? sea : null, boats, ferries, monorail, cable, runways, airfield, quays, box, height, river, rail, freeway, overhead, city, region, isCity, beyond: shore && beyond, ...town, side, pitStyle, free, rad };
+  return { form, isle, isles, sea: shore ? sea : null, boats, ferries, cable, runways, airfield, quays, box, height, river, rail, freeway, network, stations: network.stations.map(q => ({ ...q.door, name: q.name, kind: q.kind })), overhead, city, region, isCity, beyond: shore && beyond, ...town, transit: { ...town.transit, lines }, side, pitStyle, free, rad };
 }
 
 /** What a road sign says to someone at x, y heading h: up to three places, ahead first, then left and right. Nothing behind them. */
