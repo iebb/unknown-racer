@@ -30,7 +30,7 @@ export function buildWorld(c) {
   const hasTown = P.some(p => p.place === 'city'), partTown = hasTown && c.world !== 'street';
 
   // ---- pit lane, garages and paddock beside the start/finish straight
-  layWidth(c, airfield); const { side, style: pitStyle } = planPits(c, rngFrom('pits' + c.seed + c.world)), pitSide = (p, x, y) => p.pit && ((y - p.y) * Math.cos(p.h) - (x - p.x) * Math.sin(p.h)) * p.pit.off > 0;
+  layWidth(c, airfield); let plan0 = planPits(c, rngFrom('pits' + c.seed + c.world)), most = 99; if (!plan0) { most = 13; layWidth(c, airfield, most); plan0 = planPits(c, rngFrom('pits' + c.seed + c.world)); } if (!plan0) { most = 7.5; layWidth(c, airfield, most); plan0 = planPits(c, rngFrom('pits' + c.seed + c.world)); } const { side, style: pitStyle } = plan0, pitSide = (p, x, y) => p.pit && ((y - p.y) * Math.cos(p.h) - (x - p.x) * Math.sin(p.h)) * p.pit.off > 0;
 
   // ---- landform: a coast that hugs one flank of the lap, and/or mountains beyond the verge
   let form = c.strait ? 'bay' : airfield ? { coast: 'coast', bay: 'coast', islands: 'coast', river: 'river' }[c.land] || 'flat' : !c.land || c.land === 'any' ? (partTown ? 'river' : ['river', 'coast', 'alpine', 'river', 'coast'][Math.floor(r() * 5)]) : c.land, dirA = r() * TAU, dc = Math.cos(dirA), ds = Math.sin(dirA);
@@ -139,7 +139,7 @@ export function buildWorld(c) {
 
   // ---- barriers. Tight between buildings and on structures. In the country they stand back behind run-off that grows with
   // the speed a car carries into the corner: 12 m or so at a slow one, up to 70 m where a long straight ends.
-  layWidth(c, airfield); const reach = (p, s, o) => (p.k * s > 1e-4 ? Math.min(o, .86 / Math.abs(p.k)) : o), room = P.map(() => [999, 999]), want = P.map(p => { const g = p.piece === 0 ? 9 : p.v > 62 ? 12 + Math.min(10, (p.v - 62) * .5) : 12; return [g, g]; });
+  layWidth(c, airfield, most); const reach = (p, s, o) => (p.k * s > 1e-4 ? Math.min(o, .86 / Math.abs(p.k)) : o), room = P.map(() => [999, 999]), want = P.map(p => { const g = p.piece === 0 ? 9 : p.v > 62 ? 12 + Math.min(10, (p.v - 62) * .5) : 12; return [g, g]; });
   for (let i = 0; i < n; i++) for (let j = 0; j < n; j += 2) { const p = P[i], q = P[j], dx = q.x - p.x, dy = q.y - p.y; if (Math.abs(dx) > 170 || Math.abs(dy) > 170 || Math.abs(p.z - q.z) > 6) continue; const a = Math.abs(p.s - q.s); if (Math.min(a, L - a) < 64) continue; const d = Math.hypot(dx, dy) / 2 - 1.3, k = -dx * Math.sin(p.h) + dy * Math.cos(p.h) > 0 ? 0 : 1; room[i][k] = Math.min(room[i][k], d); }
   for (const q of c.pieces) { if (q.type !== 'bend' || q.place === 'oval') continue; const own = P.filter(p => p.piece === q.id); let v0 = 0, v1 = 99; for (let j = -45; j < 0; j++) v0 = Math.max(v0, P[(own[0].i + j + n) % n].v); for (const p of own) v1 = Math.min(v1, p.v);
     const deep = Math.max(13, Math.min(70, 11 + (v0 * v0 - .62 * v1 * v1) / 118)); for (let j = -5; j < own.length + 8; j++) { const p = P[(own[0].i + j + n) % n], t = own[Math.max(0, Math.min(own.length - 1, j))], side2 = Math.abs(t.k) > 1e-4 ? t.k : q.ang; if (p.piece === 0 && p.pit) continue; const k = side2 > 0 ? 1 : 0; want[p.i][k] = Math.max(want[p.i][k], deep); } }
