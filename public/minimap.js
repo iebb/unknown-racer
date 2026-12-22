@@ -17,7 +17,7 @@ export function createMinimap(c) {
   for (const b of w.lots || []) block(b, '#c6c1b2'); for (const b of w.marks || []) block(b, '#b9b39f');
   for (const [line, width, color, dash] of [[w.freeway, 15, '#f0d08a'], [w.rail, 4.5, '#6f7b78', [9, 6]]]) if (line?.pts) way(line.pts, width, color, 5, dash);
 
-  const wet = g => (w.sea !== null && w.sea !== undefined ? g.z - w.sea : w.river ? (g.water - w.river.width / 2) * .6 : 9);      // below 0 is water; metres above it otherwise
+  const wet = g => Math.min(w.sea !== null && w.sea !== undefined ? g.z - w.sea : 9, w.river ? (g.water - w.river.width / 2) * .6 : 9);      // below 0 is water; metres above it otherwise
   function start(a, b) { const el = document.createElement('canvas'); el.width = el.height = PX; return { a, b, el, row: 0, img: new ImageData(N + 1, N + 1), old: null, k: key(a, b) }; }
   /** One row of ground samples: colour by what is there, shade by the slope as if the sun stood in the north-west. */
   function row(t) {
