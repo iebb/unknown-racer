@@ -32,9 +32,14 @@ for (let i = shard; i < N; i += shards) {
   { // auto-drive: two clean laps
     const a = createDrive(c); let t = 0, wide = 0, hit = 0; while (a.car.lap < 3 && t < c.lap * 4) { a.step(autopilot(c, a.car), dt); t += dt; wide += a.car.off * dt; hit = Math.max(hit, a.car.hit); } auto.push(a.car.best / c.lap);
     if (a.car.lap < 3 || !a.car.best || wide > .5 || hit > .1) { bad++; console.log('FAIL auto', `d${i}`, { lap: a.car.lap, off: wide.toFixed(1), hit: hit.toFixed(2) }); } }
+  { // two keys and no feeling for the car, so not over the kerbs: the stability help must keep it from spinning and off the grass
+      const a = createDrive(c); let t = 0, next = 0, key = 0, q, wide = 0, turned = 0; while (a.car.lap < 2 && t < c.lap * 3) { if (t >= next) { next = t + .06; q = robot(c, a.car, .96, p => Math.max(-4.5, Math.min(4.5, p.line))); key = Math.abs(q.steer) > .42 ? Math.sign(q.steer) : 0; } a.step({ steer: key, gas: q.gas, brake: q.brake > .5 ? 1 : 0 }, dt); t += dt; wide += a.car.off * dt; turned = Math.max(turned, Math.abs(a.car.yaw)); }
+      if (a.car.lap < 2 || wide > 2 || turned > .35) { bad++; console.log('FAIL keys', `d${i}`, { lap: a.car.lap, off: wide.toFixed(1), yaw: turned.toFixed(2) }); } }
+  { const a = ratio.at(-1), b = auto.at(-1); if (a < 1.02 || a > 1.1 || b < 1 || b > 1.08) { bad++; console.log('FAIL pace', `d${i}`, a.toFixed(3), b.toFixed(3)); } }      // the lap simulation stays the reference
   { // automatic pit stop on the second lap: stops in the box, touches nothing, comes back out
     const a = createDrive(c), crew = pitCrew(c); let t = 0, hit = 0, still = 0, where = 99; while (crew && crew.state !== 'done' && t < c.lap * 3) { const u = autopilot(c, a.car), q = a.car.lap && crew.step(a.car, dt); a.step(q || u, dt); t += dt; hit = Math.max(hit, a.car.hit); if (crew.state === 'stop' && a.car.v < .05) { still += dt; where = Math.hypot(a.car.x - crew.box.x, a.car.y - crew.box.y); } }
-    if (!crew || crew.state !== 'done' || still < 2 || hit > .15 || Math.abs(where - Math.abs(crew.box.pit.off)) > 3.2) { bad++; console.log('FAIL pit stop', `d${i}`, w.pitStyle, crew?.state, { still: still.toFixed(1), hit: hit.toFixed(2), where: where.toFixed(1), t: t.toFixed(0) }); } }
+    if (crew && (a.car.wear > .05 || a.car.parked)) { bad++; console.log('FAIL old tyres after the stop', `d${i}`); }
+      if (!crew || crew.state !== 'done' || still < 2 || hit > .15 || Math.abs(where - Math.abs(crew.box.pit.off)) > 3.2) { bad++; console.log('FAIL pit stop', `d${i}`, w.pitStyle, crew?.state, { still: still.toFixed(1), hit: hit.toFixed(2), where: where.toFixed(1), t: t.toFixed(0) }); } }
 }
 if (shard === 0) {
 // Sitting still, reversing over the line, or holding full throttle must never score a lap.
