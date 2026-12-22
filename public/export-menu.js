@@ -41,7 +41,7 @@ export async function openExport(circuit, model) {
     } catch (e) { if (signal.aborted) return; console.warn(e); li.className = 'failed'; note.replaceChildren(make('p', { textContent: `No file was made: ${e.message}. Close other tabs and try again, or choose another circuit.` })); }
     for (const r of rows) r.go.disabled = false; job = null; note.scrollIntoView({ block: 'nearest' });
   };
-  const close = () => box.close(); box.append(make('div', { className: 'sheet' }, make('button', { type: 'button', className: 'x', textContent: '×', 'aria-label': 'Close', onclick: close }), make('h2', { id: 'export-title', textContent: 'Export', tabIndex: -1, autofocus: true }),
+  const close = () => box.close(); box.append(make('div', { className: 'inside' }, make('button', { type: 'button', className: 'x', textContent: '×', 'aria-label': 'Close', onclick: close }), make('h2', { id: 'export-title', textContent: 'Export', tabIndex: -1, autofocus: true }),
     make('p', { className: 'lead', textContent: `${circuit.name} as a track for another game. Nobody has tried these files in the real games yet, so expect rough edges.` }), make('ul', {}, ...rows.map(r => r.li))));
   box.onclick = e => { if (e.target === box) close(); }; for (const t of ['keydown', 'keyup']) box.addEventListener(t, e => e.stopPropagation());      // the app listens to single keys
   box.onclose = () => { job?.abort(); box.remove(); box = null; }; document.body.append(box); box.showModal();

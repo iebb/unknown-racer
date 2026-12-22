@@ -1,7 +1,9 @@
 import { NIGHT, nightify } from './night.js';
 import * as THREE from 'three';
 import { OrbitControls } from './vendor/OrbitControls.js';
-import { prepare, generate, CORNERS } from './generator.js';
+import { prepare, generate, VERSION } from './generator.js';
+import { read, write, typed, suits } from './link.js';
+import { createLibrary, openLibrary } from './library.js';
 import { buildWorld } from './world.js';
 import { createMinimap } from './minimap.js';
 import { figures, turnArrow } from './figures.js';
@@ -30,7 +32,7 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)').matches, narrow = ma
 const turnText = (q, short) => q.src.chicane ? 'Chicane' : `${q.ang > 0 ? (short ? 'L' : 'Left') : short ? 'R' : 'Right'} ${Math.round(Math.abs(q.ang) * 57.2958)}°`;
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const mmss = t => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
-const S = { corners: 14, world: 'mixed', land: 'any', time: 'any', seed: '', view: 'orbit', playing: !calm, t: 0, piece: -1, picked: -1 };
+const S = { v: VERSION, corners: 14, world: 'mixed', land: 'any', time: 'any', seed: '', view: 'orbit', playing: !calm, t: 0, piece: -1, picked: -1 };
 const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } } };
 const aids = { names: store.get('names') === 'on', route: store.get('route') !== 'off', line: store.get('line') || 'full', brake: { on: 'high' }[store.get('brake')] || store.get('brake') || 'high', damage: store.get('damage') || 'medium', keys: store.get('keys') || 'wasd', help: store.get('help') || 'on', cam: store.get('cam') || 'chase', ghost: store.get('ghost') || 'on' };
 const quiet = q => !!q.src?.plain || (q.type === 'bend' && C?.points[C.points.findIndex(p => p.piece === q.id)]?.place === 'city');      // street corners carry no names
@@ -84,31 +86,33 @@ function goTo(v, ms = 900) {
 
 /** Day or night. Left to chance, about four in ten circuits that use city streets race after dark; some places have their own habit. */
 function setTime() {
-  let h = 7; for (const k of S.seed + S.world) h = (h * 31 + k.charCodeAt(0)) >>> 0; const dark = S.time === 'night' || (S.time === 'any' && (h >>> 5) % 10 < 10 * (PLACES[C.setting]?.night ?? (C.scenery.city ? .4 : 0))); NIGHT.uNight.value = +dark; const back = dark ? 0x10161f : 0xdfe7e6;
+  let h = 7; for (const k of S.seed + S.world) h = (h * 31 + k.charCodeAt(0)) >>> 0; const dark = S.time === 'night' || (S.time === 'any' && (h >>> 5) % 10 < 10 * (PLACES[C.setting]?.night ?? (C.scenery.city ? .4 : 0))); NIGHT.uNight.value = +dark; for (const b of $('sky').children) b.setAttribute('aria-pressed', (b.dataset.time === 'night') === dark); const back = dark ? 0x10161f : 0xdfe7e6;
   scene.background.setHex(back); scene.fog.color.setHex(dark ? 0x2b2730 : back); air.color.setHex(dark ? 0x8fa6d8 : 0xffffff); air.groundColor.setHex(dark ? 0x2a2c33 : 0x9fb09a); air.intensity = dark ? .42 : 1.9; sun.color.setHex(dark ? 0xa9c0f0 : 0xfff1dc); sun.intensity = dark ? .5 : 2.4; model.userData.dark.visible = dark; document.body.classList.toggle('night', dark);
   if (!dark) effects.sunlight(dress(daylight(S.seed, natureOf(C).sky), { scene, sky, air, sun }).white);
 }
 // ---------------------------------------------------------------- circuit lifecycle
 const newSeed = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), b => 'abcdefghjkmnpqrstuvwxyz23456789'[b % 31]).join('');
 /** Old towns, neon strips and the like are on offer only where the circuit has a town in it. */
-const cities = $('cities'); function terrains() { const land = $('land'), was = land.value; if (S.world === 'country' || S.world === 'airport') cities.remove(); else if (!cities.isConnected) land.append(cities); if (land.value !== was) { land.value = S.land = 'any'; } }
-function readUrl() {
-  const q = new URLSearchParams(location.search), n = parseInt(q.get('corners'), 10);
-  { const w = q.get('world') === 'mountain' ? 'alpine' : q.get('world'); if (PLACES[w]) { q.set('world', PLACES[w].world); q.set('land', w); } }       // links from the days when landscapes were in the first menu
-  for (const k of ['world', 'land', 'time']) { if (k === 'land') terrains(); const v = q.get(k), el = $(k); S[k] = [...el.options].some(o => o.value === v) ? v : el.options[0].value; el.value = S[k]; }
-  S.seed = (q.get('seed') || '').slice(0, 40); S.corners = n >= CORNERS[0] && n <= CORNERS[1] ? n : 14; $('count').value = S.corners; $('countOut').value = S.corners;
+const cities = $('cities'); function terrains() { const land = $('land'), was = land.value; if (S.world === 'country' || S.world === 'airport') cities.remove(); else if (!cities.isConnected) land.append(cities); if (land.value !== was) land.value = 'any'; if (!suits(S.land, S.world)) S.land = 'any'; }
+/** Takes over the settings of a link, a saved circuit or a preset, and shows them in the menus. */
+function adopt(o) { Object.assign(S, o); $('world').value = S.world; terrains(); $('land').value = S.land; $('count').value = S.corners; $('countOut').value = S.corners; $('seed').value = S.seed; }
+const readUrl = () => adopt(read(location.search)), link = () => location.pathname + write(S);
+/** The generator that made the laps of this version: today's, or the copy that was kept of an older one. */
+const makers = new Map(); function maker(v) {
+  if (v === VERSION) return { generate, db }; if (!makers.has(v)) makers.set(v, (async () => { const [m, res] = await Promise.all([import(`./gen/${v}/generator.js`), fetch(`gen/${v}/corners.json`)]); if (!res.ok) throw new Error('missing'); return { generate: m.generate, db: m.prepare(await res.json()) }; })()); return makers.get(v);
 }
-const link = () => { const q = new URLSearchParams({ seed: S.seed, corners: S.corners }); if (S.world !== 'mixed') q.set('world', S.world); if (S.land !== 'any') q.set('land', S.land); if (S.time !== 'any') q.set('time', S.time); return `${location.pathname}?${q}`; };
 
-function make(push) {
-  $('new').disabled = true; $('new').textContent = 'Building…';
-  setTimeout(() => {
-    const c = generate(db, { seed: S.seed, corners: S.corners, world: S.world, land: S.land }); $('new').disabled = false; $('new').textContent = 'New circuit';
-    if (!c) { $('name').textContent = 'No closed lap found. Try another seed or more sources.'; return; }
+let turn = 0, made = null; function make(push) {
+  const mine = ++turn, done = () => { $('new').disabled = false; $('new').textContent = 'New circuit'; }; $('new').disabled = true; $('new').textContent = 'Building…'; if (!S.seed) { S.seed = newSeed(); S.v = VERSION; } $('seed').value = S.seed;
+  setTimeout(async () => {
+    let from; try { from = await maker(S.v); } catch { makers.delete(S.v); if (mine !== turn) return; done(); const word = S.v > VERSION ? 'This circuit was made by a newer version of this page. Reload to get it.' : 'This older circuit did not load. Reload to try again.'; if (made) adopt(made); $('name').textContent = word; return; } if (mine !== turn) return;
+    const c = from.generate(from.db, { seed: S.seed, corners: S.corners, world: S.world, land: S.land }); done();
+    if (!c) { $('name').textContent = 'No closed lap found. Try another seed.'; return; }
     if (push !== null) history[push ? 'pushState' : 'replaceState'](null, '', link());
-    show(c);
+    show(c); made = (({ v, seed, corners, world, land, time }) => ({ v, seed, corners, world, land, time }))(S); kept();
   }, 30);
 }
+const build = o => { adopt(o); make(true); };
 function show(c) {
   if (S.view === 'drive') leave(); c.scenery = buildWorld(c); C = c; if (model) { scene.remove(model); dispose(model); } model = buildCircuit(c); scene.add(model); effects.clear(); stands = placeStands(c, c.scenery); setTime();
   const u = model.userData; near2 = null; aimSun(false);
@@ -212,11 +216,18 @@ function setView(v) {
   if (v === 'chase') { fly = null; setPlay(true); } else goTo(homeView(v === 'top'), 0);
 }
 function setPlay(on) { S.playing = on; $('play').innerHTML = on ? '<svg viewBox="0 0 16 16"><path d="M3 2h3.6v12H3zM9.4 2H13v12H9.4z"/></svg>' : '<svg viewBox="0 0 16 16"><path d="M4 1.8v12.4L14 8z"/></svg>'; $('play').ariaLabel = on ? 'Pause the lap' : 'Play the lap'; }
-const fresh = () => { S.seed = newSeed(); make(true); };
+const fresh = () => { S.seed = ''; make(true); };
+// a circuit that is made here and now comes from today's generator, whatever version the last one was
+const change = o => { Object.assign(S, o, { v: VERSION }); make(true); };
 $('new').onclick = fresh; $('play').onclick = () => setPlay(!S.playing);
-for (const k of ['world', 'land']) $(k).onchange = e => { S[k] = e.target.value; terrains(); make(true); };
-$('time').onchange = e => { S.time = e.target.value; if (C) { setTime(); history.replaceState(null, '', link()); } };
-$('count').oninput = e => { $('countOut').value = e.target.value; }; $('count').onchange = e => { S.corners = +e.target.value; make(true); };
+for (const k of ['world', 'land']) $(k).onchange = e => { S[k] = e.target.value; terrains(); change({}); };
+// day or night is how a circuit is looked at, not which circuit it is: until somebody chooses, each place has its own
+$('sky').onclick = e => { const b = e.target.closest('[data-time]'); if (!b || !C) return; S.time = b.dataset.time; setTime(); history.replaceState(null, '', link()); };
+$('seed').onchange = e => { const o = typed(e.target.value, S); if (write(o) !== write(S)) build(o); else e.target.value = S.seed; }; $('seed').onfocus = e => e.target.select(); $('seed').onkeydown = e => { if (e.key === 'Enter') e.target.blur(); };
+const library = createLibrary(store), kept = () => { const on = library.has(S); $('save').textContent = on ? 'Saved' : 'Save'; $('save').setAttribute('aria-pressed', on); };
+$('save').onclick = () => { if (!C) return; if (library.toggle(C, S)) kept(); else { $('save').textContent = 'No room'; setTimeout(kept, 1600); } };
+$('library').onclick = async () => { await openLibrary(library, { now: { ...S }, build, best: o => { const t = +store.get(bestKey(o)); return t ? clock(t, 2) : ''; } }); kept(); };
+$('count').oninput = e => { $('countOut').value = e.target.value; }; $('count').onchange = e => change({ corners: +e.target.value });
 $('export').onclick = () => import('./export-menu.js').then(m => m.openExport(C, model));
 $('copy').onclick = async () => { let ok = true; try { await navigator.clipboard.writeText(location.origin + link()); } catch { ok = false; } $('copy').textContent = ok ? 'Copied' : 'Copy the URL'; setTimeout(() => { $('copy').textContent = 'Copy link'; }, 1600); };
 $('views').onclick = e => { if (e.target.dataset.view) setView(e.target.dataset.view); };
@@ -253,7 +264,7 @@ function showLine(at) {
     for (const e of [0, 1]) { const v = onRoad(p, p.line + (e ? -.55 : .55), .19), m = k * 2 + e; a.setXYZ(m, v.x, v.y, v.z); b.setXYZW(m, hue.r, hue.g, hue.b, fade); t.setXY(m, s, e); }
   } a.needsUpdate = b.needsUpdate = t.needsUpdate = true;
 }
-const bestKey = () => `randomgp:${link()}`;
+const bestKey = (o = S) => `randomgp:${location.pathname}${write({ ...o, time: 'any' })}`;
 /** Into the car. The menu asks what to drive; begin() starts it. */
 function enter() {
   if (!C) return; select(-1); setView('orbit'); S.view = 'drive'; fly = null; controls.enabled = false; controls.autoRotate = false;
@@ -393,5 +404,5 @@ setPlay(S.playing); readUrl(); resize(); requestAnimationFrame(frame);
 const letters = Promise.race([Promise.all(['400 20px "Google Sans"', '700 20px "Google Sans"', '700 20px Overpass', '900 20px "Big Shoulders"'].map(f => document.fonts.load(f))).catch(() => 0), new Promise(ok => setTimeout(ok, 2500))]);
 // a font file that did not arrive is asked for once more; until then the page reads in one of the others
 setTimeout(() => { for (const [name, file, weight] of [['Google Sans', 'text-latin', '400 700'], ['Overpass', 'overpass-latin', '400 900'], ['Big Shoulders', 'big-shoulders-latin', '500 900']]) if ([...document.fonts].some(f => f.family.replace(/"/g, '') === name && f.status === 'error')) new FontFace(name, `url(vendor/${file}.woff2?again)`, { weight }).load().then(f => document.fonts.add(f)).catch(() => 0); }, 4000);
-try { const res = await fetch('corners.json'); if (!res.ok) throw 0; db = prepare(await res.json()); await letters; if (!S.seed) S.seed = newSeed(); make(false); }
+try { const res = await fetch('corners.json'); if (!res.ok) throw 0; db = prepare(await res.json()); await letters; make(false); }
 catch { $('name').textContent = 'The corner database did not load. Serve this folder over HTTP and reload.'; }
