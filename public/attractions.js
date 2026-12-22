@@ -4,32 +4,50 @@
 import * as THREE from 'three';
 import { merge } from './props.js';
 
-const TAU = Math.PI * 2, B = (x, y, z) => new THREE.BoxGeometry(x, y, z), cyl = (a, b, h, n = 12) => new THREE.CylinderGeometry(a, b, h, n), cone = (r, h, n = 12) => new THREE.ConeGeometry(r, h, n), ball = (r, a = 12, b = 8) => new THREE.SphereGeometry(r, a, b), ring = (r, t, n = 40, arc = TAU) => new THREE.TorusGeometry(r, t, 6, n, arc);
-const WHITE = 0xf4f3ec, STEEL = 0xc3cac9, DARK = 0x3a4543, WOOD = 0x7a5a3c, HEDGE = 0x4f7a45, HUES = [0xe23a0f, 0xf4c02e, 0x2f9fbd, 0x3f9d5b, 0xd9559a, 0x7a55b5];
-const tree = (p, x, z, s = 1) => p.push([cyl(.2 * s, .32 * s, 2.6 * s, 6), 0x7a6046, x, 1.3 * s, z], [new THREE.IcosahedronGeometry(2 * s, 1), 0x6f9a55, x, 3.8 * s, z]);
+export const TAU = Math.PI * 2, B = (x, y, z) => new THREE.BoxGeometry(x, y, z), cyl = (a, b, h, n = 12) => new THREE.CylinderGeometry(a, b, h, n), cone = (r, h, n = 12) => new THREE.ConeGeometry(r, h, n), ball = (r, a = 12, b = 8) => new THREE.SphereGeometry(r, a, b), ring = (r, t, n = 40, arc = TAU) => new THREE.TorusGeometry(r, t, 6, n, arc);
+export const WHITE = 0xf4f3ec, STEEL = 0xc3cac9, DARK = 0x3a4543, WOOD = 0x7a5a3c, HEDGE = 0x4f7a45, HUES = [0xe23a0f, 0xf4c02e, 0x2f9fbd, 0x3f9d5b, 0xd9559a, 0x7a55b5];
+export const tree = (p, x, z, s = 1) => p.push([cyl(.2 * s, .32 * s, 2.6 * s, 6), 0x7a6046, x, 1.3 * s, z], [new THREE.IcosahedronGeometry(2 * s, 1), 0x6f9a55, x, 3.8 * s, z]);
 /** A bar between two points. */
-const bar = (p, a, b, t, color) => { const d = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]), g = cyl(t, t, d, 6), q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3((b[0] - a[0]) / d, (b[1] - a[1]) / d, (b[2] - a[2]) / d)); g.applyQuaternion(q); p.push([g, color, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2]); };
+export const bar = (p, a, b, t, color) => { const d = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]), g = cyl(t, t, d, 6), q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3((b[0] - a[0]) / d, (b[1] - a[1]) / d, (b[2] - a[2]) / d)); g.applyQuaternion(q); p.push([g, color, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2]); };
 /** Canvas roof in stripes. */
-const bigTop = (p, x, y, z, r, h, a, b, n = 16) => { for (let i = 0; i < n; i++) p.push([new THREE.ConeGeometry(r, h, 1, 1, true, i * TAU / n, TAU / n), i % 2 ? a : b, x, y + h / 2, z]); };
-const gable = (w, h, d) => { const s = new THREE.Shape(); s.moveTo(-w / 2, 0); s.lineTo(w / 2, 0); s.lineTo(0, h); s.closePath(); const g = new THREE.ExtrudeGeometry(s, { depth: d, bevelEnabled: false }); g.translate(0, 0, -d / 2); return g; };
+export const bigTop = (p, x, y, z, r, h, a, b, n = 16) => { for (let i = 0; i < n; i++) p.push([new THREE.ConeGeometry(r, h, 1, 1, true, i * TAU / n, TAU / n), i % 2 ? a : b, x, y + h / 2, z]); };
+export const gable = (w, h, d) => { const s = new THREE.Shape(); s.moveTo(-w / 2, 0); s.lineTo(w / 2, 0); s.lineTo(0, h); s.closePath(); const g = new THREE.ExtrudeGeometry(s, { depth: d, bevelEnabled: false }); g.translate(0, 0, -d / 2); return g; };
 
 // ---- funfair layout, shared by the fixed parts and the rides
 const WHEEL = { x: -52, z: -20, y: 27, r: 23, n: 18 }, CAROUSEL = { x: -14, z: 26 }, DROP = { x: 66, z: 30, h: 40 }, SHIP = { x: 34, z: 32, y: 13 };
-/** The coaster's centre line. Each sample's "up" is the push a rider feels, so bends bank and the loop inverts by themselves. */
-const ride = (() => {
+/** What a coaster has to know about its own line, whoever draws it. `pts` are evenly spaced points of a closed curve (y up) and `speed(i)` is how
+ *  fast a train passes sample i. Each sample's "up" is the push a rider feels, so bends bank by themselves, and with `loops` the track may turn
+ *  upside down. Without loops only the sideways push counts, up to a lean of `lean`, or trains would roll over on every steep crest. */
+export function trackOf(pts, speed, { loops = false, lean = 1.1, soft = 6 } = {}) {
+  const N = pts.length, at = i => pts[(i % N + N) % N], up = [], tan = []; let len = 0; for (let i = 0; i < N; i++) len += pts[i].distanceTo(at(i + 1)); const ds = len / N;
+  for (let i = 0; i < N; i++) { const a = at(i - 2), b = pts[i], d = at(i + 2), push = a.clone().add(d).addScaledVector(b, -2).multiplyScalar(speed(i) ** 2 / (4 * ds * ds)); if (!loops) { push.y = 0; push.clampLength(0, 9.8 * Math.tan(lean)); } tan.push(d.clone().sub(a).normalize()); up.push(push.add(new THREE.Vector3(0, 9.8, 0))); }
+  for (let k = 0; k < soft; k++) { const o = up.map(v => v.clone()); up.forEach((v, i) => v.addScaledVector(o[(i + N - 1) % N], .5).addScaledVector(o[(i + 1) % N], .5).multiplyScalar(.5)); }
+  up.forEach((v, i) => v.addScaledVector(tan[i], -v.dot(tan[i])).normalize()); return { pts, up, tan, out: tan.map((t, i) => t.clone().cross(up[i]).normalize()), speed, N, len, ds };
+}
+/** Speed that height alone gives: what was won going down from `top`, less what the wheels take. */
+export const falling = (y, top, keep = .72, least = 9) => Math.sqrt(Math.max(least, 19.6 * (top - y) * keep));
+/** A timetable for one lap from a stop at sample 0. Trains that share it and set off evenly apart can never meet. `at(t)` is the way covered. */
+export function timetable({ N, ds }, speed, { wait = 8, gain = 9.8, brake = 7, stops = [0] } = {}) {
+  const v = Array.from({ length: N + 1 }, (_, i) => (stops.includes(i % N) ? 0 : Math.max(.5, speed(i)))), T = [0], hold = []; for (let i = 1; i <= N; i++) v[i] = Math.min(v[i], Math.sqrt(v[i - 1] ** 2 + 2 * gain * ds)); for (let i = N; i > 0; i--) v[i - 1] = Math.min(v[i - 1], Math.sqrt(v[i] ** 2 + 2 * brake * ds));
+  for (let i = 0; i < N; i++) { hold.push(T[i] + (stops.includes(i) ? wait : 0)); T.push(hold[i] + 2 * ds / (v[i] + v[i + 1])); }
+  return { total: T[N], v, at(t) { t = (t % T[N] + T[N]) % T[N]; let a = 0, b = N; while (b - a > 1) { const k = (a + b) >> 1; T[k] <= t ? a = k : b = k; } const u = Math.max(0, t - hold[a]), g = (v[a + 1] ** 2 - v[a] ** 2) / (2 * ds); return a * ds + v[a] * u + g * u * u / 2; } };
+}
+const mX = new THREE.Vector3(), mY = new THREE.Vector3(), mZ = new THREE.Vector3(), basis = new THREE.Matrix4();
+/** Put an object on the track, d metres along it and `lift` above the rails, facing the way it goes (kits face +z). */
+export function ride(T, d, o, lift = 0) {
+  const f = ((d / T.ds) % T.N + T.N) % T.N, i = Math.min(T.N - 1, Math.floor(f)), j = (i + 1) % T.N, k = f - i; mZ.copy(T.tan[i]).lerp(T.tan[j], k).normalize(); mY.copy(T.up[i]).lerp(T.up[j], k); mX.crossVectors(mY, mZ).normalize(); mY.crossVectors(mZ, mX);
+  o.position.copy(T.pts[i]).lerp(T.pts[j], k).addScaledVector(mY, lift); o.quaternion.setFromRotationMatrix(basis.makeBasis(mX, mY, mZ)); return o;
+}
+/** The funfair's own coaster, with its loop. */
+const fair = (() => {
   const loop = Array.from({ length: 9 }, (_, i) => { const a = -Math.PI / 2 + i * TAU / 8; return [22 + 9.5 * Math.cos(a), 12.4 + 9.6 * Math.sin(a), 6 - i * .75]; });
   const knots = [[-22, 3, 8], [-6, 2.6, 7], [8, 2.6, 6.5], ...loop, [38, 3, 0], [56, 6, -4], [68, 13, -16], [64, 17, -30], [50, 12, -38], [34, 5, -34], [18, 11, -27], [2, 6, -30], [-12, 13, -38], [-22, 25, -40], [-29, 33, -32], [-27, 31, -20], [-21, 14, -13], [-8, 5, -10], [8, 9, -14], [22, 12, -17], [34, 9, -14], [38, 7, -20], [28, 6, -22], [6, 5, -20], [-14, 4, -4], [-27, 3.6, 0], [-29, 3.2, 6]].map(q => new THREE.Vector3(...q));
-  const curve = new THREE.CatmullRomCurve3(knots, true, 'centripetal'), N = 420, len = curve.getLength(), pts = curve.getSpacedPoints(N).slice(0, N), top = 33.4, ds = len / N, up = [], tan = [];
-  const speed = i => Math.sqrt(Math.max(9, 2 * 9.8 * (top - pts[(i + N) % N].y) * .72));
-  for (let i = 0; i < N; i++) { const a = pts[(i + N - 2) % N], b = pts[i], d = pts[(i + 2) % N]; tan.push(d.clone().sub(a).normalize()); up.push(a.clone().add(d).addScaledVector(b, -2).multiplyScalar(speed(i) ** 2 / (4 * ds * ds)).add(new THREE.Vector3(0, 9.8, 0))); }
-  for (let k = 0; k < 6; k++) { const o = up.map(v => v.clone()); up.forEach((v, i) => v.addScaledVector(o[(i + N - 1) % N], .5).addScaledVector(o[(i + 1) % N], .5).multiplyScalar(.5)); }
-  up.forEach((v, i) => v.addScaledVector(tan[i], -v.dot(tan[i])).normalize()); const out = tan.map((t, i) => t.clone().cross(up[i]).normalize());
-  return { pts, up, tan, out, speed, N, len, ds };
+  const N = 420, pts = new THREE.CatmullRomCurve3(knots, true, 'centripetal').getSpacedPoints(N).slice(0, N); return trackOf(pts, i => falling(pts[(i + N) % N].y, 33.4), { loops: true });
 })();
 
 export const SIGHTS = {
   funfair() {
-    const p = [[B(150, .06, 4), 0xe5d8bd, 0, .05, 42], [B(4, .06, 40), 0xe5d8bd, 6, .05, 24], [B(58, .06, 4), 0xe5d8bd, -46, .05, 10]], { pts, out, up, N } = ride;
+    const p = [[B(150, .06, 4), 0xe5d8bd, 0, .05, 42], [B(4, .06, 40), 0xe5d8bd, 6, .05, 24], [B(58, .06, 4), 0xe5d8bd, -46, .05, 10]], { pts, out, up, N } = fair;
     // coaster: two rails, a spine, ties and columns down to the ground wherever nothing passes below
     const line = (o, h) => new THREE.CatmullRomCurve3(pts.filter((_, i) => i % 3 === 0).map((q, i) => q.clone().addScaledVector(out[i * 3], o).addScaledVector(up[i * 3], h)), true);
     for (const s of [-.65, .65]) p.push([new THREE.TubeGeometry(line(s, 0), 420, .13, 5, true), 0xe23a0f]); p.push([new THREE.TubeGeometry(line(0, -.7), 300, .28, 6, true), WHITE]);
@@ -44,7 +62,7 @@ export const SIGHTS = {
     // circus tent, stalls, gate, lamps, balloons
     p.push([cyl(12, 12, 4.6, 24), 0xf4e6c8, 58, 2.3, 8]); bigTop(p, 58, 4.6, 8, 13.4, 8, 0xe23a0f, WHITE, 20); p.push([cyl(.12, .12, 4, 5), DARK, 58, 14, 8], [B(2.4, 1.2, .08), 0xf4c02e, 59.2, 15.2, 8]);
     for (let i = 0; i < 9; i++) { const x = -70 + i * 8.4; if (x > -8) continue; p.push([B(5, 2.6, 3.4), WHITE, x, 1.3, 36], [B(4.4, 1, .2), 0x5a3a24, x, 1.7, 37.7]); for (let k = 0; k < 6; k++) p.push([B(.92, .14, 4.8), k % 2 ? WHITE : HUES[i % 6], x - 2.3 + k * .92, 3, 36.5, .18]); }
-    for (const x of [-1.5, 13.5]) p.push([cyl(1.8, 2, 9, 12), HUES[5], x, 4.5, 45], [cone(2.6, 5, 12), 0xf4c02e, x, 11.5, 45]); p.push([ring(7.5, .8, 24, Math.PI), 0xd9559a, 6, 6.4, 45], [B(11, 2, .5), WHITE, 6, 9, 45.2]); for (let i = 0; i < 7; i++) p.push([ball(.62), HUES[i % 6], 1.6 + i * 1.46, 9, 45.6]);
+    for (const x of [-1.5, 13.5]) p.push([cyl(1.8, 2, 9, 12), HUES[5], x, 4.5, 45], [cone(2.6, 5, 12), 0xf4c02e, x, 11.5, 45]); p.push([ring(7.5, .8, 24, Math.PI), 0xd9559a, 6, 6.4, 45], [B(11, 2, .5), WHITE, 6, 9, 45.2]); for (let i = 0; i < 13; i++) for (const y of [7.8, 10.2]) p.push([ball(.2, 6, 5), HUES[i % 6], .2 + i * .97, y, 45.2]);
     for (let i = -8; i <= 8; i++) { if (Math.abs(i * 8.6 - 6) < 9) continue; p.push([B(8.5, .1, .1), DARK, i * 8.6, 1.5, 46.6], [B(8.5, .1, .1), DARK, i * 8.6, .7, 46.6], [cyl(.09, .09, 5, 6), DARK, i * 8.6, 2.5, 40.2], [ball(.36, 8, 6), 0xfff2c0, i * 8.6, 5.2, 40.2]); }
     for (const [x, z] of [[-70, 12], [-62, 22], [-40, 20], [-32, 30], [46, 24], [70, -40], [-70, -42], [-34, -44], [72, 12], [22, 40]]) tree(p, x, z, .9 + (x & 3) * .1); return merge(p);
   },
@@ -106,12 +124,12 @@ export const PAVE = { funfair: 0xc9c0a4, campsite: 0x9aad72, manor: 0x8fae68, mi
 
 // ---- moving parts
 const balloonKit = k => { const p = [], a = HUES[k % 6], b = [WHITE, 0xf4c02e, 0x2b4f86][k % 3]; for (let i = 0; i < 12; i++) p.push([new THREE.LatheGeometry([[0, 17], [3.4, 16.6], [6.2, 14.6], [7.6, 11.4], [7, 7.8], [4.6, 4], [1.7, .6]].map(q => new THREE.Vector2(...q)).reverse(), 2, i * TAU / 12, TAU / 12), i % 2 ? a : b, 0, 3, 0]); p.push([B(1.7, 1.2, 1.7), WOOD, 0, .2, 0], [cyl(.2, .4, .6, 8), STEEL, 0, 2, 0]); for (const x of [-.8, .8]) for (const z of [-.8, .8]) bar(p, [x, .8, z], [x * 1.4, 3.8, z * 1.4], .04, DARK); return merge(p); };
-function wheelKit() { const p = [], { r, n } = WHEEL; for (const z of [1.5, -1.5]) { p.push([ring(r, .28, 54), 0xe23a0f, 0, 0, z], [ring(r * .8, .16, 54), WHITE, 0, 0, z]); for (let i = 0; i < n; i++) { const a = i * TAU / n; bar(p, [0, 0, z], [Math.cos(a) * r, Math.sin(a) * r, z], .11, WHITE); bar(p, [Math.cos(a) * r * .8, Math.sin(a) * r * .8, z], [Math.cos(a + TAU / n) * r, Math.sin(a + TAU / n) * r, z], .08, WHITE); } } p.push([cyl(1.8, 1.8, 4.4, 16), 0xf4c02e, 0, 0, 0, Math.PI / 2]); for (let i = 0; i < n; i++) { const a = i * TAU / n; bar(p, [Math.cos(a) * r, Math.sin(a) * r, 1.5], [Math.cos(a) * r, Math.sin(a) * r, -1.5], .1, STEEL); } return merge(p); }
-const cabKit = k => merge([[B(2.3, 1.2, 2), HUES[k % 6], 0, -2.3, 0], [B(2.1, .9, 1.8), 0xbfe0e6, 0, -1.3, 0], [cone(1.8, .8, 8), WHITE, 0, -.5, 0]]);
-const coachKit = head => merge([[B(1.6, .9, 2.5), head ? 0xf4c02e : 0x2f9fbd, 0, .75, 0], [B(1.5, .25, 2.7), DARK, 0, .25, 0], ...(head ? [[cone(.75, 1.4, 8), 0xf4c02e, 0, .75, 1.8, Math.PI / 2]] : []), ...[-.5, .6].flatMap(z => [-.38, .38].flatMap(x => [[B(.45, .7, .3), HUES[Math.abs(Math.round(z * 7 + x * 9)) % 6], x, 1.4, z], [ball(.2, 7, 5), 0xe6b98f, x, 1.95, z]]))]);
+export function wheelKit({ r, n } = WHEEL, hue = 0xe23a0f, hub = 0xf4c02e) { const p = []; for (const z of [1.5, -1.5]) { p.push([ring(r, .28, 54), hue, 0, 0, z], [ring(r * .8, .16, 54), WHITE, 0, 0, z]); for (let i = 0; i < n; i++) { const a = i * TAU / n; bar(p, [0, 0, z], [Math.cos(a) * r, Math.sin(a) * r, z], .11, WHITE); bar(p, [Math.cos(a) * r * .8, Math.sin(a) * r * .8, z], [Math.cos(a + TAU / n) * r, Math.sin(a + TAU / n) * r, z], .08, WHITE); } } p.push([cyl(1.8, 1.8, 4.4, 16), hub, 0, 0, 0, Math.PI / 2]); for (let i = 0; i < n; i++) { const a = i * TAU / n; bar(p, [Math.cos(a) * r, Math.sin(a) * r, 1.5], [Math.cos(a) * r, Math.sin(a) * r, -1.5], .1, STEEL); } return merge(p); }
+export const cabKit = k => merge([[B(2.3, 1.2, 2), HUES[k % 6], 0, -2.3, 0], [B(2.1, .9, 1.8), 0xbfe0e6, 0, -1.3, 0], [cone(1.8, .8, 8), WHITE, 0, -.5, 0]]);
+export const coachKit = head => merge([[B(1.6, .9, 2.5), head ? 0xf4c02e : 0x2f9fbd, 0, .75, 0], [B(1.5, .25, 2.7), DARK, 0, .25, 0], ...(head ? [[cone(.75, 1.4, 8), 0xf4c02e, 0, .75, 1.8, Math.PI / 2]] : []), ...[-.5, .6].flatMap(z => [-.38, .38].flatMap(x => [[B(.45, .7, .3), HUES[Math.abs(Math.round(z * 7 + x * 9)) % 6], x, 1.4, z], [ball(.2, 7, 5), 0xe6b98f, x, 1.95, z]]))]);
 function carouselKit() { const p = [[cyl(8, 8, .4, 28), 0xb5684a, 0, .8, 0], [cyl(1.6, 1.6, 6, 14), 0xf4c02e, 0, 3.6, 0], [ring(8, .3, 32), 0xf4c02e, 0, 6.3, 0, Math.PI / 2]]; bigTop(p, 0, 6.4, 0, 8.6, 3.6, 0xd9559a, WHITE, 16); for (let i = 0; i < 12; i++) { const a = i * TAU / 12, r = i % 2 ? 6.6 : 4.4, x = Math.cos(a) * r, z = Math.sin(a) * r, y = 2 + (i % 3) * .35, c = i % 2 ? WHITE : 0x8a5b3f; p.push([cyl(.07, .07, 5.4, 5), 0xf4c02e, x, 3.7, z], [B(.6, .8, 1.7), c, x, y, z, 0, -a], [B(.4, 1.1, .5), c, x - Math.sin(a) * .9, y + .7, z + Math.cos(a) * .9, .4, -a], [B(.66, .25, .7), HUES[i % 6], x, y + .5, z, 0, -a]); } return merge(p); }
-function shipKit() { const p = [], h = new THREE.Shape(); h.moveTo(-7, 1.6); h.quadraticCurveTo(-5, -1.8, 0, -1.9); h.quadraticCurveTo(5, -1.8, 7, 1.6); h.quadraticCurveTo(4, .2, 0, .1); h.quadraticCurveTo(-4, .2, -7, 1.6); const g = new THREE.ExtrudeGeometry(h, { depth: 2.8, bevelEnabled: false }); g.translate(0, 0, -1.4); p.push([g, 0x8a5b3f, 0, -10, 0]); for (const x of [-4.4, 4.4]) for (const z of [1.2, -1.2]) bar(p, [x, -9.6, z], [0, 0, z], .14, STEEL); for (let i = -4; i <= 4; i++) p.push([B(.5, .8, 2), HUES[(i + 6) % 6], i * 1.2, -9.4 + Math.abs(i) * .22, 0]); p.push([ball(.7), 0xf4c02e, 7.2, -8, 0]); return merge(p); }
-const dropKit = () => merge([[ring(2.6, .35, 20), 0xe23a0f, 0, 1.6, 0, Math.PI / 2], ...Array.from({ length: 12 }, (_, i) => { const a = i * TAU / 12; return [B(.8, 1.4, .8), HUES[i % 6], Math.cos(a) * 3, .9, Math.sin(a) * 3, 0, -a]; })]);
+export function shipKit() { const p = [], h = new THREE.Shape(); h.moveTo(-7, 1.6); h.quadraticCurveTo(-5, -1.8, 0, -1.9); h.quadraticCurveTo(5, -1.8, 7, 1.6); h.quadraticCurveTo(4, .2, 0, .1); h.quadraticCurveTo(-4, .2, -7, 1.6); const g = new THREE.ExtrudeGeometry(h, { depth: 2.8, bevelEnabled: false }); g.translate(0, 0, -1.4); p.push([g, 0x8a5b3f, 0, -10, 0]); for (const x of [-4.4, 4.4]) for (const z of [1.2, -1.2]) bar(p, [x, -9.6, z], [0, 0, z], .14, STEEL); for (let i = -4; i <= 4; i++) p.push([B(.5, .8, 2), HUES[(i + 6) % 6], i * 1.2, -9.4 + Math.abs(i) * .22, 0]); p.push([ball(.7), 0xf4c02e, 7.2, -8, 0]); return merge(p); }
+export const dropKit = () => merge([[ring(2.6, .35, 20), 0xe23a0f, 0, 1.6, 0, Math.PI / 2], ...Array.from({ length: 12 }, (_, i) => { const a = i * TAU / 12; return [B(.8, 1.4, .8), HUES[i % 6], Math.cos(a) * 3, .9, Math.sin(a) * 3, 0, -a]; })]);
 const rotorKit = () => merge([[cone(1.3, 2.4, 14), WHITE, 0, 0, .8, Math.PI / 2], ...[0, 1, 2].map(i => { const g = cyl(.18, 1, 29, 8).scale(1, 1, .28); g.translate(0, 15, 0); g.rotateZ(i * TAU / 3); return [g, WHITE]; })]);
 const sailKit = () => merge([[cyl(.5, .5, 2.4, 8), DARK, 0, 0, -.8, Math.PI / 2], ...[0, 1, 2, 3].flatMap(i => { const f = (g, x, y) => { g.translate(x, y, 0); g.rotateZ(i * TAU / 4); return g; }; return [[f(B(.35, 11.6, .3), 0, 5.8), WOOD], [f(B(1.9, 9, .08), 1.1, 6.8), WHITE], ...[2.6, 5.4, 8.2, 11].map(y => [f(B(2, .14, .16), 1.1, y), WOOD])]; })]);
 function dishKit() { const prof = Array.from({ length: 13 }, (_, i) => new THREE.Vector2(i * 1.25, i * i * .036)), p = [[new THREE.LatheGeometry(prof, 40), WHITE, 0, 0, 0], [ring(15, .2, 40), STEEL, 0, 5.2, 0, Math.PI / 2], [cyl(1, 1, 1.2, 12), 0xe23a0f, 0, 10.4, 0], [cyl(3.4, 1.6, 3, 12), STEEL, 0, -1.4, 0]]; for (let i = 0; i < 4; i++) bar(p, [Math.cos(i * TAU / 4) * 11, 2.9, Math.sin(i * TAU / 4) * 11], [0, 10.2, 0], .14, STEEL); for (let i = 0; i < 12; i++) { const a = i * TAU / 12; bar(p, [Math.cos(a) * 2, -2.4, Math.sin(a) * 2], [Math.cos(a) * 13, 3.6, Math.sin(a) * 13], .13, STEEL); } return merge(p); }
@@ -124,12 +142,10 @@ export function liven({ marks, group, mat: plain, neon, tick, at }) {
     if (!SIGHTS[b.kind]) continue; mat = b.kind === 'funfair' || b.kind === 'balloons' ? neon : plain; const g = new THREE.Group(); g.position.copy(at(b.x, b.y, b.z + .3)); g.rotation.y = b.rot; let t = (b.seed || 0) * 60; const seed = Math.floor((b.seed || 0) * 97);
     if (b.kind === 'funfair') {
       const wheel = mesh(wheelKit(), g), cabs = Array.from({ length: WHEEL.n }, (_, i) => mesh(cabKit(i), g)), top = mesh(carouselKit(), g), boat = mesh(shipKit(), g), fall = mesh(dropKit(), g), train = Array.from({ length: 5 }, (_, i) => mesh(coachKit(!i), g)); wheel.position.set(WHEEL.x, WHEEL.y, WHEEL.z); top.position.set(CAROUSEL.x, 0, CAROUSEL.z); boat.position.set(SHIP.x, SHIP.y, SHIP.z);
-      const basis = new THREE.Matrix4(), X = new THREE.Vector3(), Y = new THREE.Vector3(), Z = new THREE.Vector3(); let s = 0, v = 4, wait = 0; tick(dt => {
+      const { pts, tan, N } = fair, table = timetable(fair, i => { const mid = (i + N - 6) % N; return i > N - 26 ? 5 : tan[mid].y > .3 && pts[mid].y > 13 && pts[mid].x < -5 ? 4.5 : fair.speed(mid); }, { wait: 9 }); tick(dt => {
         t += dt; wheel.rotation.z = t * .09; cabs.forEach((m, i) => { const a = t * .09 + i * TAU / WHEEL.n; m.position.set(WHEEL.x + Math.cos(a) * WHEEL.r, WHEEL.y + Math.sin(a) * WHEEL.r, WHEEL.z); }); top.rotation.y = t * .5; boat.rotation.z = 1.05 * Math.sin(t * 1.05) * Math.min(1, .2 + Math.abs(Math.sin(t * .06)));
         const u = t % 22; fall.position.set(DROP.x, u < 12 ? 1 + u * 2.9 : u < 14.5 ? 35.8 : Math.max(1, 35.8 - 4.9 * (u - 14.5) ** 2), DROP.z);
-        const { pts, up, tan, N, ds } = ride, look = d => { const f = ((d / ds) % N + N) % N, i = Math.floor(f), j = (i + 1) % N, k = f - i; Z.copy(tan[i]).lerp(tan[j], k).normalize(); Y.copy(up[i]).lerp(up[j], k); X.crossVectors(Y, Z).normalize(); Y.crossVectors(Z, X); return pts[i].clone().lerp(pts[j], k); };
-        if (wait > 0) wait -= dt; else { const i = Math.floor(s / ds) % N, mid = Math.floor(s / ds + N - 6) % N, slope = tan[mid].y; const want = ride.speed(mid); v += Math.max(-9 * dt, Math.min(9 * dt, (slope > .3 && pts[mid].y > 13 && pts[mid].x < -5 ? 4.5 : want) - v)); if (i > N - 26) v = Math.max(2.2, v - 16 * dt); const old = s; s = (s + v * dt) % (N * ds); if (s < old) { wait = 6; v = 1; } }
-        train.forEach((m, i) => { const o = look(s - i * 2.9 + 6); m.position.copy(o); m.quaternion.setFromRotationMatrix(basis.makeBasis(X, Y, Z)); });
+        const s = table.at(t); train.forEach((m, i) => ride(fair, s - i * 2.9 + 6, m));
       });
     } else if (b.kind === 'turbine') { const m = mesh(rotorKit(), g); m.position.set(0, 57, 2.8); const v = .8 + (b.seed || 0) * .35; tick(dt => { m.rotation.z -= dt * v; }); }
     else if (b.kind === 'mills') { const ms = [-28, 26].map((x, i) => { const m = mesh(sailKit(), g); m.position.set(x, 15.6, -17.4); m.rotation.x = -.06; m.rotation.z = i; return m; }); tick(dt => { ms[0].rotation.z -= dt * .7; ms[1].rotation.z -= dt * .58; }); }

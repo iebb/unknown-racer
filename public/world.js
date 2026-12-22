@@ -8,6 +8,9 @@ import { growTown } from './town.js';
 import { layNetwork, layPiers } from './network.js';
 import { layTransit, nameStops } from './transit.js';
 import { PIT, planPits, smooth } from './pits.js';
+import { earthworks, survey } from './ground.js';
+import { planPark } from './park.js';
+import { planKarting } from './kart.js';
 import { settleField } from './airfield.js';
 import { layWidth } from './width.js';
 import { layCountry } from './country.js';
@@ -21,16 +24,17 @@ export { PIT, smooth };
 const E = WIDTH / 2, TAU = Math.PI * 2;
 
 function hashPoints(P, C) {
-  const g = new Map(); P.forEach(p => { const k = Math.floor(p.x / C) * 65536 + Math.floor(p.y / C); g.has(k) ? g.get(k).push(p) : g.set(k, [p]); });
-  return (x, y, reach, fn) => { const a = Math.floor(x / C), b = Math.floor(y / C); for (let i = -reach; i <= reach; i++) for (let j = -reach; j <= reach; j++) { const l = g.get((a + i) * 65536 + b + j); if (l) for (const p of l) fn(p); } };
+  let a0 = 1e9, a1 = -1e9, b0 = 1e9, b1 = -1e9; for (const p of P) { const a = Math.floor(p.x / C), b = Math.floor(p.y / C); a0 = Math.min(a0, a); a1 = Math.max(a1, a); b0 = Math.min(b0, b); b1 = Math.max(b1, b); }
+  const wide = Math.max(0, b1 - b0 + 1), g = Array(Math.max(0, a1 - a0 + 1) * wide).fill(null); for (const p of P) { const k = (Math.floor(p.x / C) - a0) * wide + Math.floor(p.y / C) - b0; g[k] ? g[k].push(p) : g[k] = [p]; }
+  return (x, y, reach, fn) => { const a = Math.floor(x / C), b = Math.floor(y / C), i1 = Math.min(a + reach, a1), j0 = Math.max(b - reach, b0), j1 = Math.min(b + reach, b1); for (let i = Math.max(a - reach, a0); i <= i1; i++) for (let j = j0; j <= j1; j++) { const l = g[(i - a0) * wide + j - b0]; if (l) for (let k = 0; k < l.length; k++) fn(l[k]); } };
 }
 const cross = (a, b, c, d) => { const o = (p, q, r) => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x); return o(a, b, c) * o(a, b, d) < 0 && o(c, d, a) * o(c, d, b) < 0; };
 
 export function buildWorld(c) {
-  const P = c.points, n = P.length, L = c.length, r = rngFrom('world' + c.seed + c.world), near = hashPoints(P, 50);
+  const P = c.points, n = P.length, L = c.length, r = rngFrom('world' + c.seed + c.world), near = hashPoints(P, 50), CO = P.map(p => Math.cos(p.h)), SI = P.map(p => Math.sin(p.h));
   let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (const p of P) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); }
   const airfield = c.airfield ? settleField(c.airfield, P, rngFrom('airfield' + c.seed)) : null; if (airfield) { x0 = Math.min(x0, airfield.x0); x1 = Math.max(x1, airfield.x1); y0 = Math.min(y0, airfield.y0); y1 = Math.max(y1, airfield.y1); }
-  const nature = natureOf(c), pad = c.strait ? 300 : c.land === 'isle' && !airfield ? 330 : airfield ? (c.land === 'alpine' ? 430 : 260) : 210, box = { x0: x0 - pad, x1: x1 + pad, y0: y0 - pad, y1: y1 + pad };
+  const nature = natureOf(c), pad = c.strait ? 300 : c.land === 'isle' && !airfield ? 330 : airfield ? (c.land === 'alpine' ? 430 : 260) : c.world === 'country' ? 310 : 210, box = { x0: x0 - pad, x1: x1 + pad, y0: y0 - pad, y1: y1 + pad };
   P.forEach((p, i) => { p.i = i; p.place = c.pieces[p.piece].place; p.gz ??= p.z; p.rl = p.rr = 16; p.bury = false; });
   const hasTown = P.some(p => p.place === 'city'), partTown = hasTown && c.world !== 'street';
 
@@ -59,12 +63,13 @@ export function buildWorld(c) {
   let field = still, isle = () => 0, isles = 1; if (c.strait) {
     const { mode, W, runs, inward, mainland } = c.strait, G = 14, nx = Math.ceil((box.x1 - box.x0) / G) + 2, ny = Math.ceil((box.y1 - box.y0) / G) + 2, f = new Float32Array(nx * ny), own = new Uint8Array(nx * ny), M = runs.length, p0 = r() * TAU, land0 = Math.floor(r() * M), arc = runs.map(() => []);
     { const wet = new Set(runs.flatMap(q => Array.from({ length: q.k }, (_, j) => (q.i + j) % n))); let j = 0; for (let u = 0; u < n; u++) { const i = (runs[0].i + u) % n; while (j + 1 < M && (i - runs[0].i + n) % n >= (runs[j + 1].i - runs[0].i + n) % n) j++; if (!wet.has(i)) { P[i].isle = j; if (u % 2 === 0) arc[j].push(P[i]); } else P[i].isle = -1; } }
-    const inside = (x, y) => { let odd = false; for (let i = 0, j = n - 2; i < n; j = i, i += 2) { const p = P[i], q = P[j]; if (p.y > y !== q.y > y && x < (q.x - p.x) * (y - p.y) / (q.y - p.y) + p.x) odd = !odd; } return odd; }, mid = P[(runs[0].i + (runs[0].k >> 1)) % n], co = Math.cos(mid.h), si = Math.sin(mid.h), skirt = arc.map(() => 120 + r() * 60);
-    for (let j = 0, k = 0; j < ny; j++) for (let i = 0; i < nx; i++, k++) {
-      const x = box.x0 + i * G, y = box.y0 + j * G, wob = 12 * Math.sin(x * .013 + p0) * Math.cos(y * .011 - p0) + 6 * Math.sin((x - y) * .031 + p0), d = arc.map(a => { let m = 1e18; for (const p of a) { const e = sq(p.x - x) + sq(p.y - y); if (e < m) m = e; } return Math.sqrt(m); }); let a = 0; for (let q = 1; q < M; q++) if (d[q] < d[a]) a = q; own[k] = a; const inner = inside(x, y);
+    // where the lap crosses a line of cells, so that being inside it is a matter of counting
+    const across = y => { const l = []; for (let i = 0, j = n - 2; i < n; j = i, i += 2) { const p = P[i], q = P[j]; if (p.y > y !== q.y > y) l.push((q.x - p.x) * (y - p.y) / (q.y - p.y) + p.x); } return l; }, mid = P[(runs[0].i + (runs[0].k >> 1)) % n], co = Math.cos(mid.h), si = Math.sin(mid.h), skirt = arc.map(() => 120 + r() * 60);
+    const arcs = arc.map(a => Float64Array.from(a.flatMap(p => [p.x, p.y]))); for (let j = 0, k = 0; j < ny; j++) { const row = across(box.y0 + j * G); for (let i = 0; i < nx; i++, k++) {
+      const x = box.x0 + i * G, y = box.y0 + j * G, wob = 12 * Math.sin(x * .013 + p0) * Math.cos(y * .011 - p0) + 6 * Math.sin((x - y) * .031 + p0), d = arcs.map(a => { let m = 1e18; for (let q = 0; q < a.length; q += 2) { const u = a[q] - x, v = a[q + 1] - y, e = u * u + v * v; if (e < m) m = e; } return Math.sqrt(m); }); let a = 0; for (let q = 1; q < M; q++) if (d[q] < d[a]) a = q; own[k] = a; let inner = false; for (const v of row) if (x < v) inner = !inner;
       if (mode === 'bay') { const t = Math.abs((x - mid.x) * co + (y - mid.y) * si), v = (-(x - mid.x) * si + (y - mid.y) * co) * inward, e = Math.abs(v), mouth = W / 2 + Math.max(0, e - 12) * .5 - t, near2 = t < W / 2 && e < 60 ? 1e9 : d[0] - 46; let b = inner === v > 0 || e < 14 ? Math.min(mouth, near2) : -200; if (inner) b = Math.max(b, d[0] - 125); f[k] = b + (e < 40 ? wob * .2 : wob); }
       else { let d2 = 1e9; for (let q = 0; q < M; q++) if (q !== a) d2 = Math.min(d2, d[q]); let b = W / 2 - (d2 - d[a]) / 2; if (b < 0) b *= 1.7; b += wob * Math.min(1, d[a] / 120) * .5; if (!(mainland && a === land0 && !inner)) b = Math.max(b, d[a] - skirt[a] * (inner ? .75 : 1) + wob); f[k] = b; }
-    }
+    } }
     if (mode === 'bay') { // only water that reaches the bridge belongs to the bay
       const k0 = Math.round((mid.y - box.y0) / G) * nx + Math.round((mid.x - box.x0) / G), seen = new Uint8Array(nx * ny), todo = [k0]; seen[k0] = 1; while (todo.length) { const k = todo.pop(), i = k % nx; for (const q of [i ? k - 1 : -1, i < nx - 1 ? k + 1 : -1, k - nx, k + nx]) if (q >= 0 && q < f.length && !seen[q] && f[q] > 0) { seen[q] = 1; todo.push(q); } } for (let k = 0; k < f.length; k++) if (f[k] > 0 && !seen[k]) f[k] = -40;
     }
@@ -102,7 +107,8 @@ export function buildWorld(c) {
   const land = (x, y, raw) => {
     let W = 0, H = 0, d2 = 1e9, cap = 1e9, who = null;
     near(x, y, 3, p => { const q = sq(p.x - x) + sq(p.y - y), w = 1 / sq(q + 40); W += w; H += w * p.gz; if (q < d2) { d2 = q; who = p; }
-      const reach = p.pit ? (pitSide(p, x, y) ? Math.max(32, p.pit.edge + 4) : 32) : 8 + ((y - p.y) * Math.cos(p.h) - (x - p.x) * Math.sin(p.h) > 0 ? p.rl : p.rr); if (!raw && q < reach * reach) cap = Math.min(cap, p.z - .95); });
+      if (raw || q >= sq(p.pit ? Math.max(32, p.pit.edge + 4) : 8 + Math.max(p.rl, p.rr))) return;      // most points are too far away to care on which side of them this is
+      const reach = p.pit ? (pitSide(p, x, y) ? Math.max(32, p.pit.edge + 4) : 32) : 8 + ((y - p.y) * CO[p.i] - (x - p.x) * SI[p.i] > 0 ? p.rl : p.rr); if (q < reach * reach) cap = Math.min(cap, p.z - .95); });
     // An airfield is level from fence to fence; the country only starts to roll some way outside it.
     if (airfield) { const f = airfield.far(x, y); return { z: -.1 + smooth(90, 420, f) * (5 * Math.sin(x * .0041 + dirA) + 4 * Math.sin(y * .0047 - dirA) + 2.5 * Math.sin((x + y) * .009)) + ridge(x, y) * smooth(60, 300, f), d: W ? Math.sqrt(d2) : 200, city: 0 }; }
     if (who?.bury) cap = 1e9; const wild = c.base(x, y); const city = isCity(x, y) ? 1 : 0; if (!W) return { z: wild + hump(x, y, 200) * (1 - city) + ridge(x, y) * (1 - city * .97) + spurAt(x, y), d: 200, city };
@@ -117,8 +123,8 @@ export function buildWorld(c) {
   if (river?.sideOf && partTown) settleBank(river.sideOf);
   const wet = river && hashPoints(river.arms.flat(), 60), edge = river ? river.width / 2 : 0;
   const foot = d => (d <= 0 ? 0 : d < 36 ? d * d / 72 : d - 18);
-  let tilt = null; const height = (x, y, raw) => { const e = height0(x, y, raw); if (tilt && !raw) e.z = tilt(x, y, e); return e; };       // country roads shape the ground they lie on
-  const height0 = (x, y, raw) => {
+  const works = earthworks(box); let tilt = null; const height = (x, y, raw) => { const e = height0(x, y, raw); if (tilt && !raw) e.z = tilt(x, y, e); return e; };       // country roads shape the ground they lie on
+  const height0 = (x, y, raw) => works.shape(x, y, bare(x, y, raw)), bare = (x, y, raw) => {
     const e = land(x, y, raw); e.water = 200;
     if (shore) { const b = beyond(x, y), g = lobe ? swellAt(x, y) : 0, soft = softAt(x, y), in2 = Math.max(0, -b), t = Math.min(1, g / 45); e.water = edge + in2; if (g > 1) e.z = Math.min(e.z, sea + 1.5 + .5 * Math.sin(x * .05) * Math.sin(y * .043) + foot(in2 - g) * (2.1 - 1.3 * t));
       // a wild shore slopes gently into the water; in towns, bays and harbours it drops off at once
@@ -126,6 +132,8 @@ export function buildWorld(c) {
     if (!wet) return e; let W = 0, Z = 0, d = 1e9; wet(x, y, 2, q => { const a = sq(q.x - x) + sq(q.y - y), w = 1 / sq(a + 20); W += w; Z += w * q.z; d = Math.min(d, Math.sqrt(a) - q.w); });
     if (W) { d = Math.max(-edge, d - 2); e.water = Math.min(e.water, edge + d); e.z = Math.min(e.z, Z / W - 2.6 + Math.max(0, d) * .62); } return e;
   };
+  /** height(x, y).water for a tenth of the work: how far the water is, without asking how high the land lies. */
+  height.water = (x, y) => { const v = shore ? edge + Math.max(0, -beyond(x, y)) : 200; if (!wet) return v; let d = 1e9; wet(x, y, 2, q => { d = Math.min(d, Math.sqrt(sq(q.x - x) + sq(q.y - y)) - q.w); }); return d < 1e9 ? Math.min(v, edge + Math.max(-edge, d - 2)) : v; };
 
   // ---- bridges wherever the ground falls away; tunnels where the road dives under itself or a name asks for one
   for (const p of P) { const nx = -Math.sin(p.h) * 8, ny = Math.cos(p.h) * 8; p.drop = p.z - Math.min(height(p.x, p.y).z, height(p.x + nx, p.y + ny).z, height(p.x - nx, p.y - ny).z); p.bridge = false; p.tunnel = false; }
@@ -146,7 +154,7 @@ export function buildWorld(c) {
   // ---- barriers. Tight between buildings and on structures. In the country they stand back behind run-off that grows with
   // the speed a car carries into the corner: 12 m or so at a slow one, up to 70 m where a long straight ends.
   layWidth(c, airfield, most); const reach = (p, s, o) => (p.k * s > 1e-4 ? Math.min(o, Math.max(.86 / Math.abs(p.k), Math.min(p.e + .25, .95 / Math.abs(p.k)))) : o), room = P.map(() => [999, 999]), want = P.map(p => { const g = p.piece === 0 ? 9 : p.v > 62 ? 12 + Math.min(10, (p.v - 62) * .5) : 12; return [g, g]; });
-  for (let i = 0; i < n; i++) for (let j = 0; j < n; j += 2) { const p = P[i], q = P[j], dx = q.x - p.x, dy = q.y - p.y; if (Math.abs(dx) > 170 || Math.abs(dy) > 170 || Math.abs(p.z - q.z) > 6) continue; const a = Math.abs(p.s - q.s); if (Math.min(a, L - a) < 64) continue; const d = Math.hypot(dx, dy) / 2 - 1.3, k = -dx * Math.sin(p.h) + dy * Math.cos(p.h) > 0 ? 0 : 1; room[i][k] = Math.min(room[i][k], d); }
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j += 2) { const p = P[i], q = P[j], dx = q.x - p.x, dy = q.y - p.y; if (Math.abs(dx) > 170 || Math.abs(dy) > 170 || Math.abs(p.z - q.z) > 6) continue; const a = Math.abs(p.s - q.s); if (Math.min(a, L - a) < 64) continue; const d = Math.hypot(dx, dy) / 2 - 1.3, k = -dx * SI[i] + dy * CO[i] > 0 ? 0 : 1; room[i][k] = Math.min(room[i][k], d); }
   for (const q of c.pieces) { if (q.type !== 'bend' || q.place === 'oval') continue; const own = P.filter(p => p.piece === q.id); let v0 = 0, v1 = 99; for (let j = -45; j < 0; j++) v0 = Math.max(v0, P[(own[0].i + j + n) % n].v); for (const p of own) v1 = Math.min(v1, p.v);
     const deep = Math.max(13, Math.min(70, 11 + (v0 * v0 - .62 * v1 * v1) / 118)); for (let j = -5; j < own.length + 8; j++) { const p = P[(own[0].i + j + n) % n], t = own[Math.max(0, Math.min(own.length - 1, j))], side2 = Math.abs(t.k) > 1e-4 ? t.k : q.ang; if (p.piece === 0 && p.pit) continue; const k = side2 > 0 ? 1 : 0; want[p.i][k] = Math.max(want[p.i][k], deep); } }
   P.forEach((p, i) => {
@@ -186,7 +194,9 @@ export function buildWorld(c) {
   town = growTown({ c, airfield, r: rngFrom('town' + c.seed + c.world), E, box, near, height, isCity, rail: { gap: network.gap }, network, plan: t => layTransit({ c, r: rngFrom('transit' + c.seed + c.world), box, height, network, waterEdge, ...t }), waterEdge, river, isle, isles, beyond: shore && form !== 'lake' ? beyond : null, wild: softAt });
   const port2 = town.marks.find(b => b.kind === 'airport'); if (port2) runways.push({ x: port2.x + Math.sin(port2.rot) * -50, y: port2.y + Math.cos(port2.rot) * 50, h: port2.rot, len: 600, w: 34, z: port2.z + .3, own: true });
   const onRunway = (x, y, m) => runways.some(q => { const u = (x - q.x) * Math.cos(q.h) + (y - q.y) * Math.sin(q.h), v = -(x - q.x) * Math.sin(q.h) + (y - q.y) * Math.cos(q.h); return Math.abs(u) < q.len / 2 + m && Math.abs(v) < q.w / 2 + m; }), clear0 = town.clear, taken2 = []; town.clear = (x, y, m) => clear0(x, y, m) && !onRunway(x, y, m) && !(airfield && airfield.paved(x, y, m)) && !taken2.some(q => Math.abs(q.x - x) < q.r + m && Math.abs(q.y - y) < q.r + m);
-  const free = (x, y, d) => { let ok = true; near(x, y, 2, p => { const u = (y - p.y) * Math.cos(p.h) - (x - p.x) * Math.sin(p.h); if (Math.hypot(p.x - x, p.y - y) < Math.max(d + (p.pit || p.place === 'highway' ? 12 : 0), pitSide(p, x, y) ? p.pit.edge + 7 : (u > 0 ? p.rl : p.rr) + 7)) ok = false; }); return ok && overhead(x, y) > 9; };
+  const free = (x, y, d) => { let ok = true; near(x, y, 2, p => { if (!ok) return; const u = (y - p.y) * CO[p.i] - (x - p.x) * SI[p.i]; if (Math.hypot(p.x - x, p.y - y) < Math.max(d + (p.pit || p.place === 'highway' ? 12 : 0), pitSide(p, x, y) ? p.pit.edge + 7 : (u > 0 ? p.rl : p.rr) + 7)) ok = false; }); return ok && overhead(x, y) > 9; };
+  // ---- a theme park all round the circuit, or a karting track beside the paddock: before anyone else builds in the country
+  { const site = survey({ c, box, near, height, town, taken2, overhead, waterEdge, side, isCity, works, network }), park = planPark(site), karting = planKarting(site, park); Object.assign(town, { park, karting, theme: park ? 'park' : null }); }
   // ---- villages and country roads, wherever there is open land outside the city
   const country = layCountry({ c, E, box, height, isCity, town, rail, freeway, network: typeof network === 'object' ? network : null, waterEdge, river, isle, isles, side, airfield, runways, form, sea: shore ? sea : null });
   const lanes = layLanes(country, { c, box, height: height0, town, rail, freeway, waterEdge, sea: shore ? sea : null, river, airfield, isCity }); tilt = lanes.tilt;
@@ -208,7 +218,7 @@ export function buildWorld(c) {
   const lane0 = (x, y) => P.some(p => Math.hypot(p.x - x, p.y - y) < 22);
   // ---- a promenade along the water's edge wherever the town reaches it: the 5 m contour, walked both ways from random starts
   const quays = []; if (hasTown && (shore || river)) {
-    const qr = rngFrom('quay' + c.seed), wide = (x, y) => height(x, y).water - waterEdge, been = new Set(), key = (x, y) => `${Math.floor(x / 9)},${Math.floor(y / 9)}`, good = (x, y) => x > box.x0 + 14 && x < box.x1 - 14 && y > box.y0 + 14 && y < box.y1 - 14 && isCity(x, y) && free(x, y, 17) && overhead(x, y) > 9 && !town.decks.some(d => d.pts.some(q => Math.abs(q[0] - x) < 11 && Math.abs(q[1] - y) < 11)) && !town.marks.some(m => m.kind === 'port' && Math.hypot(m.x - x, m.y - y) < 78) && !town.streets.some(s => s.pts.some(q => Math.abs(q[0] - x) < 9.5 && Math.abs(q[1] - y) < 9.5));
+    const qr = rngFrom('quay' + c.seed), wide = (x, y) => height.water(x, y) - waterEdge, been = new Set(), key = (x, y) => `${Math.floor(x / 9)},${Math.floor(y / 9)}`, good = (x, y) => x > box.x0 + 14 && x < box.x1 - 14 && y > box.y0 + 14 && y < box.y1 - 14 && isCity(x, y) && free(x, y, 17) && overhead(x, y) > 9 && !town.decks.some(d => d.pts.some(q => Math.abs(q[0] - x) < 11 && Math.abs(q[1] - y) < 11)) && !town.marks.some(m => m.kind === 'port' && Math.hypot(m.x - x, m.y - y) < 78) && !town.streets.some(s => s.pts.some(q => Math.abs(q[0] - x) < 9.5 && Math.abs(q[1] - y) < 9.5));
     const step = (x, y, s) => { const gx = wide(x + 4, y) - wide(x - 4, y), gy = wide(x, y + 4) - wide(x, y - 4), l = Math.hypot(gx, gy) || 1; x += -gy / l * 5 * s; y += gx / l * 5 * s; for (let k = 0; k < 2; k++) { const e = wide(x, y) - 5, u = wide(x + 3, y) - wide(x - 3, y), v = wide(x, y + 3) - wide(x, y - 3), m = Math.hypot(u, v) || 1; x -= u / m * e * .8; y -= v / m * e * .8; } return [x, y]; };
     for (let k = 0; k < 3000 && quays.length < 14; k++) { let x = box.x0 + qr() * (box.x1 - box.x0), y = box.y0 + qr() * (box.y1 - box.y0); if (Math.abs(wide(x, y) - 5) > 2 || been.has(key(x, y)) || !good(x, y)) continue; const arms = [1, -1].map(s => { const out = []; let u = x, v = y; for (let q = 0; q < 260; q++) { [u, v] = step(u, v, s); if (Math.abs(wide(u, v) - 5) > 2.5 || !good(u, v) || (q > 3 && been.has(key(u, v)))) break; out.push([u, v]); if (q > 3) been.add(key(...out[q - 4])); } return out; }); for (const [u, v] of [[x, y], ...arms.flat()]) been.add(key(u, v)); const pts = [...arms[1].reverse(), [x, y], ...arms[0]]; if (pts.length < 9) continue; for (const q of pts) q[2] = Math.max(height(q[0], q[1]).z, shore ? 1.2 : -1e9) + .35; for (let t = 0; t < 12; t++) for (let i = 1; i < pts.length - 1; i++) pts[i][2] = Math.max(pts[i][2], (pts[i - 1][2] + pts[i + 1][2]) / 2 - .02) * .5 + (pts[i - 1][2] + pts[i + 1][2]) / 4; quays.push(pts.reverse()); for (const q of pts) taken2.push({ x: q[0], y: q[1], r: 4 }); }
   }

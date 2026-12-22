@@ -16,6 +16,8 @@ export function createMinimap(c) {
   for (const d of w.decks || []) way(d.pts, d.ramp ? 7 : d.w || 9, '#ffffff', 4);
   for (const v of w.villages || []) for (const b of v.lots) block(b, '#c6c1b2');
   for (const b of w.lots || []) block(b, '#c6c1b2'); for (const b of w.marks || []) block(b, '#b9b39f');
+  if (w.park) { const K = w.park, lake = K.rides.find(b => b.kind === 'lake'); for (const b of K.rides) if (!w.marks.includes(b)) block(b, b.kind === 'parking' ? '#cfcbbd' : b === lake ? '#7ab8d6' : '#e3b9c9'); for (const q of K.paths) way(q, 4.6, '#f2e3b8', 2); if (K.road) way(K.road, 6, '#ffffff', 2); for (const [line, color] of [[K.coaster, '#d9553f'], [K.mono, '#6f8fd0']]) if (line) way([...line.pts, line.pts[0]], 3.4, color, 4); for (const l of K.bridges) way([l.a, l.b], 4.6, '#f2e3b8', 4); }
+  if (w.karting) { const K = w.karting; block(K.plot, '#c9d8a4'); way(K.road, 6, '#ffffff', 2); way([...K.line, K.line[0]], 9, '#6b7376', 4); }
   const net = w.network || { rails: [], roads: [], decks: [] }, hue = n => '#' + n.toString(16).padStart(6, '0'); for (const l of net.roads) way(l.pts, 15, '#f0d08a', 5); for (const d of net.decks) way(d.pts, 6, '#f0d08a', 5); for (const l of net.rails) way(l.pts, 4.5, '#6f7b78', 6, [9, 6]);
   for (const l of w.transit?.lines || []) if (l.pts) way(l.pts, l.kind === 'tram' ? 2.6 : 3.4, hue(l.color), l.kind === 'tram' ? 3 : 7);
 
