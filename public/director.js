@@ -6,7 +6,7 @@
 import { rngFrom } from './generator.js';
 import { RATE } from './replay.js';
 import { findPlaces, createCameras, ROOF } from './tvcams.js';
-import { fences } from './lookout.js';
+import { fences, behindBanner } from './lookout.js';
 
 export const SHORTEST = 3; const S = 4, LONGEST = 8, clamp = (a, lo, hi) => Math.max(lo, Math.min(hi, a));
 
@@ -61,7 +61,7 @@ export function createFilmPlan(tape, look, { what = 'short', seconds = 60, mount
   const used = new Map(), aired = { all: 0 }, log = [], T = {}, V = {};
   /** What the car is on paper during a shot: where it is four times a second. */
   const steps = (a, b) => { const m = Math.max(2, Math.round((b - a) * S)); return Array.from({ length: m + 1 }, (_, j) => a + (b - a) * j / m); };
-  const seenFrom = (q, k, t) => (tape.spot(k, t, T) ? look.clear(q.x, q.y, q.z, T.x, T.y, T.z + ROOF) : true);
+  const seenFrom = (q, k, t) => (tape.spot(k, t, T) ? look.clear(q.x, q.y, q.z, T.x, T.y, T.z + ROOF) && !behindBanner(c, q.x, q.y, q.z, T.x, T.y, T.z + ROOF) : true);
   const share = kind => (kind === 'roof' ? 'mast' : kind);
   /** Marks for variety: what has been on too rarely gains, what was on just now loses. */
   function taste(kind, prev) { const s = share(kind), rare = SHARE[s] - (aired[s] || 0) / Math.max(20, aired.all); return clamp(rare * 2.2, -.6, .45) - (prev && share(prev.cam) === s ? (s === 'mast' ? .12 : .75) : 0) - (log.at(-2) && share(log.at(-2).cam) === s && s !== 'mast' ? .3 : 0) + r() * .14; }
