@@ -6,8 +6,8 @@ Random closed-loop race circuits, stitched together from famous real corners and
 
 - Nearly 2,000 corners and straights to draw from, always joined into a lap that closes, with 2 corners (two hairpins, like AVUS) to 50
 - Street, semi-street and countryside circuits; rivers with tributaries, forks and deltas, coasts, bays, islands, lakes and mountains
-- Seventeen settings modelled on real circuits, each with its own land, plants, light, houses and place names: desert, seaside dunes, deep forest, royal park, golden hills, high plateau, tropics, cypress hills, autumn woods, mountains and a river island; a city park with a lake, a harbour on a hillside, a walled old town, a neon strip, a marina at night and a lagoon
-- Road width as on the real thing: 8 to 15 m from street to street, 10 to 12 m on a classic circuit, up to 26 m down a runway
+- Pick the kind of circuit and the terrain separately. Seventeen landscapes and cities modelled on real circuits, each with its own land, plants, light, houses and place names: desert, seaside dunes, deep forest, royal park, golden hills, high plateau, tropics, cypress hills, autumn woods, a river island and high mountains; a city park with a lake, a harbour on a hillside, a walled old town, a neon strip, a marina at night and a lagoon
+- Road width as on the real thing: 8 to 15 m from street to street, 10 to 12 m on a classic circuit, and the full 45 m of concrete down an airfield's runway
 - Old airfields: runways, perimeter road and hangars come first, the lap is laid out on them, as at Silverstone
 - Cities with one connected street network, traffic, freeways, trains, ferries, a business district and a waterfront
 - Races against up to 19 computer drivers at four levels, with starting lights, pit stops, slipstream and a result table

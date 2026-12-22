@@ -18,9 +18,12 @@ export function planPits(c, r) {
   const own = q => P.filter(p => p.piece === q.id), dry = q => own(q).every(p => !p.span && !p.sub), keen = r(), wish = [r(), r(), r()];
   const holds = (q, s) => q.ang * s > .45 && q.ang * s < 2.4 && q.len < 170 && q.place !== 'oval' && dry(q) && own(q).every(p => p.k * s < 1 / (20.4 + D));
 
+  // on a runway the road narrows towards the corners at either end: the lane leaves and joins where it still has its full width
+  let lo = 0, hi = len; if (c.wideStart) { const full = own(home).filter(p => p.e > E - .6).map(at); lo = Math.max(0, Math.min(...full) - 8); hi = Math.min(len, Math.max(...full) + 8); }
   const plan = (side, inn, out, island, flick) => {
+    if (c.wideStart && (inn || out)) return null;
     const target = island ? ISLAND : LANE, ease = island ? 92 : 56, H0 = Math.min(island ? 230 : 300, Math.max(170, len * .42)); let g0, g1, from, to;
-    const lead = inn ? ease + 6 : flick ? 164 : 78, tail = out ? ease + 8 : 78;
+    const lead = inn ? ease + 6 : (flick ? 164 : 78) + lo, tail = out ? ease + 8 : 78 + len - hi;
     if (out) { g1 = len - tail; g0 = Math.max(lead, g1 - H0); } else { g0 = lead; g1 = Math.min(len - tail - 12, g0 + H0); } if (g1 - g0 < 96) return null;
     from = inn ? -last.len - 62 : g0 - (flick ? 150 : 64); to = out ? len + first.len + 76 : g1 + 64;
     const off = u => {
@@ -43,6 +46,7 @@ export function planPits(c, r) {
   const spa = -Math.sign(first.ang); if (!city && wish[1] > .55 && first.len < 230 && Math.abs(first.ang) > .5 && after.len > 130 && after.place !== 'highway' && !c.crossings && own(first).every(p => p.k * spa < 1 / 34 && P.every(q => arc(p, q) < 420 || Math.hypot(q.x - p.x, q.y - p.y) > 78))) tries.unshift([spa, false, true, false, false]);
   tries.sort((a, b) => (b[0] === inner) - (a[0] === inner)); tries.push([inner, false, false, false, false], [-inner, false, false, false, false]);
   for (const t of tries) if ((best = plan(...t))) break;
+  if (!best && c.wideStart) return null;
   if (!best) { const g0 = 78, g1 = Math.max(g0 + 60, Math.min(len - 90, g0 + 220)); best = { side: inner, g0, g1, from: 14, to: g1 + 64, target: LANE, yard: 0, off: u => IN + (LANE - IN) * (smooth(14, 78, u) - smooth(g1, g1 + 64, u)), lane: P.filter(p => { const u = at(p); return u >= 14 && u <= g1 + 64; }) }; }
 
   for (const p of P) p.pit = null; const { side, g0, g1, from, off, target, island } = best, q = best.lane.map(p => { const u = at(p), o = off(u); return { p, u, o, x: p.x - Math.sin(p.h) * side * o, y: p.y + Math.cos(p.h) * side * o }; });
