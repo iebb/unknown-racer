@@ -1,7 +1,7 @@
 // Which sights a place gets and where they stand: iron towers, opera houses and temples in the towns, lighthouses, ruined abbeys and
 // ski jumps in the country. They are placed last, into a town that is already built: a landmark takes a plot on a street or beside the
 // lap and the few houses on it make way, so streets and all other buildings stay as they were. No rendering here; the models are in
-// monuments.js and countrysights.js and sightkit.js draws them.
+// monuments.js and countrysights.js, and sightstage.js stands them on their plots.
 import { Exact as Math, sq } from './exact.js';
 import { rngFrom } from './generator.js';
 
