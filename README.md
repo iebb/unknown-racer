@@ -13,7 +13,8 @@ Random closed-loop race circuits, stitched together from famous real corners and
 - Out in the country: small towns joined by roads to stations, airports and the circuit gates, a karting track beside some circuits, and at others an amusement park that spreads around the whole lap
 - Landmarks of all kinds in town and in the country, from an opera house and a pagoda to an aqueduct and a ski jump
 - Races against up to 19 computer drivers at four levels, with starting lights, slipstream and a result table
-- Pit stops with a crew of 17 that changes all four wheels; a race can ask for one, two or three of them
+- Pit stops with a crew of 18 that changes all four wheels, and the nose when it is bent, filmed by a pit camera; a race can ask for one, two or three stops
+- Time penalties are served at the next pit stop before anybody touches the car, or added at the finish
 - Breakdowns and crashes bring out yellow flags, a virtual safety car or the real one, and passing behind it costs 5 seconds
 - Time trial against the ghost of your own best lap
 - A tyre display that shows wear, warmth and damage part by part, with damage from none to severe, where a big crash ends the race
