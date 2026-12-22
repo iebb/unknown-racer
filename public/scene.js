@@ -11,7 +11,7 @@ import { palaceKit } from './landmarks.js';
 import { nightify, lightMap } from './night.js';
 import { buildHorizon } from './horizon.js';
 import { buildRoadside } from './roadside.js';
-import { createAds } from './ads.js';
+import { createAds } from './hoardings.js';
 import { fillPockets } from './pockets.js';
 import { drawCountry, paintCountry, bedRoads } from './village.js';
 import { helipadKit } from './skyline.js';

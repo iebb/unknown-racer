@@ -1,6 +1,7 @@
 // Two advertisers that really exist, eSIM.GG and NekokoLPA, hidden among the invented ones: each has one hoarding somewhere on the lap,
 // on a flat roof or in a field at the end of a straight, and now and then a light box in a tram shelter or the sign of a hotel. All of it
-// shines after dark. The other light boxes and hotel signs get a poster or a name of their own.
+// shines after dark. The other light boxes and hotel signs get a poster or a name of their own. (No file here is called "ads": blockers would stop it, and
+// the whole page with it.)
 import * as THREE from 'three';
 import { merge, SPONSORS } from './props.js';
 
@@ -12,7 +13,7 @@ const BLUE = '#1f7bf0', INK = '#0e1230';
 
 const logos = {}; let ready = null;
 /** The logos, fetched once. Sheets drawn before they are here are drawn again when they come. */
-const fetchLogos = () => ready ||= Promise.all([['esim', 'esim-gg.svg'], ['lpa', 'nekokolpa.png']].map(([k, file]) => new Promise(ok => { const i = new Image(); i.onload = () => { logos[k] = i; ok(); }; i.onerror = () => ok(); i.src = new URL(`./ads/${file}`, import.meta.url).href; })));
+const fetchLogos = () => ready ||= Promise.all([['esim', 'esim-gg.svg'], ['lpa', 'nekokolpa.png']].map(([k, file]) => new Promise(ok => { const i = new Image(); i.onload = () => { logos[k] = i; ok(); }; i.onerror = () => ok(); i.src = new URL(`./logos/${file}`, import.meta.url).href; })));
 
 function drawSheet(g) {
   const cell = (k, fn) => { const [x, y, w, h] = AT[k]; g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip(); g.translate(x, y); fn(w, h); g.restore(); }, text = (t, x, y, font, color, wide, align = 'center') => { g.font = font; g.fillStyle = color; g.textAlign = align; g.textBaseline = 'middle'; g.fillText(t, x, y, wide); };
