@@ -5,6 +5,7 @@
 //      figure of eight, which crosses itself once on an overpass or through a tunnel), and
 //   2. the lengths of the straights between them are solved so the lap ends where it began.
 // The running order is then searched until no part of the road touches another.
+import { Exact as Math, sq } from './exact.js';
 
 export const WIDTH = 15;                 // road width, metres
 const CLEAR = 50, CELL = 52, COARSE = 6; // spacing goal, spatial hash cell, coarse stride (samples)
@@ -105,7 +106,10 @@ function choosePieces(db, r, o, eight) {
   if (town === N) for (let tries = 0; tries < 400; tries++) {
     const sign = r() < .6 ? -1 : 1, goal = eight ? 0 : sign * TAU, out = []; let sum = 0;
     while (out.length < N - 1) { const a = blockTurn(r, r() < .5 + .5 * Math.max(-.8, Math.min(.8, (goal * (out.length + 2) / N - sum) / 2.2)) ? 1 : -1, loose); out.push(corner(a)); sum += a; }
-    const need = goal - sum; if (Math.abs(need) < 38 * RAD || Math.abs(need) > 118 * RAD) continue; out.push(corner(need)); return { bends: out, sign, error: 0, eight };
+    const need = goal - sum; if (Math.abs(need) < 38 * RAD || Math.abs(need) > 118 * RAD) continue; out.push(corner(need));
+    // Real street races put the pits on the inside, so the corners at both ends of the pit straight turn with the lap and are open enough for a lane beside them.
+    const way = Math.sign(out.reduce((a, e) => a + Math.sign(e.ang), 0)) || 1, fit = out.map((e, i) => [e, i]).filter(([e]) => e.ang * way > 48 * RAD && e.ang * way < 122 * RAD).sort(() => r() - .5).slice(0, 3); for (const [e, i] of fit) { out[i] = streetCorner(e.ang, 23 + r() * 9, db.step); out[i].ends = way; }
+    return { bends: out, sign, error: 0, eight, pits: fit.length > 1 && r() < .88 };
   }
   const byCat = new Map();
   for (const e of db.bends) if (e.usable && o.cats.includes(e.cat)) {
@@ -156,6 +160,7 @@ function evaluate(S, order, full) {
   const miss = solveGaps(ux, uy, gaps.goal, gaps.lo, gaps.hi, Dx, Dy, L);
   let cost = miss > 1e-6 ? 40 + miss * .5 : 0;
   if (S.tilke) { const a = bends[order[0]].src, b = S.slam > 0 && bends[order[S.slam]].src; if (a.rmin > 55 || Math.abs(a.ang) < 60 * RAD) cost += 5; if (b && !KIND.hairpin(b)) cost += 5; }
+  if (S.pits) { for (const k of [0, n - 1]) if (!bends[order[k]].src.ends) cost += 4; cost += Math.max(0, 112 - L[1]) / 24 + Math.max(0, 104 - L[n - 1]) / 24; }
   if (S.partTown && bends[order[0]].src.plain && bends[order[n - 1]].src.plain) cost += 5;      // the pit straight stays outside the town
   const px = S.px, py = S.py, own = S.own; let m = 0, x = 0, y = 0; const stride = COARSE * S.step;
   for (let i = 0; i < n; i++) {
@@ -201,7 +206,9 @@ function settle(db, r, chosen, o) {
     return { src: e, dk, ang: dk.reduce((a, b) => a + b, 0), dx: shape.x[shape.n], dy: shape.y[shape.n], shape };
   });
   const pool = db.straights.filter(s => o.cats.includes(s.cat)), all = pool.length > 8 ? pool : db.straights;
-  const grid = all.filter(s => s.len >= 480 && s.len <= 1250), others = all.filter(s => s.len >= 260 && s.len <= 900);
+  // street races: Las Vegas and Monaco start on a short straight, Baku's runs flat out for two kilometres
+  const span = o.world !== 'street' ? [480, 1250] : [[420, 640], [480, 1250], [480, 1250], [1150, 2100]][Math.floor(r() * 4)];
+  const grid = all.filter(s => s.len >= span[0] && s.len <= span[1]), others = all.filter(s => s.len >= 260 && s.len <= 900);
   const main = pickNamed(r, grid.length ? grid : db.straights.filter(s => s.len >= 480 && s.len <= 1250));
   const extra = []; const want = n >= 10 ? 1 + Math.floor(r() * 3) : 1;
   while (extra.length < want && others.length) { const s = pickNamed(r, others); if (s === main || extra.includes(s)) break; extra.push(s); }
@@ -216,7 +223,7 @@ function settle(db, r, chosen, o) {
     if (s) { goal.push(s.len); lo.push(s.len); hi.push(s.len); }
     else { goal.push(o.world === 'street' ? 60 + r() * 150 : 45 + r() * 90); lo.push(24); hi.push(620); }
   }
-  const samples = 4000, S = { bends, partTown: bends.some(b => b.src.plain) && !bends.every(b => b.src.plain), slam, tilke: o.style === 'tilke', eight: chosen.eight, step: db.step, gaps: { goal, lo, hi }, px: new Float64Array(samples), py: new Float64Array(samples), own: new Int32Array(samples),
+  const samples = 4000, S = { bends, partTown: bends.some(b => b.src.plain) && !bends.every(b => b.src.plain), slam, tilke: o.style === 'tilke', eight: chosen.eight, pits: chosen.pits, step: db.step, gaps: { goal, lo, hi }, px: new Float64Array(samples), py: new Float64Array(samples), own: new Int32Array(samples),
     buf: { ux: new Float64Array(n), uy: new Float64Array(n), L: new Float64Array(n), hx: new Float64Array(n) } };
   // Moves keep the town in one piece: corners trade places within their own kind, or the whole pattern turns by one.
   const plain = i => !!bends[i].src.plain; let order = [...Array(n).keys()].sort((a, b) => plain(a) - plain(b)), cost = evaluate(S, order), best = cost, stale = 0;
@@ -253,7 +260,7 @@ function lay(sol, r, o) {
     const src = sol.at.get(i), L = sol.L[i], id0 = pieces.length, s0 = s, before = place((i + n - 1) % n), after = place(i);
     const urban = (before === 'city') + (after === 'city'), motor = i > 0 && L > 240 && o.world !== 'country' && r() < [.4, .6, .12][urban];
     // Bow: limited to 13 m sideways and to a radius a driver would still call a straight.
-    const snake = L > 200 && r() < .35, tight = i === 0 ? 1 / 900 : 1 / 480, amp = (r() < .5 ? -1 : 1) * (.45 + .55 * r()) * Math.min(i === 0 ? 7 : 13, tight * L * L / (snake ? 62 : 19.8));
+    const snake = L > 200 && r() < .35 && !(i === 0 && o.world === 'street'), swing = i === 0 && o.world === 'street' && L < 900 && r() < .4, tight = swing ? 1 / 400 : i === 0 ? 1 / 900 : 1 / 480, amp = (r() < .5 ? -1 : 1) * (.45 + .55 * r()) * Math.min(swing ? 24 : i === 0 ? 7 : 13, tight * L * L / (snake ? 62 : 19.8));
     const q = bowed(L, L > 70 ? amp : 0, snake), c = Math.cos(h), z = Math.sin(h), x0 = x, y0 = y, m = q.length - 1;
     const W = q.map(([u, v]) => [x0 + c * u - z * v, y0 + z * u + c * v]), dir = W.slice(1).map((w, j) => Math.atan2(w[1] - W[j][1], w[0] - W[j][0])), turn = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
     for (let j = 0; j < m; j++) {
@@ -331,7 +338,7 @@ function strait(P, L, pieces, r, mode, ease2 = 1) {
   if (mode === 'bay') for (const q of sites) {
     const m = at(q.i + (k >> 1)), co = Math.cos(m.h), si = Math.sin(m.h), inward = inside(m.x - si * 12, m.y + co * 12) ? 1 : -1; let ok = true, room = 1e9;
     for (let j = 0; j < n && ok; j += 2) { const f = (j - q.i + n) % n; if (f < k + 6 || f > n - 7) continue; const p = P[j], t = Math.abs((p.x - m.x) * co + (p.y - m.y) * si), v = (-(p.x - m.x) * si + (p.y - m.y) * co) * inward; if (t < W / 2 + 70 && v < -25 || t < W / 2 && v > -25 && v < 210) ok = false; } if (!ok) continue;
-    let deep = 0; for (let u = 150; u < 900; u += 40) for (const o of [-240, -120, 0, 120, 240]) { const x = m.x - si * inward * u + co * o, y = m.y + co * inward * u + si * o; let d = 1e9; for (let j = 0; j < n; j += 6) d = Math.min(d, (P[j].x - x) ** 2 + (P[j].y - y) ** 2); if (d > 150 * 150 && inside(x, y)) deep++; } if (deep < 5) continue;
+    let deep = 0; for (let u = 150; u < 900; u += 40) for (const o of [-240, -120, 0, 120, 240]) { const x = m.x - si * inward * u + co * o, y = m.y + co * inward * u + si * o; let d = 1e9; for (let j = 0; j < n; j += 6) d = Math.min(d, sq(P[j].x - x) + sq(P[j].y - y)); if (d > 150 * 150 && inside(x, y)) deep++; } if (deep < 5) continue;
     const bad = q.bad - Math.min(30, deep) * .12 + r() * .5; if (!best || bad < best.bad) best = { bad, inward, runs: [[q.i, k]] };
   } else for (let t = 0; t < 320 && sites.length > 3; t++) {
     const M = Math.max(2, Math.min(4, Math.round(L / 1500 + r() * 1.4 - .7))), own = Array.from({ length: M }, () => pick(r, sites)).sort((a, b) => a.i - b.i), arc = own.map((q, j) => ((own[(j + 1) % M].i - q.i - k + n - 1) % n) + 1); if (new Set(own.map(q => q.i)).size < M || arc.some(a => a * 4 < 520 || a > n * .72)) continue;
@@ -358,8 +365,8 @@ function simulate(P, length) {
   const k = P.map((_, i) => { let a = 0; for (let j = -2; j <= 2; j++) a += Math.abs(P[(i + j + n) % n].k); return a / 5; });
   const v = k.map((c, i) => { const g = 9.81 * (1 + Math.min(.5, Math.abs(P[i].bank) * .9)), den = c - .00135; return den <= 0 ? vmax : Math.min(vmax, Math.sqrt(1.75 * g / den)); });
   for (let pass = 0; pass < 2; pass++) {
-    for (let i = 0; i < n; i++) { const j = (i + 1) % n, a = Math.max(.4, Math.min(13, 780 / Math.max(v[i], 20) - .00125 * v[i] ** 2)); v[j] = Math.min(v[j], Math.sqrt(v[i] ** 2 + 2 * a * ds(i))); }
-    for (let i = n - 1; i >= 0; i--) { const j = (i + 1) % n, b = 16 + .0042 * v[j] ** 2; v[i] = Math.min(v[i], Math.sqrt(v[j] ** 2 + 2 * b * ds(i))); }
+    for (let i = 0; i < n; i++) { const j = (i + 1) % n, a = Math.max(.4, Math.min(13, 780 / Math.max(v[i], 20) - .00125 * sq(v[i]))); v[j] = Math.min(v[j], Math.sqrt(sq(v[i]) + 2 * a * ds(i))); }
+    for (let i = n - 1; i >= 0; i--) { const j = (i + 1) % n, b = 16 + .0042 * sq(v[j]); v[i] = Math.min(v[i], Math.sqrt(sq(v[j]) + 2 * b * ds(i))); }
   }
   let t = 0; for (let i = 0; i < n; i++) { P[i].v = v[i]; P[i].t = t; t += ds(i) / ((v[i] + v[(i + 1) % n]) / 2); }
   return { lap: t, top: Math.max(...v), slow: Math.min(...v) };

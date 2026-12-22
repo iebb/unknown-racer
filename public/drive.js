@@ -31,7 +31,7 @@ export function createDrive(c) {
   /** Barriers: push the car back inside, turn it along the wall and scrub off speed. */
   function collide(before) {
     const p = P[car.i], pit = p.pit; let hi = p.wl ? p.wl - HALF : 1e9, lo = p.wr ? HALF - p.wr : -1e9;
-    if (pit?.wall) { const sg = Math.sign(pit.off), inLane = before * sg > PIT.wall; if (sg > 0) { if (inLane) { lo = PIT.wall + HALF; hi = PIT.back - HALF; } else hi = PIT.wall - HALF; } else if (inLane) { hi = -PIT.wall - HALF; lo = HALF - PIT.back; } else lo = HALF - PIT.wall; }
+    if (pit) { const sg = Math.sign(pit.off), u = before * sg, inLane = !pit.wall || u > (pit.f ? (pit.w + pit.f) / 2 : pit.w), near = pit.wall && inLane ? (pit.f || pit.w) + HALF : -1e9, far = (inLane ? pit.b : pit.w) - HALF; if (sg > 0) { lo = Math.max(lo, near); hi = far; } else { hi = Math.min(hi, -near); lo = -far; } }
     car.hit *= .9; const to = Math.max(lo, Math.min(hi, car.lat)); if (to === car.lat) return;
     const move = to - car.lat; car.x -= Math.sin(p.h) * move; car.y += Math.cos(p.h) * move; car.lat = to;
     const rel = Math.atan2(Math.sin(car.h - p.h), Math.cos(car.h - p.h)), into = Math.sin(rel) * Math.sign(-move);
@@ -58,7 +58,7 @@ export function createDrive(c) {
     car.pit = !!pit && Math.abs(car.lat - pit.off) < PIT.half + .6 && Math.abs(car.lat) > E - .5; car.off = Math.abs(car.lat) > EDGE + Math.max(0, P[car.i].pave && P[car.i].pave.s * car.lat > 0 ? P[car.i].pave.to - EDGE : 0) && !car.pit;
     if (car.pit && pit.home && car.v > LIMIT) car.v = Math.max(LIMIT, car.v - 34 * dt);        // speed limiter
     if (wasOff && ds > 14) { car.valid = false; car.event = 'cut'; }
-    if (Math.abs(car.lat) > Math.max(32, P[car.i].wl + 6, P[car.i].wr + 6)) { recover(); car.event = 'reset'; }
+    if (Math.abs(car.lat) > Math.max(32, P[car.i].wl + 6, P[car.i].wr + 6, pit ? pit.b + 6 : 0)) { recover(); car.event = 'reset'; }
     if (car.started) car.time += dt;
     if (car.progress >= L * car.lap && ds > 0 && s0 < L * car.lap) {
       const over = ds > 0 ? (car.progress - L * car.lap) / ds * dt : 0;        // time since the line was crossed
@@ -91,13 +91,15 @@ export function autopilot(c, car, line = true) {
 /** Automatic pit stop. Call it any time: it takes the wheel shortly before the pit entry, stops in the box, and lets go after the exit. */
 export function pitCrew(c, hold = 2.6) {
   const P = c.points, n = P.length, L = c.length, lane = P.filter(p => p.pit).sort((a, b) => a.pit.u - b.pit.u), boxes = lane.filter(p => p.pit.box); if (!boxes.length) return null;
+  const slow = car => { let t = 99; for (let j = 0; j < 16; j++) { const q = P[(car.i + j) % n].pit; if (q) t = Math.min(t, Math.sqrt(q.v * q.v + 2 * 7 * Math.max(0, j * 4 - 4))); } return t; };       // corners in the lane itself
   const entry = lane[0].s, box = boxes[boxes.length >> 1], side = Math.sign(box.pit.off), ahead = (s, car) => ((s - car.s) % L + L) % L, me = { state: 'called', wait: 0, box };
   me.step = (car, dt) => {
     const p = P[car.i], at = { s: p.s + (car.x - p.x) * Math.cos(p.h) + (car.y - p.y) * Math.sin(p.h) }, toEntry = ahead(entry, at), toBox = ahead(box.s, at), top = 21.5;
     if (me.state === 'called') { if (car.pit && toBox < L / 2) me.state = 'in'; else if (toEntry < 60 + Math.max(0, car.v * car.v - top * top) / 24) me.state = 'in'; else return null; }
-    const stall = q => { const d = Math.abs(((q.s - box.s) % L + L * 1.5) % L - L / 2); return side * 2.4 * Math.max(0, 1 - Math.max(0, d - 5) / 16); };
+    const stall = q => { const d = Math.abs(((q.s - box.s) % L + L * 1.5) % L - L / 2); return side * (box.pit.island ? -2.4 : 2.4) * Math.max(0, 1 - Math.max(0, d - 5) / 16); };
     const I = autopilot(c, car, q => (q.pit ? q.pit.off + (q.pit.home ? stall(q) : 0) : me.state === 'out' ? q.line : Math.max(-2.5, Math.min(2.5, q.line))));
     const hold2 = t => { if (car.v > t) { I.gas = 0; I.brake = Math.max(I.brake, Math.min(1, (car.v - t) / 3)); } else if (car.v > t - .6) I.gas = Math.min(I.gas, .25); };
+    if (me.state !== 'called' && p.pit) hold2(slow(car));
     if (me.state === 'in') {
       hold2(toEntry < L / 2 && !p.pit ? Math.sqrt(top * top + 2 * 13 * Math.max(0, toEntry - 8)) : top);
       if (toBox < L / 2 && p.pit) { hold2(Math.sqrt(2 * 5 * Math.max(0, toBox - .2)) + .35); if (toBox < .9 && car.v < 3 || toBox < .3) { me.state = 'stop'; me.wait = hold; } }

@@ -1,4 +1,5 @@
 // The fast way round: the path of least curvature that fits inside the white lines, and the speed it allows.
+import { Exact as Math, sq } from './exact.js';
 import { WIDTH } from './generator.js';
 const ROOM = WIDTH / 2 - 2.3;
 
@@ -17,8 +18,8 @@ export function racingLine(c) {
   const ds = P.map((_, i) => Math.hypot(X[(i + 1) % n] - X[i], Y[(i + 1) % n] - Y[i]));
   const v = P.map((p, i) => { const a = (i + n - W) % n, b = (i + W) % n, k = Math.abs(wrap(Math.atan2(Y[b] - Y[i], X[b] - X[i]) - Math.atan2(Y[i] - Y[a], X[i] - X[a]))) / (Math.hypot(X[b] - X[a], Y[b] - Y[a]) / 2 || 1), den = k - .00135; return den <= 0 ? 94 : Math.min(94, Math.sqrt(1.7 * 9.81 * (1 + Math.min(.5, Math.abs(p.bank) * .9)) / den)); });
   for (let t = 0; t < 2; t++) {
-    for (let i = 0; i < n; i++) { const j = (i + 1) % n; v[j] = Math.min(v[j], Math.sqrt(v[i] ** 2 + 2 * Math.max(.4, Math.min(13, 780 / Math.max(v[i], 20) - .00125 * v[i] ** 2)) * ds[i])); }
-    for (let i = n - 1; i >= 0; i--) { const j = (i + 1) % n; v[i] = Math.min(v[i], Math.sqrt(v[j] ** 2 + 2 * .86 * (16 + .0042 * v[j] ** 2) * ds[i])); }
+    for (let i = 0; i < n; i++) { const j = (i + 1) % n; v[j] = Math.min(v[j], Math.sqrt(sq(v[i]) + 2 * Math.max(.4, Math.min(13, 780 / Math.max(v[i], 20) - .00125 * sq(v[i]))) * ds[i])); }
+    for (let i = n - 1; i >= 0; i--) { const j = (i + 1) % n; v[i] = Math.min(v[i], Math.sqrt(sq(v[j]) + 2 * .86 * (16 + .0042 * sq(v[j])) * ds[i])); }
   }
   // Someone off the ideal line has a tighter corner to take, so the advice stays close to what the middle of the road allows.
   P.forEach((p, i) => { p.line = o[i]; p.lv = Math.min(v[i], p.v * 1.05); });

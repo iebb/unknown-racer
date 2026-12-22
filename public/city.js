@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { KITS, GROUND, stationKit, trainKit, barrierKit, streetEndKit, mastKit, ferryKit, dockKit, cargoShipKit, monoKit, monoStopKit, cabinKit, cableStopKit, jetKit } from './landmarks.js';
 import { SIGHTS, PAVE, liven } from './attractions.js';
 import { CITY_SIGHTS, CITY_PAVE, NEON, livenCity } from './skyline.js';
-import { trafficLightKit, cityCarKit, boxVanKit, palmKit, lampKit, benchKit } from './props.js';
+import { trafficLightKit, cityCarKit, boxVanKit, palmKit, oakKit, lampKit, benchKit } from './props.js';
 
 const HUES = [0xf2f3ef, 0x23292b, 0x8f989a, 0xb3261a, 0x2b4f86, 0xd9d2bd, 0x39584a, 0xc98f2b], C = new THREE.Color();
 
@@ -27,36 +27,43 @@ export function drawCity({ pads = [], c, w, group, many, put, V, onLand, flat, a
   const side = (p, h, o) => [p[0] - Math.sin(h) * o, p[1] + Math.cos(h) * o];
 
   // ---- streets: carriageway, kerbs, pavements, centre line
+  const planted = [], joins = new Map(), cellOf = (x, y) => Math.floor(x / 30) * 65536 + Math.floor(y / 30); for (const nd of w.net.nodes) if (!nd.exit) { const k = cellOf(nd.x, nd.y), l = joins.get(k); l ? l.push(nd) : joins.set(k, [nd]); }
+  const crossing = (x, y, d) => { for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const o of joins.get(cellOf(x + i * 30, y + j * 30)) || []) if ((o.x - x) ** 2 + (o.y - y) ** 2 < d * d) return true; return false; };
   for (const st of w.streets) {
-    const q = finer(st.pts, 3), wetAt = new Set(st.pts.filter((_, i) => st.wet[i]).map(p => `${p[0]},${p[1]}`)); let wet = false;
+    const H = st.w / 2, broad = H > 6, q = finer(st.pts, 3), wetAt = new Set(st.pts.filter((_, i) => st.wet[i]).map(p => `${p[0]},${p[1]}`)); let wet = false;
     q.forEach((p, i) => { const h = at(q, i), l = side(p, h, H), rr = side(p, h, -H); p[2] = Math.max(onLand(p[0], p[1]), onLand(...l), onLand(...rr)) + .12; if (wetAt.has(`${p[0]},${p[1]}`)) wet = true; else if (wet && w.height(p[0], p[1]).water > 30) wet = false; p[3] = wet; });
-    const land = i => !q[i][3]; tar.add(q, H, -H, 0, 0, 0x4a5053, land);
+    const land = i => !q[i][3]; tar.add(q, H, -H, 0, 0, broad ? 0x464c4f : 0x4a5053, land);
     for (const s of [1, -1]) { const free = i => { if (!land(i)) return false; const [x, y] = side(q[i], at(q, i), s * (H + 1.5)); return w.street(x, y) > 1.2; }, o = H, e = H + 2.8; solid.add(q, s > 0 ? e : -o, s > 0 ? o : -e, .17, .17, 0xc9c5b7, free); solid.add(q, s * o, s * o, .17, -.1, 0x9d9d95, free); solid.add(q, s * e, s * e, .17, -1.2, 0xb5b2a6, free);
-      mark.add(q, s * 2.52 + .05, s * 2.52 - .05, .03, .03, 0xc9ccc6, i => free(i) && i % 4 < 2); }
-    mark.add(q, .08, -.08, .03, .03, 0xe6e6de, i => { if (!land(i) || i % 4 > 1) return false; return true; });
+      if (!broad) mark.add(q, s * 2.52 + .05, s * 2.52 - .05, .03, .03, 0xc9ccc6, i => free(i) && i % 4 < 2); else { mark.add(q, s * 4.5 + .07, s * 4.5 - .07, .03, .03, 0xe9e9e2, i => free(i) && i % 3 < 1.5); mark.add(q, s * 7.9 + .06, s * 7.9 - .06, .03, .03, 0xe9e9e2, free); } }
+    if (!broad) { mark.add(q, .08, -.08, .03, .03, 0xe6e6de, i => land(i) && i % 4 < 2); continue; }
+    // the central reservation, broken at every crossing
+    const kept = q.map((p, i) => land(i) && i > 2 && i < q.length - 3 && !crossing(p[0], p[1], 15)), isle = i => kept[i]; solid.add(q, .95, -.95, .2, .2, 0xbcb8aa, isle); for (const s of [1, -1]) { solid.add(q, s * .95, s * .95, .2, -.1, 0xdedbd0, isle); mark.add(q, s * 1.25 + .06, s * 1.25 - .06, .03, .03, 0xf0d27a, isle); }
+    q.forEach((p, i) => { if (kept[i] && i % 4 === 1 && kept[i + 1] && planted.length < 700 && !w.monorail?.some(o => (o.x - p[0]) ** 2 + (o.y - p[1]) ** 2 < 200)) planted.push([p[0], p[1], p[2] + .1]); });
   }
+  many(w.form === 'coast' ? palmKit() : oakKit(), vary, planted, (m, [x, y, z], i) => { const k = w.form === 'coast' ? .72 : .4; put(m, i, V(x, y, z), i * 1.7, k, k * (1 + (i % 5) * .05), k); m.setColorAt(i, tmp.setHex(i % 3 ? 0x6a9155 : 0x7a9f57)); });
 
   // ---- bypasses over the closed circuit, and river bridges
   const piers = [];
   for (const d of w.decks) {
     const H = d.ramp ? i => d.pts[i][3] : () => d.w / 2, q = d.pts, gr = q.map(p => (d.river ? -1e3 : onLand(p[0], p[1]))), tall = i => q[i][2] - gr[i] > 4.6; tar.add(q, H, i => -H(i), .02, .02, 0x50565a); solid.add(q, i => H(i) + .5, i => -H(i) - .5, -1.1, -1.1, 0xb4b8b2);
     for (const s of [1, -1]) { const e = k => i => s * (H(i) + k), open = i => !d.ramp || (q[i][2] - gr[i] > .55 && (s !== -d.s * d.t || q[i][4])); solid.add(q, e(0), e(0), 1.05, -.1, 0xd9dbd4, open); solid.add(q, e(.5), e(.5), 1.05, -1.1, 0xc3c7c2, open); solid.add(q, s > 0 ? e(.5) : e(0), s > 0 ? e(0) : e(.5), 1.05, 1.05, 0xe4e4dc, open); if (d.ramp) mark.add(q, i => s * (H(i) - .45) + .07, i => s * (H(i) - .45) - .07, .05, .05, 0xf2f2ea, i => i > 6 && H(i) > .6 && (s !== -d.s * d.t || q[i][4])); if (!d.river) solid.add(q, e(.45), e(.45), -1, i => gr[i] - q[i][2] - .5, 0xaeb2ab, i => !tall(i)); }
-    if (!d.ramp) mark.add(q, .08, -.08, .05, .05, 0xf0d27a, i => i % 4 < 2);
+    if (!d.ramp) mark.add(q, .08, -.08, .05, .05, 0xf0d27a, i => i % 4 < 2); if (d.w > 12) for (const s of [1, -1]) mark.add(q, s * 4.5 + .07, s * 4.5 - .07, .05, .05, 0xe9e9e2, i => i % 4 < 2);
     const every = d.river ? 2 : d.ramp ? 14 : 6; q.forEach((p, i) => { if (i % every || !i || i > q.length - 2 || H(i) < 3) return; const g = d.river ? w.height(p[0], p[1]).z - 2 : gr[i] - 1; if (p[2] - g < 4) return; if (P.some(o => !(o.sub && o.tunnel) && (o.x - p[0]) ** 2 + (o.y - p[1]) ** 2 < (Math.max(o.wl, o.wr) + 1.6) ** 2)) return; piers.push({ x: p[0], y: p[1], z: p[2] - 1.1, g, h: at(q, i) }); });
   }
 
   // ---- crossings with zebra stripes and signals where open streets meet
   const nodes = w.net.nodes, stripes = [], lights = [], ends = [];
-  for (const e of w.net.edges) if (!e.deck) for (const k of [0, 1]) { const id = k ? e.b : e.a, nd = nodes[id]; if (!nd || nd.exit) continue; const q = k ? [...e.pts].reverse() : e.pts; let left = 8, x = q[0][0], y = q[0][1], i = 1; while (i < q.length) { const l = Math.hypot(q[i][0] - x, q[i][1] - y); if (l >= left) break; left -= l; [x, y] = q[i++]; } if (i >= q.length - 1) continue; const h = Math.atan2(q[i][1] - y, q[i][0] - x); x += Math.cos(h) * left; y += Math.sin(h) * left; ends.push({ nd, x, y, h }); }
+  const girth = new Map(); for (const e of w.net.edges) for (const id of [e.a, e.b]) if (nodes[id]) girth.set(nodes[id], Math.max(girth.get(nodes[id]) || 0, e.ramp ? 0 : e.half || 4.5));
+  for (const e of w.net.edges) if (!e.deck) for (const k of [0, 1]) { const id = k ? e.b : e.a, nd = nodes[id]; if (!nd || nd.exit) continue; const q = k ? [...e.pts].reverse() : e.pts; let left = 3.5 + girth.get(nd), x = q[0][0], y = q[0][1], i = 1; while (i < q.length) { const l = Math.hypot(q[i][0] - x, q[i][1] - y); if (l >= left) break; left -= l; [x, y] = q[i++]; } if (i >= q.length - 1) continue; const h = Math.atan2(q[i][1] - y, q[i][0] - x); x += Math.cos(h) * left; y += Math.sin(h) * left; ends.push({ nd, x, y, h, half: e.half || 4.5 }); }
   const degree = new Map(); for (const e of ends) degree.set(e.nd, (degree.get(e.nd) || 0) + 1);
-  for (const e of ends) if (degree.get(e.nd) > 2 && stripes.length < 9000) { for (let k = -3; k <= 3; k++) { const [x, y] = side([e.x, e.y], e.h, k * 1.2); stripes.push([x, y, e.h]); } if (lights.length < 420) { const [x, y] = side([e.x, e.y], e.h, 5.7); lights.push([x, y, e.h]); } }
+  for (const e of ends) if (degree.get(e.nd) > 2 && stripes.length < 9000) { const m = Math.floor((e.half - .9) / 1.2); for (let k = -m; k <= m; k++) { const [x, y] = side([e.x, e.y], e.h, k * 1.2); stripes.push([x, y, e.h]); } if (lights.length < 420) { const [x, y] = side([e.x, e.y], e.h, e.half + 1.2); lights.push([x, y, e.h]); } }
   many(new THREE.PlaneGeometry(2.6, .62).rotateX(-Math.PI / 2), flat({ color: 0xe4e5df }), stripes, (m, [x, y, h], i) => put(m, i, V(x, y, Math.max(onLand(x, y), onLand(x + 1.5, y), onLand(x, y + 1.5)) + .18), h), false);
   many(trafficLightKit(), vary, lights, (m, [x, y, h], i) => put(m, i, V(x, y, onLand(x, y) + .2), h));
 
   // ---- closed streets: barriers across the road where the race takes over
-  many(barrierKit(), vary, w.closures.filter(q => !q.end), (m, q, i) => put(m, i, V(q.x, q.y, onLand(q.x, q.y) + .15), q.h));
+  many(barrierKit(), vary, w.closures.filter(q => !q.end), (m, q, i) => put(m, i, V(q.x, q.y, onLand(q.x, q.y) + .15), q.h, 1, 1, (q.wide || 4.5) / 4.5));
 
-  many(streetEndKit(), vary, w.closures.filter(q => q.end), (m, q, i) => put(m, i, V(q.x, q.y, Math.max(onLand(q.x, q.y), onLand(q.x - Math.sin(q.h) * 4, q.y + Math.cos(q.h) * 4), onLand(q.x + Math.sin(q.h) * 4, q.y - Math.cos(q.h) * 4)) + .12), q.h));
+  many(streetEndKit(), vary, w.closures.filter(q => q.end), (m, q, i) => put(m, i, V(q.x, q.y, Math.max(onLand(q.x, q.y), onLand(q.x - Math.sin(q.h) * 4, q.y + Math.cos(q.h) * 4), onLand(q.x + Math.sin(q.h) * 4, q.y - Math.cos(q.h) * 4)) + .12), q.h, 1, 1, (q.wide || 4.5) / 4.5));
 
   // ---- landmarks
   const kits = { ...KITS, ...SIGHTS, ...CITY_SIGHTS }, floorOf = { ...GROUND, ...PAVE, ...CITY_PAVE }, neon = vary.clone(); neon.userData = { neon: .62 }; for (const kind of Object.keys(kits)) { const own = w.marks.filter(b => b.kind === kind); if (!own.length) continue; const s = kind === 'castle' ? .1 : .3; many(new THREE.BoxGeometry(1, 1, 1), flat({ color: floorOf[kind] }), kind === 'castle' ? [] : own, (m, b, i) => { const z0 = b.base - 2; put(m, i, V(b.x, b.y, (z0 + b.z + s) / 2), b.rot, b.w, b.z + s - z0, b.d); }); many(kits[kind](), NEON.has(kind) ? neon : vary, own, (m, b, i) => put(m, i, V(b.x, b.y, b.z + (kind === 'castle' ? 3 : s)), b.rot)); }
@@ -121,7 +128,7 @@ export function drawCity({ pads = [], c, w, group, many, put, V, onLand, flat, a
   // ---- monorail: a single beam on columns, one train running end to end
   if (w.monorail) {
     const M = w.monorail, q = M.map(p => [p.x, p.y, p.z]), len = M.at(-1).s; solid.add(q, .42, -.42, 0, 0, 0xd5d8d2); for (const s of [1, -1]) solid.add(q, s * .42, s * .42, 0, -1.3, 0xb9bdb6); solid.add(q, .42, -.42, -1.3, -1.3, 0x9fa49e);
-    many(new THREE.BoxGeometry(.8, 1, .8), flat({ color: 0xb9bdb6 }), M.filter((_, i) => i % 2 === 1), (m, p, i) => put(m, i, V(p.x, p.y, (p.z - 1.3 + p.g - 1) / 2), p.h, 1, p.z - .3 - p.g, 1)); const on = s => { s = Math.max(.01, Math.min(len - .01, s)); let i = 1; while (M[i].s < s) i++; const A = M[i - 1], B = M[i], f = (s - A.s) / (B.s - A.s || 1); return [A.x + (B.x - A.x) * f, A.y + (B.y - A.y) * f, A.z + (B.z - A.z) * f]; };
+    many(new THREE.BoxGeometry(.8, 1, .8), flat({ color: 0xb9bdb6 }), M.filter((q, i) => i % 2 === 1 && !q.clear), (m, p, i) => put(m, i, V(p.x, p.y, (p.z - 1.3 + p.g - 1) / 2), p.h, 1, p.z - .3 - p.g, 1)); const on = s => { s = Math.max(.01, Math.min(len - .01, s)); let i = 1; while (M[i].s < s) i++; const A = M[i - 1], B = M[i], f = (s - A.s) / (B.s - A.s || 1); return [A.x + (B.x - A.x) * f, A.y + (B.y - A.y) * f, A.z + (B.z - A.z) * f]; };
     many(monoStopKit(), vary, [18, len - 18], (m, s, i) => { const [x, y, z] = on(s), a = on(s - 6), b = on(s + 6); put(m, i, V(x, y, z), Math.atan2(b[1] - a[1], b[0] - a[0])); });
     const kits = [many(monoKit(true), vary, [0, 3], () => {}), many(monoKit(false), vary, [1, 2], () => {})]; for (const m of kits) m.frustumCulled = false; const T = { s: len * .4, way: 1, wait: 0, v: 0 };
     trains.push(dt => { if (T.wait > 0) T.wait -= dt; else { const left = T.way > 0 ? len - 18 - T.s : T.s - 18; T.v += Math.max(-1.6 * dt, Math.min(1 * dt, Math.min(15, Math.sqrt(2 * 1.1 * Math.max(0, left)) + .1) - T.v)); T.s += T.way * T.v * dt; if (left < .15) { T.way *= -1; T.wait = 7; T.v = 0; } } [[0, 3], [1, 2]].forEach((own, k) => { own.forEach((car, i) => { const s = T.s + (car - 1.5) * 9.3, a = on(s - 3), b = on(s + 3), h = Math.atan2(b[1] - a[1], b[0] - a[0]) + (car === 0 ? Math.PI : 0); put(kits[k], i, V((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2), h); }); kits[k].instanceMatrix.needsUpdate = true; }); });
@@ -144,29 +151,29 @@ export function drawCity({ pads = [], c, w, group, many, put, V, onLand, flat, a
   for (const [s, mat, cast] of [[tar, asphalt, false], [solid, vary, true], [mark, vary, false]]) { const m = s.mesh(mat, cast); if (m) group.add(m); }
 
   // ---- parked cars
-  const parked = []; for (const st of w.streets) { const q = finer(st.pts, 6.2); for (let i = 2; i < q.length - 2; i++) for (const s of [1, -1]) { if (r() > .4 || parked.length > 1500) continue; const h = at(q, i), [x, y] = side(q[i], h, s * 3.55); if (w.height(x, y).water < 24 || nodes.some(o => Math.abs(o.x - x) < 14 && Math.abs(o.y - y) < 14) || w.closures.some(o => Math.hypot(o.x - x, o.y - y) < 8) || w.decks.some(d => d.pts.some(o => Math.abs(o[0] - x) < 6 && Math.abs(o[1] - y) < 6))) continue; parked.push([x, y, h + (s > 0 ? Math.PI : 0)]); } }
+  const parked = []; for (const st of w.streets) { const q = finer(st.pts, 6.2); for (let i = 2; i < q.length - 2; i++) for (const s of [1, -1]) { if (st.w > 12 || r() > .4 || parked.length > 1500) continue; const h = at(q, i), [x, y] = side(q[i], h, s * (st.w / 2 - .95)); if (w.height(x, y).water < 24 || nodes.some(o => Math.abs(o.x - x) < 14 && Math.abs(o.y - y) < 14) || w.closures.some(o => Math.hypot(o.x - x, o.y - y) < 8) || w.decks.some(d => d.pts.some(o => Math.abs(o[0] - x) < 6 && Math.abs(o[1] - y) < 6))) continue; parked.push([x, y, h + (s > 0 ? Math.PI : 0)]); } }
   many(cityCarKit(), vary, parked, (m, [x, y, h], i) => { put(m, i, V(x, y, onLand(x, y) + .14), h); m.setColorAt(i, tmp.setHex(HUES[Math.floor(r() * 8)])); });
 
   // ---- traffic: drives from junction to junction on open streets only, keeps right, queues, and stops at red
   const wetZ = w.decks.filter(d => d.river).flatMap(d => d.pts), roads = w.net.edges.filter(e => !e.closed && e.pts.length > 1).map(e => {
     const q = finer(e.pts.map(p => [p[0], p[1], e.deck ? p[2] : 0]), 5), wet = !e.deck && e.pts.some(p => p[3]); q.forEach(p => { if (e.deck) { p[2] += .04; return; } p[2] = onLand(p[0], p[1]) + .14; if (wet) { let d = 1e9, z = 0; for (const o of wetZ) { const l = (o[0] - p[0]) ** 2 + (o[1] - p[1]) ** 2; if (l < d) { d = l; z = o[2]; } } if (d < 16) p[2] = z + .05; } });
-    const cum = [0]; for (let i = 1; i < q.length; i++) cum.push(cum[i - 1] + Math.hypot(q[i][0] - q[i - 1][0], q[i][1] - q[i - 1][1])); return { a: e.a, b: e.b, way: e.way, q, cum, L: cum.at(-1), lanes: [[], []] }; }).filter(e => e.L > 6);
+    const cum = [0]; for (let i = 1; i < q.length; i++) cum.push(cum[i - 1] + Math.hypot(q[i][0] - q[i - 1][0], q[i][1] - q[i - 1][1])); return { a: e.a, b: e.b, way: e.way, broad: e.half > 6, q, cum, L: cum.at(-1), lanes: [[], []] }; }).filter(e => e.L > 6);
   const links = nodes.map(() => []); roads.forEach(e => { links[e.a]?.push(e); links[e.b]?.push(e); }); const gates = roads.filter(e => nodes[e.b].exit || nodes[e.a].exit), axis = e => { const a = e.q[0], b = e.q.at(-1); return Math.abs(Math.round(Math.atan2(b[1] - a[1], b[0] - a[0]) / (Math.PI / 2))) % 2; };
   roads.forEach(e => { e.axis = axis(e); }); let clock = 0;
-  const movers = Array.from({ length: roads.length > 3 ? Math.min(260, Math.round(roads.length * .5)) : 0 }, (_, i) => { const e = roads[Math.floor(r() * roads.length)]; return { e, d: e.way ? +(e.way === 'down') : r() < .5 ? 0 : 1, u: r() * e.L, v: 0, top: 8 + r() * 5, van: i % 7 === 0, x: null }; });
+  const movers = Array.from({ length: roads.length > 3 ? Math.min(260, Math.round(roads.length * .5)) : 0 }, (_, i) => { const e = roads[Math.floor(r() * roads.length)]; return { e, d: e.way ? +(e.way === 'down') : r() < .5 ? 0 : 1, u: r() * e.L, v: 0, top: 8 + r() * 5, van: i % 7 === 0, fast: i % 7 > 0 && i % 2 === 0, x: null }; });
   const spot = (e, d, u, o) => { const s = d ? e.L - u : u; let a = 0, b = e.cum.length - 1; while (b - a > 1) { const k = (a + b) >> 1; e.cum[k] <= s ? a = k : b = k; } const A = e.q[a], B = e.q[b], f = Math.max(0, Math.min(1, (s - e.cum[a]) / (e.cum[b] - e.cum[a] || 1))), h = Math.atan2(B[1] - A[1], B[0] - A[0]) + (d ? Math.PI : 0); return [A[0] + (B[0] - A[0]) * f + Math.sin(h) * o, A[1] + (B[1] - A[1]) * f - Math.cos(h) * o, A[2] + (B[2] - A[2]) * f, h, (B[2] - A[2]) / (e.cum[b] - e.cum[a] || 1) * (d ? -1 : 1)]; };
   const fleet = [false, true].map(v => { const own = movers.filter(m => m.van === v), m = many(v ? boxVanKit() : cityCarKit(), vary, own, (m, _, i) => m.setColorAt(i, tmp.setHex(HUES[Math.floor(r() * 8)]))); if (m) m.frustumCulled = false; return [m, own]; }), O = new THREE.Object3D();
   function drive(dt) {
     for (const t of trains) t(dt); clock += dt; const green = Math.floor(clock / 9) % 2, amber = clock % 9 > 7.4; for (const e of roads) e.lanes[0].length = e.lanes[1].length = 0; for (const m of movers) m.e.lanes[m.d].push(m); for (const e of roads) for (const l of e.lanes) if (l.length > 1) l.sort((a, b) => b.u - a.u);
     for (const e of roads) for (const l of e.lanes) l.forEach((m, k) => {
-      const to = m.d ? e.a : e.b, nd = links[to], stop = nd && nd.length > 2 && (e.axis !== green || amber) ? e.L - 10 - m.u : 1e9; let room = stop > -1.5 ? stop : 1e9; if (k) room = Math.min(room, l[k - 1].u - m.u - 7);
+      const to = m.d ? e.a : e.b, nd = links[to], stop = nd && nd.length > 2 && (e.axis !== green || amber) ? e.L - (e.broad ? 13 : 10) - m.u : 1e9; let room = stop > -1.5 ? stop : 1e9, j = k - 1; if (e.broad) while (j >= 0 && l[j].fast !== m.fast) j--; if (j >= 0) room = Math.min(room, l[j].u - m.u - 7);
       const want = room < 40 ? Math.min(m.top, Math.sqrt(Math.max(0, 2 * 3 * (room - .5)))) : m.top; m.v += Math.max(-7 * dt, Math.min(2.6 * dt, want - m.v)); if (m.v < .05) m.v = 0; m.u += m.v * dt;
     });
     for (const m of movers) if (m.u >= m.e.L) {
       const id = m.d ? m.e.a : m.e.b, opts = (links[id] || []).filter(e => e !== m.e && !(e.way === 'down' && e.a === id)); let e = opts.length ? opts[Math.floor(Math.random() * opts.length)] : m.e, from = id; const inn = gates.filter(e => e.way !== 'up'); if (nodes[id].exit && inn.length) { e = inn[Math.floor(Math.random() * inn.length)]; from = nodes[e.b].exit ? e.b : e.a; m.x = null; }
       m.u = Math.min(e.L * .4, Math.max(0, m.u - m.e.L)); m.d = e.b === from ? 1 : 0; m.e = e;
     }
-    for (const [mesh, own] of fleet) { if (!mesh) continue; own.forEach((m, i) => { const [x, y, z, h, sl] = spot(m.e, m.d, m.u, m.e.way ? 0 : 1.35), k = m.x === null ? 1 : 1 - Math.exp(-dt * 5); if (m.x === null) Object.assign(m, { x, y, z, h, p: 0 }); m.x += (x - m.x) * k; m.y += (y - m.y) * k; m.z += (z - m.z) * k; m.h += Math.atan2(Math.sin(h - m.h), Math.cos(h - m.h)) * k; m.p += (Math.atan(sl) - m.p) * k; O.position.copy(V(m.x, m.y, m.z)); O.rotation.set(0, m.h, m.p, 'YZX'); O.updateMatrix(); mesh.setMatrixAt(i, O.matrix); }); mesh.instanceMatrix.needsUpdate = true; }
+    for (const [mesh, own] of fleet) { if (!mesh) continue; own.forEach((m, i) => { const [x, y, z, h, sl] = spot(m.e, m.d, m.u, m.e.way ? 0 : m.e.broad ? (m.fast ? 2.8 : 6.2) : 1.35), k = m.x === null ? 1 : 1 - Math.exp(-dt * 5); if (m.x === null) Object.assign(m, { x, y, z, h, p: 0 }); m.x += (x - m.x) * k; m.y += (y - m.y) * k; m.z += (z - m.z) * k; m.h += Math.atan2(Math.sin(h - m.h), Math.cos(h - m.h)) * k; m.p += (Math.atan(sl) - m.p) * k; O.position.copy(V(m.x, m.y, m.z)); O.rotation.set(0, m.h, m.p, 'YZX'); O.updateMatrix(); mesh.setMatrixAt(i, O.matrix); }); mesh.instanceMatrix.needsUpdate = true; }
   }
   drive(.01); return drive;
 }

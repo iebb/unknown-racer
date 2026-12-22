@@ -2,6 +2,8 @@
 import * as THREE from 'three';
 import { WIDTH, rngFrom } from './generator.js';
 import { PIT, smooth, signpost } from './world.js';
+import { placeStands } from './stands.js';
+import { buildPaddock } from './paddock.js';
 import { drawCity } from './city.js';
 import { palaceKit } from './landmarks.js';
 import { nightify, lightMap } from './night.js';
@@ -37,7 +39,7 @@ function groundPaint(c, w, r) {
     const x = x0 + 40 + r() * (W - 80), y = y0 + 40 + r() * (H - 80), wd = 60 + r() * 80, dp = 45 + r() * 60, a = Math.round(r() * 3) * .5 + .2; let ok = true; for (const [u, v] of [[0, 0], [1, 1], [1, -1], [-1, 1], [-1, -1]]) { const h = w.height(x + (u * wd * Math.cos(a) - v * dp * Math.sin(a)) / 2, y + (u * wd * Math.sin(a) + v * dp * Math.cos(a)) / 2); if (h.d < 48 || (w.airfield && w.airfield.inside(x, y)) || h.city > .02 || h.water < 40) ok = false; } if (!ok) continue; made++;
     const hue = [['#cdbb74', '#c0ad66'], ['#8fae5c', '#86a453'], ['#b39a6b', '#a88f61'], ['#a9c06a', '#9db560']][Math.floor(r() * 4)]; quad(x, y, a, wd, dp, hue[0]); g.save(); g.translate(x, y); g.rotate(a); g.fillStyle = hue[1]; for (let q = -dp / 2; q < dp / 2; q += 5) g.fillRect(-wd / 2, q, wd, 2.2); g.restore();
   }
-  for (const b of w.lots) quad(b.x, b.y, b.rot, b.w + 5, b.d + 6, '#c4c2b5'); for (const b of w.lots) if (b.row !== 0 && b.tone % 2 === 0) quad(b.x - Math.sin(b.rot) * (b.d / 2 + 5), b.y + Math.cos(b.rot) * (b.d / 2 + 5), b.rot, b.w * .9, 8, '#7f9f63');       // back gardens
+  for (const b of w.lots) quad(b.x, b.y, b.rot, b.w + 5, b.d + 6, '#c4c2b5'); for (const b of w.lots) if (b.row !== 0 && b.tone % 2 === 0) quad(b.x - Math.sin(b.rot) * (b.d / 2 + 5), b.y + Math.cos(b.rot) * (b.d / 2 + 5), b.rot, b.w * .9, 8, '#a5a298');       // back yards
   for (const s of w.streets) path(s.pts, s.w + 6.4, '#c9c6b9');
   const t = new THREE.CanvasTexture(el); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
 }
@@ -50,12 +52,12 @@ export function buildCircuit(c) {
   // ---- landscape block
   const cell = Math.max(9, Math.sqrt((x1 - x0) * (y1 - y0) / 60000)), nx = Math.ceil((x1 - x0) / cell), ny = Math.ceil((y1 - y0) / cell);
   const pos = new Float32Array((nx + 1) * (ny + 1) * 3), col = new Float32Array(pos.length), urban = new Float32Array(pos.length / 3), idx = []; let floor = 1e9, peak = 0;
-  const pal = { grass: 0xa9bd8f, verge: 0xbccda2, high: 0xd3d3ae, low: 0x8fb09a, rock: 0x9d9a8e, pave: 0xb9b9a2, snow: 0xf3f5f4, sand: 0xe0d2a8 }; for (const k in pal) pal[k] = new THREE.Color(pal[k]);
+  const pal = { grass: 0xa9bd8f, verge: 0xbccda2, high: 0xd3d3ae, low: 0x8fb09a, rock: 0x9d9a8e, pave: 0xbdbab0, slab: 0xaeaca4, snow: 0xf3f5f4, sand: 0xe0d2a8 }; for (const k in pal) pal[k] = new THREE.Color(pal[k]);
   for (let j = 0, m = 0; j <= ny; j++) for (let i = 0; i <= nx; i++, m++) {
     const x = x0 + (x1 - x0) * i / nx, y = y0 + (y1 - y0) * j / ny, h = w.height(x, y); if (w.sea !== null && h.d > 34) { const b = w.beyond(x, y); if (b > -1.4 && b < 40) h.z = Math.min(h.z, w.sea - Math.min(13, (b + 1.4) * 2.1)); } floor = Math.min(floor, h.z); peak = Math.max(peak, h.z);
     pos.set([x, h.z, -y], m * 3); urban[m] = h.city; const rel = h.z / (c.climb || 1) - .5;
     tmp.copy(pal.grass).lerp(rel > 0 ? pal.high : pal.low, Math.min(.75, Math.abs(rel))).lerp(pal.verge, 1 - smooth(14, 46, h.d));
-    if (h.city) tmp.lerp(pal.pave, .42 + .2 * Math.sin(x * .031) * Math.sin(y * .027));
+    if (h.city) tmp.copy(pal.pave).lerp(pal.slab, .5 + .5 * Math.sin(x * .031) * Math.sin(y * .027));      // towns are paved from wall to wall
     if (w.form === 'alpine') tmp.lerp(pal.rock, smooth(c.climb + 14, c.climb + 46, h.z)).lerp(pal.snow, smooth(c.climb + 52, c.climb + 74, h.z));
     const bank = w.river ? w.river.width / 2 : 0; if (h.water < 199) tmp.lerp(pal.sand, 1 - smooth(bank + 3, bank + 15, h.water));
     col.set([tmp.r, tmp.g, tmp.b], m * 3); if (i < nx && j < ny) { const a = m, b = m + 1, d = m + nx + 1, e = d + 1; idx.push(a, b, e, a, e, d); }
@@ -65,11 +67,12 @@ export function buildCircuit(c) {
       const h = p.h, x = p.x + (q.x - p.x) * t - Math.sin(h) * o, y = p.y + (q.y - p.y) * t + Math.cos(h) * o, u = (x - x0) / (x1 - x0) * nx, v = (y - y0) / (y1 - y0) * ny, i = Math.floor(u), j = Math.floor(v); if (i < 0 || j < 0 || i >= nx || j >= ny) continue; const f = u - i, g = v - j, a = j * (nx + 1) + i, A = zAt(a), B = zAt(a + 1), D = zAt(a + nx + 1), K = zAt(a + nx + 2), z = f > g ? A + (B - A) * f + (K - B) * g : A + (D - A) * g + (K - D) * f; if (z > p.z - .3 && z < p.z + 7.4) gone.add((j * nx + i) * 2 + (f > g ? 0 : 1)); } }
     if (gone.size) { const keep = []; for (let t = 0; t < idx.length / 3; t++) if (!gone.has(t)) keep.push(idx[t * 3], idx[t * 3 + 1], idx[t * 3 + 2]); idx.length = 0; for (const v of keep) idx.push(v); } }
   const land = new THREE.BufferGeometry(); land.setAttribute('position', new THREE.BufferAttribute(pos, 3)); land.setAttribute('color', new THREE.BufferAttribute(col, 3)); land.setAttribute('urban', new THREE.BufferAttribute(urban, 1)); land.setIndex(idx); land.computeVertexNormals();
-  const F = v => v.toFixed(5), paintMap = groundPaint(c, w, r), landMat = shaderAdd(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }), 'varying vec3 vP; varying float vUp; uniform sampler2D paintMap;', 'vP = position; vUp = normal.y;', `
+  const F = v => v.toFixed(5), paintMap = groundPaint(c, w, r), landMat = shaderAdd(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }), 'attribute float urban; varying vec3 vP; varying float vUp; varying float vCity; uniform sampler2D paintMap;', 'vP = position; vUp = normal.y; vCity = urban;', `
     { float q = fract(sin(dot(floor(vP.xz * .9 + vP.y), vec2(12.98, 78.2))) * 43758.5), band = sin(vP.y * 1.9 + sin(vP.x * .08) * 2.) * .5 + .5; diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(.36, .34, .29), vec3(.50, .47, .41), band * .7 + q * .3 * (1. - smoothstep(.3, 1.2, fwidth(vP.x)))), 1. - smoothstep(.62, .8, vUp)); }
     float lines = vP.y / 5., f1 = abs(fract(lines - .5) - .5) / max(fwidth(lines), 1e-5), f2 = abs(fract(lines / 5. - .5) - .5) / max(fwidth(lines / 5.), 1e-5), fade = smoothstep(.0035, .012, fwidth(lines)) * (1. - smoothstep(.12, .5, fwidth(lines)));
     diffuseColor.rgb *= 1. - (.13 * (1. - smoothstep(.1, 1.1, f1)) + .12 * (1. - smoothstep(.4, 1.4, f2))) * fade;
-    vec2 gp = vP.xz * 1.7; float blade = fract(sin(dot(floor(gp * 2.), vec2(12.9898, 78.233))) * 43758.5453), tuft = sin(vP.x * .19) * sin(vP.z * .23 + 1.7) + .6 * sin(vP.x * .07 + vP.z * .05); diffuseColor.rgb *= 1. + (blade - .5) * .12 * (1. - smoothstep(.3, 1., fwidth(gp.x))) + tuft * .035;
+    vec2 gp = vP.xz * 1.7; float blade = fract(sin(dot(floor(gp * 2.), vec2(12.9898, 78.233))) * 43758.5453), tuft = sin(vP.x * .19) * sin(vP.z * .23 + 1.7) + .6 * sin(vP.x * .07 + vP.z * .05); if (vCity < .5) diffuseColor.rgb *= 1. + (blade - .5) * .12 * (1. - smoothstep(.3, 1., fwidth(gp.x))) + tuft * .035;
+    else { vec2 sp = vP.xz / 2.4, sw = fwidth(sp), sf = abs(fract(sp - .5) - .5) / max(sw, 1e-4); float near = 1. - smoothstep(.12, .45, max(sw.x, sw.y)), id = fract(sin(dot(floor(sp), vec2(12.9898, 78.233))) * 43758.5453); diffuseColor.rgb *= 1. + ((id - .5) * .07 - .16 * (1. - smoothstep(.4, 1.4, min(sf.x, sf.y)))) * near; }
     vec4 pt = texture2D(paintMap, vec2((vP.x - ${F(x0)}) / ${F(x1 - x0)}, (-vP.z - ${F(y0)}) / ${F(y1 - y0)})); if (pt.a > .01) diffuseColor.rgb = mix(diffuseColor.rgb, pt.rgb, pt.a);`, { paintMap: { value: paintMap } });
   landMat.map2 = paintMap;
   const ground = new THREE.Mesh(land, landMat); ground.receiveShadow = true; ground.castShadow = w.form === 'alpine'; group.add(ground);
@@ -120,13 +123,14 @@ export function buildCircuit(c) {
   const marked = p => p.place !== 'city' || p.pit; for (const s of [1, -1]) ribbon(p => marked(p) ? { a: s * (E - .42) + .18, b: s * (E - .42) - .18, up: .17 } : { a: s * (E - 1.9) + .08, b: s * (E - 1.9) - .08, up: .17 }, paint, none);
   ribbon((p, i) => (p.place === 'highway' || p.place === 'city') && !p.pit && i % 3 < 2 && Math.abs(p.k) < 1 / 60 ? { a: .1, b: -.1, up: .17 } : null, flat({ color: 0xf0d27a }), none);
   for (const [half, op] of [[2, .14], [1.2, .16]]) ribbon(p => ({ a: p.line + half, b: p.line - half, up: .15 + op * .05 }), new THREE.MeshStandardMaterial({ color: 0x0d1111, transparent: true, opacity: op, depthWrite: false, side: THREE.DoubleSide, roughness: .8 }), none);       // rubbered-in racing line
-  const OLD = new THREE.Color(0x92948a), TURF = new THREE.Color(0x86a86a), SAND = new THREE.Color(0xd9bf86), slope = flat({ color: 0x93a883 }), stone = flat({ color: 0xaeb2ab });
+  const OLD = new THREE.Color(0x92948a), TURF = new THREE.Color(0x86a86a), PAVED = new THREE.Color(0xa9aaa3), SAND = new THREE.Color(0xd9bf86), slope = flat({ color: 0x93a883 }), stone = flat({ color: 0xaeb2ab }), yard = flat({ color: 0xb5b2a8 });
   for (const s of [1, -1]) {
-    const out = p => p.pit && s === w.side ? Math.max(E, Math.abs(p.pit.off) + PIT.half + (p.pit.home ? 10 : p.pit.full ? 2 : 0)) : Math.max(E, wallAt(p, s) + (p.armco ? .8 : 1.1));
+    const out = p => p.pit && s === w.side ? p.pit.home ? p.pit.edge - .4 : p.pit.b + .8 : Math.max(E, wallAt(p, s) + (p.armco ? .8 : 1.1));
     const edge = (p, d) => ({ a: s > 0 ? out(p) + d : -out(p), b: s > 0 ? out(p) : -out(p) - d });
-    ribbon(p => p.bridge || (p.k * s > 1e-4 && 1 / Math.abs(p.k) < out(p) + 11) ? null : { ...edge(p, 9), [s > 0 ? 'ua' : 'ub']: -4.5, [s > 0 ? 'ub' : 'ua']: .1 }, slope);
-    laid(p => p.armco || (p.place === 'country' && !p.bridge && !p.tunnel) ? { a: s > 0 ? out(p) : -E, b: s > 0 ? E : -out(p), up: .06, color: p.old ? OLD : TURF } : null, grassy, { raw: true });
-    ribbon(p => town(p) && !p.pit ? { a: s > 0 ? E + 9.2 : -out(p), b: s > 0 ? out(p) : -E - 9.2, up: .3 } : null, stone, { raw: true }); ribbon(p => town(p) && !p.pit ? { a: s * out(p), b: s * out(p), ua: .3, ub: .1 } : null, concrete, { raw: true });
+    const skirt = p => (p.k * s > 1e-4 ? Math.min(9, .8 / p.k * s - out(p)) : 9);          // the bank beside the road narrows inside a corner, where it would fold over itself
+    for (const [mat, inTown] of [[slope, false], [yard, true]]) ribbon(p => p.bridge || w.isCity(p.x, p.y) !== inTown || skirt(p) < 1.2 ? null : { ...edge(p, skirt(p)), [s > 0 ? 'ua' : 'ub']: -skirt(p) / 2, [s > 0 ? 'ub' : 'ua']: .1 }, mat);
+    laid(p => p.armco || (p.place === 'country' && !p.bridge && !p.tunnel) ? { a: s > 0 ? out(p) : -E, b: s > 0 ? E : -out(p), up: .06, color: p.old ? OLD : w.isCity(p.x, p.y) ? PAVED : TURF } : null, grassy, { raw: true });
+    ribbon(p => town(p) && !(p.pit && s === w.side) ? { a: s > 0 ? E + 9.2 : -out(p), b: s > 0 ? out(p) : -E - 9.2, up: .3 } : null, stone, { raw: true }); ribbon(p => town(p) && !(p.pit && s === w.side) ? { a: s * out(p), b: s * out(p), ua: .3, ub: .1 } : null, concrete, { raw: true });
     laid(p => p.trap?.s === s ? { a: s > 0 ? p.trap.to : -p.trap.from, b: s > 0 ? p.trap.from : -p.trap.to, up: .1, color: SAND } : null, sandy, { raw: true });
     ribbon(p => p.bridge ? { ...edge(p, 2.1), up: .14 } : null, concrete); ribbon(p => p.bridge ? { a: s * (E + 2.1), b: s * (E + 2.1), ua: .14, ub: -1.7 } : null, concrete, { raw: true, cast: true });
   }
@@ -206,7 +210,7 @@ export function buildCircuit(c) {
     const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; const f = new THREE.Group(); f.position.copy(onRoad(p, 0)); f.rotation.y = p.h; const back = flat({ color: 0x6b7674 }), face = new THREE.MeshStandardMaterial({ map: t, roughness: .8 });
     const b = (x, y, z, sx, sy, sz, m) => { const o = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), m); o.position.set(x, y, z); o.castShadow = true; f.add(o); }; b(0, 4, E + 3.6, .5, 9, .5, back); b(0, 4, -E - 3.6, .5, 9, .5, back); b(0, 8.4, 0, .4, .4, WIDTH + 7.6, back); b(-.3, 8, 0, .2, 3, 12, [back, face, back, back, back, back]); group.add(f);
   }
-  P.forEach((p, i) => { if ((p.place === 'city' || p.place === 'highway') && !p.tunnel && !p.pit && i % 9 === 0) { const s = Math.floor(i / 9) % 2 ? 1 : -1, o = wallAt(p, s) + (p.place === 'city' ? 2.2 : 1.4); if (o > E + 1) lampAt.push([p, s * o, s]); } });
+  P.forEach((p, i) => { if ((p.place === 'city' || p.place === 'highway') && !p.tunnel && !p.pit?.home && i % 9 === 0) { const s = p.pit ? -w.side : Math.floor(i / 9) % 2 ? 1 : -1, o = wallAt(p, s) + (p.place === 'city' ? 2.2 : 1.4); if (o > E + 1) lampAt.push([p, s * o, s]); } });
   const railOk = (p, o) => w.overhead(p.x - Math.sin(p.h) * o, p.y + Math.cos(p.h) * o) > 8;
   many(lampKit(), vary, lampAt.filter(([p, o]) => railOk(p, o)), (m, [p, o, s], i) => put(m, i, onRoad(p, o), s > 0 ? p.h + Math.PI : p.h));
 
@@ -236,29 +240,38 @@ export function buildCircuit(c) {
   const strip = new THREE.Mesh(new THREE.PlaneGeometry(WIDTH, 3.2), chkM); strip.rotation.set(-Math.PI / 2, 0, Math.PI / 2); strip.position.y = .24; gate.add(strip); box(1, 11, 1, dark, 0, 5, E + 2.6); box(1, 11, 1, dark, 0, 5, -E - 2.6); box(1.4, 2.6, WIDTH + 6.2, [chkM, chkM, dark, dark, dark, dark], 0, 9.6, 0); group.add(gate);
   const slot = new THREE.InstancedMesh(new THREE.PlaneGeometry(.35, 2.6), paint, 20); for (let i = 0; i < 20; i++) { const p = P[(n - 3 - i * 2 + n) % n]; O.position.copy(onRoad(p, i % 2 ? 3 : -3, .2)); O.rotation.set(-Math.PI / 2, 0, p.h); O.scale.set(1, 1, 1); O.updateMatrix(); slot.setMatrixAt(i, O.matrix); } group.add(slot);
   const ps = w.side, pits = P.filter(p => p.pit), S2 = (a, b) => ({ a: Math.max(ps * a, ps * b), b: Math.min(ps * a, ps * b) });
-  ribbon(p => p.pit ? { ...S2(Math.abs(p.pit.off) - PIT.half, Math.abs(p.pit.off) + PIT.half), up: .09, color: tar.city } : null, vary); ribbon(p => p.pit?.home ? { ...S2(PIT.lane + PIT.half, PIT.back + 9), up: .07 } : null, stone);
-  ribbon(p => p.pit?.wall ? { a: ps * PIT.wall, b: ps * PIT.wall, ua: 1.2, ub: 0 } : null, flat({ color: 0xf4f5f0 }), { raw: true, cast: true }); ribbon(p => p.pit?.wall ? { ...S2(PIT.wall - .25, PIT.wall + .25), up: 1.2 } : null, flat({ color: 0xe23a0f }), { raw: true });
-  ribbon(p => p.pit?.full ? { ...S2(PIT.lane + 1.1, PIT.lane + 1.3), up: .14 } : null, paint, { raw: true, shadow: false });
-  ribbon(p => p.pit?.full && !p.pit.home ? { a: ps * PIT.back, b: ps * PIT.back, ua: 1.2, ub: 0 } : null, concrete, { raw: true, cast: true });
-  const bays = pits.filter((p, i) => p.pit.box && i % 3 === 0), teams = [0xe23a0f, 0x1f4fb8, 0x0c8a63, 0xf0a11a, 0x20262b, 0x35b6c9, 0x9a35cf, 0xd7dbe0, 0x7d1f2c, 0x2d6b3f];
-  const inward = ps > 0 ? Math.PI : 0;      // kits face -z, which is left of the road
-  many(garageKit(), vary, bays, (m, p, i) => put(m, i, onRoad(p, ps * PIT.back), p.h + inward)); many(new THREE.BoxGeometry(11.6, .7, .25), flat({}), bays, (m, p, i) => { put(m, i, onRoad(p, ps * (PIT.back + .1), 4.2), p.h); m.setColorAt(i, tmp.setHex(teams[Math.floor(i / 2) % 10])); }, false);
-  many(pitPerchKit(), vary, bays.filter((p, i) => i % 2 === 0), (m, p, i) => put(m, i, onRoad(p, ps * (PIT.wall + 1.1)), p.h + inward));
-  many(new THREE.PlaneGeometry(4.6, 2.2).rotateX(-Math.PI / 2), flat({}), bays, (m, p, i) => { put(m, i, onRoad(p, ps * (PIT.lane + 2.5), .15), p.h); m.setColorAt(i, tmp.setHex(teams[Math.floor(i / 2) % 10])); }, false);
-  const crew = bays.flatMap((p, i) => [0, 1, 2, 3].map(k => ({ p, a: -3.5 + k * 2.1 + r(), o: PIT.back - .5 - r() * 1.6, t: teams[Math.floor(i / 2) % 10] })));
+  // apron, lane, walls. Where the lane hugs a corner only a painted line keeps it apart from the race, as in Singapore and Las Vegas
+  const isle = pits[0]?.pit.island, reachIn = p => (p.pit.wall ? (isle ? p.pit.f : p.pit.w) : E - .1), rawPit = { raw: true }, face = p => (isle ? Math.abs(p.pit.off) - PIT.half - 1.4 : PIT.back), pave = p => (p.place === 'city' ? YARD : APRON), YARD = new THREE.Color(0xb1afa6), APRON = new THREE.Color(0xa9aca6);
+  ribbon(p => p.pit ? { ...S2(E - .05, p.pit.home ? (isle ? p.pit.b : PIT.back + 9.8) : p.pit.b), up: .07, color: pave(p) } : null, vary, rawPit);
+  laid(p => p.pit ? { ...S2(reachIn(p), p.pit.b), up: .1, color: tar.city } : null, asphalt, rawPit, [99, 0, -99]);
+  const pitWall = (o, on, top) => { ribbon(p => on(p) ? { a: ps * (o(p) - .25), b: ps * (o(p) - .25), ua: 1.2, ub: 0 } : null, flat({ color: 0xf4f5f0 }), { raw: true, cast: true }); ribbon(p => on(p) ? { a: ps * (o(p) + .25), b: ps * (o(p) + .25), ua: 1.2, ub: 0 } : null, flat({ color: 0xe9eae4 }), rawPit); ribbon(p => on(p) ? { ...S2(o(p) - .25, o(p) + .25), up: 1.2 } : null, flat({ color: top }), rawPit); };
+  pitWall(p => p.pit.w, p => p.pit?.wall, 0xe23a0f); if (isle) pitWall(p => p.pit.f, p => p.pit?.wall && !p.pit.box, 0xf4f5f0); pitWall(p => p.pit.b, p => p.pit && (isle || !p.pit.home) && Math.abs(p.pit.off) > E, 0xd9dcd6);
+  { const outer = p => p.pit && !p.pit.home && Math.abs(p.pit.off) > E, o = p => ps * (p.pit.b + .3); ribbon(p => outer(p) ? { a: o(p), b: o(p), ua: 4, ub: 1.2, va: 1.5, vb: 0 } : null, mesh, { raw: true, shadow: false, uv: 2 }); many(new THREE.BoxGeometry(.12, 4.1, .12), steel, pits.filter((p, i) => outer(p) && p.i % 2 === 0), (m, p, i) => put(m, i, onRoad(p, o(p), 2.05), p.h));
+    ribbon((p, i) => outer(p) && Math.floor(i / 10) % 2 === 0 ? { a: ps * (p.pit.b - .38), b: ps * (p.pit.b - .38), ...(ps > 0 ? { ua: 1.1, ub: .12, va: 1, vb: 0 } : { ua: .12, ub: 1.1, va: 0, vb: 1 }) } : null, ads, { raw: true, uv: 48, flip: ps < 0 }); }
+  const stripe = (o, on, wd = .1, mat = paint) => ribbon(p => on(p) ? { ...S2(o(p) - wd, o(p) + wd), up: .14 } : null, mat, { raw: true, shadow: false }), away = p => Math.abs(p.pit.off);
+  stripe(p => away(p) - PIT.half + .1, p => p.pit && !p.pit.wall && away(p) - PIT.half > E - 1.2, .13); stripe(p => away(p) + PIT.half - .1, p => p.pit && !p.pit.home && away(p) > E); stripe(p => away(p) + (isle ? -1.2 : 1.2), p => p.pit?.home);
+  { const lane = [...pits].sort((a, b) => a.pit.u - b.pit.u), H = lane.filter(p => p.pit.home), nose = lane.filter((p, i) => p.pit.wall && !lane[i - 1]?.pit.wall || p.pit.wall && !lane[i + 1]?.pit.wall);
+    // speed limit starts and ends on a line across the lane, with a board beside it; the tip of every wall gets a crash cushion
+    const ends = [H[0], H.at(-1)]; many(new THREE.PlaneGeometry(.5, PIT.half * 2 - .4).rotateX(-Math.PI / 2), paint, ends, (m, p, i) => put(m, i, onRoad(p, p.pit.off, .15), p.h), false);
+    const disc = document.createElement('canvas'); disc.width = disc.height = 128; const g = disc.getContext('2d'); g.fillStyle = '#d8321a'; g.beginPath(); g.arc(64, 64, 62, 0, 7); g.fill(); g.fillStyle = '#fff'; g.beginPath(); g.arc(64, 64, 47, 0, 7); g.fill(); g.fillStyle = '#14211d'; g.font = '800 58px Archivo, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('80', 64, 68); const dt = new THREE.CanvasTexture(disc); dt.colorSpace = THREE.SRGBColorSpace;
+    many(new THREE.CircleGeometry(.75, 24).rotateY(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: dt, roughness: .6, transparent: true, side: THREE.DoubleSide }), [H[0], H[0]], (m, p, i) => put(m, i, onRoad(p, p.pit.off + (i ? 1 : -1) * (PIT.half + .9), 2.9), p.h)); many(new THREE.CylinderGeometry(.05, .05, 2.6, 6), steel, [H[0], H[0]], (m, p, i) => { const v = onRoad(p, p.pit.off + (i ? 1 : -1) * (PIT.half + .9), 1.3); v.x += Math.cos(p.h) * .12; v.z -= Math.sin(p.h) * .12; put(m, i, v, 0); });
+    many(new THREE.BoxGeometry(2.6, 1.05, 1.1), flat({ color: 0xf0c52b }), nose, (m, p, i) => put(m, i, onRoad(p, ps * (isle ? (p.pit.w + p.pit.f) / 2 : p.pit.w), .55), p.h)); many(new THREE.BoxGeometry(2.62, .3, 1.12), flat({ color: 0x14211d }), nose, (m, p, i) => put(m, i, onRoad(p, ps * (isle ? (p.pit.w + p.pit.f) / 2 : p.pit.w), .6), p.h)); }
+  const bays = pits.filter(p => p.pit.box).sort((a, b) => a.pit.u - b.pit.u).filter((p, i) => i % 3 === 0), teams = [0xe23a0f, 0x1f4fb8, 0x0c8a63, 0xf0a11a, 0x20262b, 0x35b6c9, 0x9a35cf, 0xd7dbe0, 0x7d1f2c, 0x2d6b3f];
+  const inward = (ps > 0 ? Math.PI : 0) + (isle ? Math.PI : 0), step2 = isle ? -1 : 1;      // kits face -z, which is left of the road; Monaco's garages turn their backs on the track
+  many(garageKit(), vary, bays, (m, p, i) => put(m, i, onRoad(p, ps * face(p)), p.h + inward)); many(new THREE.BoxGeometry(11.6, .7, .25), flat({}), bays, (m, p, i) => { put(m, i, onRoad(p, ps * (face(p) + .1 * step2), 4.2), p.h); m.setColorAt(i, tmp.setHex(teams[Math.floor(i / 2) % 10])); }, false);
+  many(pitPerchKit(), vary, bays.filter((p, i) => i % 2 === 0), (m, p, i) => put(m, i, onRoad(p, ps * (isle ? p.pit.b + 1.2 : p.pit.w + 1.1)), p.h + (ps > 0 ? Math.PI : 0)));
+  many(new THREE.PlaneGeometry(4.6, 2.2).rotateX(-Math.PI / 2), flat({}), bays, (m, p, i) => { put(m, i, onRoad(p, ps * (away(p) + 2.5 * step2), .15), p.h); m.setColorAt(i, tmp.setHex(teams[Math.floor(i / 2) % 10])); }, false);
+  const crew = bays.flatMap((p, i) => [0, 1, 2, 3].map(k => ({ p, a: -3.5 + k * 2.1 + r(), o: face(p) - (.5 + r() * 1.6) * step2, t: teams[Math.floor(i / 2) % 10] })));
   many(personKit(), vary, crew, (m, q, i) => { const v = onRoad(q.p, ps * q.o, .1); v.x += Math.cos(q.p.h) * q.a; v.z -= Math.sin(q.p.h) * q.a; put(m, i, v, r() * 6, 1.25, 1.35, 1.25); m.setColorAt(i, tmp.setHex(q.t)); });
-  const last = bays.at(-1); if (last) { const p = P[(last.i + 4) % n]; if (p.pit?.home) { const m = new THREE.Mesh(towerKit(), vary); m.position.copy(onRoad(p, ps * PIT.back)); m.rotation.y = p.h + inward; m.castShadow = m.receiveShadow = true; group.add(m); } }
+  const last = bays.at(-1); if (last) { const p = P[(last.i + 4) % n]; if (p.pit?.home) { const m = new THREE.Mesh(towerKit(), vary); m.position.copy(onRoad(p, ps * face(p))); m.rotation.y = p.h + inward; m.castShadow = m.receiveShadow = true; group.add(m); } }
+  buildPaddock({ P, w, r, many, put, onRoad, flat, vary, ribbon, tone: undefined, paved: flat({ color: 0x8d918f }), concrete, mesh, teams, tmp, PIT });
 
   // ---- braking boards before the heaviest stops
   const stops = []; for (const q of c.pieces) if (q.type === 'bend') { const i = P.findIndex(p => p.piece === q.id); let slow = 99; for (let k = 0; k < q.len / 4; k++) slow = Math.min(slow, P[(i + k) % n].v); if (P[(i - 30 + n) % n].v - slow > 24) stops.push([i, q.ang > 0 ? -1 : 1]); }
   for (const dist of [150, 100, 50]) many(new THREE.BoxGeometry(.12, 1.9, 1.5), [0, 1].map(k => (k ? new THREE.MeshStandardMaterial({ map: boardTexture(String(dist)), roughness: .8 }) : dark)).flatMap((m, k, a) => (k ? [] : [a[0], a[1], a[0], a[0], a[0], a[0]])), stops.filter(([i]) => !P[(i - dist / 4 + n + n) % n | 0].pit), (m, [i, sd], k) => { const p = P[(Math.round(i - dist / 4) + n) % n]; put(m, k, onRoad(p, sd * Math.max(E + 1.2, (sd > 0 ? p.wl : p.wr) - .4), p.wl || p.wr ? 2.2 : 1.3), p.h); });
 
   // ---- grandstands: opposite the pits, and outside the slowest corners
-  const stands = [], tryStand = (i, sgn, roof) => { const p = P[(i + n) % n], d = wallAt(p, sgn) + 3.4, at2 = o => [p.x - Math.sin(p.h) * o * sgn, p.y + Math.cos(p.h) * o * sgn], [x, y] = at2(d), [mx, my] = at2(d + 6); if (p.bridge || p.tunnel || p.place === 'highway') return;
-    for (const o of P) { const u = (o.x - mx) * Math.cos(p.h) + (o.y - my) * Math.sin(p.h), v = -(o.x - mx) * Math.sin(p.h) + (o.y - my) * Math.cos(p.h); if (Math.abs(u) < 16.5 && Math.abs(v) < 13.5) return; }
-    const g = w.height(x, y), g2 = w.height(mx, my); if (g.water < 34 || g2.water < 34 || stands.some(s => Math.hypot(s.mx - mx, s.my - my) < 31) || w.lots.some(b => Math.hypot(b.x - mx, b.y - my) < 30) || !w.clear(mx, my, 9)) return; stands.push({ x, y, mx, my, rot: sgn > 0 ? p.h + Math.PI : p.h, z: Math.max(g.z, Math.min(g2.z, g.z + 2.5), p.z - 1.6), roof }); };
-  for (const p of pits) if (p.pit.home && p.i % 2 === 0) tryStand(p.i, -ps, 1);
-  for (const q of c.pieces) if (q.type === 'bend' && (Math.abs(q.ang) > 1.4 || q.src.chicane)) { const i = P.findIndex(p => p.piece === q.id), m = Math.round(q.len / 4); let k0 = 0; for (let k = -10; k < m + 10 && stands.length < 46; k += 2) { const was = stands.length; tryStand(i + k, q.ang > 0 ? -1 : 1, Math.abs(q.ang) > 2.2); k0 += stands.length - was; if (k0 >= 3) break; } }
+  const stands = placeStands(c, w);
   many(standKit(0xe23a0f), vary, stands.filter(s => s.roof), (m, s, i) => put(m, i, V(s.x, s.y, s.z), s.rot)); many(standKit(0), vary, stands.filter(s => !s.roof), (m, s, i) => put(m, i, V(s.x, s.y, s.z), s.rot));
   const crowd = stands.flatMap(s => seatsOf(r, stands.length > 26 ? .52 : .74).map(q => ({ s, q }))), wear = [0xe23a0f, 0xf4f5f0, 0x2459d3, 0xf0b429, 0xf4f5f0, 0x14211d, 0xe23a0f, 0x35a37c, 0xdf7fa0, 0x9fb7c9];
   const fans = many(personKit(), vary, crowd, (m, { s, q }, i) => { const cs = Math.cos(s.rot), sn = Math.sin(s.rot); put(m, i, new THREE.Vector3(s.x + q[0] * cs + q[2] * sn, s.z + q[1], -s.y - q[0] * sn + q[2] * cs), s.rot, 1, .85 + q[3] * .35, 1); m.setColorAt(i, tmp.setHex(wear[Math.floor(q[3] * 10)])); }); if (fans) fans.castShadow = false;
@@ -275,7 +288,10 @@ export function buildCircuit(c) {
       vec3 pane = mix(vec3(.10, .17, .21), vec3(.36, .50, .56), clamp(f.y * .5 + h1 * .35 + up * .004, 0., 1.)); pane = mix(pane, vec3(.86, .80, .66), step(.86, h1) * (1. - glassy) * .8); if (shop) pane = mix(vec3(.13, .17, .18), vec3(.80, .68, .44), step(.45, h1) * .55);
       float far = smoothstep(.4, 1.2, max(fw.x, fw.y)), cover = (edge.y - edge.x) * (edge.w - edge.z); vec3 body = mix(diffuseColor.rgb, vec3(.55, .63, .66), glassy * .75); body *= 1. - .13 * step(f.y, .06) * (1. - far) + .14 * sill;
       if (shop) { vec3 awn = h1 > .66 ? vec3(.72, .13, .05) : h1 > .33 ? vec3(.06, .30, .22) : vec3(.12, .22, .45); body = mix(vec3(.42, .43, .40), awn, step(.78, f.y)); }
-      diffuseColor.rgb = mix(body, pane, mix(win, cover, far)); float on = shop ? .75 : step(mix(.62, .66, max(glassy, office)), h1); glowAdd = mix(vec3(1., .78, .46), vec3(.82, .92, 1.), glassy * step(.7, h1)) * mix(win * on * (.55 + .4 * h1), cover * .3, far) * .85; }`); facade.userData.lit = .3;
+      diffuseColor.rgb = mix(body, pane, mix(win, cover, far)); float warm = .25; float on = shop ? .75 : step(mix(.62, .66, max(glassy, office)), h1); if (!shop && glassy + office > .5) {       // offices are lit by the floor and by the suite, not pane by pane
+        float who = fract(vInfo.y * .137), run = floor((id.x + floor(who * 9.)) / (glassy > .5 ? 2. + floor(fract(id.y * .618 + who) * 3.) : 2.)), h2 = fract(sin(dot(vec2(run, id.y) + vInfo.y, vec2(39.346, 11.135))) * 43758.5453), h3 = fract(sin(dot(vec2(id.y, vInfo.y), vec2(27.61, 57.58))) * 43758.5453);
+        on = max(step(.95, h3) * .7, step(1. - (.10 + .16 * who), h2) * (.3 + .7 * fract(h2 * 31.7))) * (.72 + .28 * h1); warm = fract(h2 * 17.3 + who); }
+      vec3 lamp = shop ? vec3(1., .78, .46) : warm < .7 ? vec3(1., .74, .42) : vec3(.94, .92, .80); glowAdd = lamp * mix(win * on * (.55 + .4 * h1), cover * on * .5, far) * .82; }`); facade.userData.lit = .3;
   const tones = [0xf0e8d6, 0xdccfb8, 0xe8d0b4, 0xcfd6d4, 0xdeb795, 0xbfcacb], coastal = [0xf6e8cf, 0xf0cfa8, 0xf3dcc6, 0xe9b793, 0xf7f1e4, 0xf1d9a7], bodies = [], needles = [], caps = [], plant = [], hips = [], slabs = [], shift = (b, u, v) => [b.x + Math.cos(b.rot) * u - Math.sin(b.rot) * v, b.y + Math.sin(b.rot) * u + Math.cos(b.rot) * v];
   for (const b of w.lots) {
     const g = b.z, tint2 = (w.form === 'coast' ? coastal : tones)[b.tone], total = b.top - b.z + b.h, style = total > 34 ? (b.tone % 2 ? 1 : 2) : b.tone % 3 === 2 ? 2 : 0;
@@ -310,13 +326,13 @@ export function buildCircuit(c) {
   // ---- trees
   const spots = []; for (let k = 0; k < 11000 && spots.length < 1700; k++) {
     const x = x0 + 14 + r() * (x1 - x0 - 28), y = y0 + 14 + r() * (y1 - y0 - 28); if (Math.sin(x * .011 + c.length) + Math.cos(y * .013) + Math.sin((x - y) * .006) < .3 + r() * .6 || (w.airfield && (w.airfield.paved(x, y, 6) || (w.airfield.inside(x, y) && r() > .12))) || !w.free(x, y, 31) || stands.some(s => Math.hypot(s.x - x, s.y - y) < 30)) continue;
-    const g = w.height(x, y); if (!w.clear(x, y, 5) || g.water < (w.river ? w.river.width / 2 + 9 : 14) || (w.form === 'alpine' && g.z > c.climb + 40)) continue; spots.push({ x, y, z: g.z, s: .7 + r() * .9 });
+    if (w.isCity(x, y) && r() > .1) continue; const g = w.height(x, y); if (!w.clear(x, y, 5) || g.water < (w.river ? w.river.width / 2 + 9 : 14) || (w.form === 'alpine' && g.z > c.climb + 40)) continue; spots.push({ x, y, z: g.z, s: .7 + r() * .9 });
   }
-  const leafy = s => Math.sin(s.x * .02 + 2) + Math.sin(s.y * .017) > (w.form === 'alpine' ? 1.3 : -.15), plantTrees = (kit, list, hues) => many(kit, vary, list, (m, s, i) => { put(m, i, V(s.x, s.y, s.z - .5), i, s.s * .95, s.s * (.8 + (i % 7) * .06), s.s * .95); m.setColorAt(i, tmp.setHex(hues[i % hues.length])); });
+  const leafy = s => w.isCity(s.x, s.y) || Math.sin(s.x * .02 + 2) + Math.sin(s.y * .017) > (w.form === 'alpine' ? 1.3 : -.15), plantTrees = (kit, list, hues) => many(kit, vary, list, (m, s, i) => { put(m, i, V(s.x, s.y, s.z - .5), i, s.s * .95, s.s * (.8 + (i % 7) * .06), s.s * .95); m.setColorAt(i, tmp.setHex(hues[i % hues.length])); });
   plantTrees(pineKit(), spots.filter(s => !leafy(s)), [0x4d7a5c, 0x5c8a63, 0x3f6b55]); plantTrees(oakKit(), spots.filter(leafy), [0x7a9f57, 0x8bab5e, 0x6a9155, 0xa0ae58]);
   if (hillTrees.length) plantTrees(oakKit(), hillTrees, [0x7a9f57, 0x6a9155, 0x8bab5e]);
-  const avenue = []; P.forEach((p, i) => { if (town(p) && !p.pit && i % 5 === 2) for (const sd of [1, -1]) { const o = sd * (E + 7.6), x = p.x - Math.sin(p.h) * o, y = p.y + Math.cos(p.h) * o; if (w.height(x, y).d > E + 6.6 && w.clear(x, y, 1.6)) avenue.push({ x, y, z: p.z + .7, s: w.form === 'coast' ? .9 : .5 }); } });
-  for (const st of w.streets) for (let i = 2; i < st.pts.length - 2; i += 3) { const [a, b] = [st.pts[i], st.pts[i + 1]], h = Math.atan2(b[1] - a[1], b[0] - a[0]); for (const sd of [1, -1]) { const x = a[0] - Math.sin(h) * 6.1 * sd, y = a[1] + Math.cos(h) * 6.1 * sd; if (avenue.length < 2600 && !st.wet[i] && w.street(x, y) > 1.3 && w.height(x, y).d > E + 9 && w.clear(x, y, .7) && !w.decks.some(d => d.pts.some(o => Math.abs(o[0] - x) < 7 && Math.abs(o[1] - y) < 7))) avenue.push({ x, y, z: onLand(x, y) + .6, s: w.form === 'coast' ? .8 : .42 }); } }
+  const avenue = []; P.forEach((p, i) => { if (town(p) && i % 5 === 2) for (const sd of [1, -1]) { if (p.pit && (sd === w.side || p.pit.home)) continue; const o = sd * (E + 7.6), x = p.x - Math.sin(p.h) * o, y = p.y + Math.cos(p.h) * o; if (w.height(x, y).d > E + 6.6 && w.clear(x, y, 1.6)) avenue.push({ x, y, z: p.z + .7, s: w.form === 'coast' ? .9 : .5 }); } });
+  for (const st of w.streets) for (let i = 2; i < st.pts.length - 2; i += 3) { const [a, b] = [st.pts[i], st.pts[i + 1]], h = Math.atan2(b[1] - a[1], b[0] - a[0]); for (const sd of [1, -1]) { const x = a[0] - Math.sin(h) * (st.w / 2 + 1.6) * sd, y = a[1] + Math.cos(h) * (st.w / 2 + 1.6) * sd; if (avenue.length < 2600 && !st.wet[i] && w.street(x, y) > 1.3 && w.height(x, y).d > E + 9 && w.clear(x, y, .7) && !w.decks.some(d => d.pts.some(o => Math.abs(o[0] - x) < 7 && Math.abs(o[1] - y) < 7))) avenue.push({ x, y, z: onLand(x, y) + .6, s: w.form === 'coast' ? .8 : .42 }); } }
   plantTrees(w.form === 'coast' ? palmKit() : oakKit(), avenue, [0x6a9155, 0x7a9f57]);
 
   // the route, picked out from above
