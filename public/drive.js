@@ -92,12 +92,14 @@ export function autopilot(c, car, line = true) {
 export function pitCrew(c, hold = 2.6) {
   const P = c.points, n = P.length, L = c.length, lane = P.filter(p => p.pit).sort((a, b) => a.pit.u - b.pit.u), boxes = lane.filter(p => p.pit.box); if (!boxes.length) return null;
   const slow = car => { let t = 99; for (let j = 0; j < 16; j++) { const q = P[(car.i + j) % n].pit; if (q) t = Math.min(t, Math.sqrt(q.v * q.v + 2 * 7 * Math.max(0, j * 4 - 4))); } return t; };       // corners in the lane itself
-  const entry = lane[0].s, box = boxes[boxes.length >> 1], side = Math.sign(box.pit.off), ahead = (s, car) => ((s - car.s) % L + L) % L, me = { state: 'called', wait: 0, box };
+  const entry = lane[0].s, box = boxes[boxes.length >> 1], side = Math.sign(box.pit.off), ahead = (s, car) => ((s - car.s) % L + L) % L, me = { state: 'called', wait: 0, box, ease: 0 };
   me.step = (car, dt) => {
     const p = P[car.i], at = { s: p.s + (car.x - p.x) * Math.cos(p.h) + (car.y - p.y) * Math.sin(p.h) }, toEntry = ahead(entry, at), toBox = ahead(box.s, at), top = 21.5;
     if (me.state === 'called') { if (car.pit && toBox < L / 2) me.state = 'in'; else if (toEntry < 60 + Math.max(0, car.v * car.v - top * top) / 24) me.state = 'in'; else return null; }
     const stall = q => { const d = Math.abs(((q.s - box.s) % L + L * 1.5) % L - L / 2); return side * (box.pit.island ? -2.4 : 2.4) * Math.max(0, 1 - Math.max(0, d - 5) / 16); };
-    const I = autopilot(c, car, q => (q.pit ? q.pit.off + (q.pit.home ? stall(q) : 0) : me.state === 'out' ? q.line : Math.max(-2.5, Math.min(2.5, q.line))));
+    // Away from the kerbs before the entry, but gently: a sudden change of line at full speed throws the car across the road.
+    me.ease = Math.min(1, me.ease + dt / 1.6); const calm = q => q.line + (Math.max(-2.5, Math.min(2.5, q.line)) - q.line) * me.ease;
+    const I = autopilot(c, car, q => (q.pit ? q.pit.off + (q.pit.home ? stall(q) : 0) : me.state === 'out' ? q.line : calm(q)));
     const hold2 = t => { if (car.v > t) { I.gas = 0; I.brake = Math.max(I.brake, Math.min(1, (car.v - t) / 3)); } else if (car.v > t - .6) I.gas = Math.min(I.gas, .25); };
     if (me.state !== 'called' && p.pit) hold2(slow(car));
     if (me.state === 'in') {

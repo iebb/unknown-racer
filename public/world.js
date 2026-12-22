@@ -3,6 +3,7 @@
 import { Exact as Math, sq } from './exact.js';
 import { WIDTH, rngFrom, townName, streetName } from './generator.js';
 import { racingLine } from './line.js';
+import { layKerbs } from './kerbs.js';
 import { growTown, layRailway } from './town.js';
 import { PIT, planPits, smooth } from './pits.js';
 export { PIT, smooth };
@@ -159,7 +160,7 @@ export function buildWorld(c) {
     // soft outline: average along the bend, then draw both ends in to a rounded point
     const T = P.map(p => p.trap); for (let i = 0; i < n; i++) { if (!T[i] || T[(i + n - 1) % n]?.s === T[i].s) continue; const run = []; for (let j = 0; j < n && T[(i + j) % n]?.s === T[i].s; j++) run.push(T[(i + j) % n]); const m = run.length; if (m < 7) { for (let j = 0; j < m; j++) P[(i + j) % n].trap = null; continue; }
       for (let j = 0; j < m; j++) { let a = 0, b = 0, w = 0; for (let k = -2; k <= 2; k++) { const q = run[j + k]; if (q) { a += q.from; b += q.to; w++; } } a /= w; b = Math.min(b / w, run[j].to + .6); const e = Math.min(1, Math.min(j, m - 1 - j) / Math.min(8, m / 2)), q = Math.sqrt(Math.max(0, 1 - sq(1 - e))), mid = a + (b - a) * .4; P[(i + j) % n].trap = { s: run[j].s, from: mid - (mid - a) * q, to: mid + (b - mid) * q }; } } }
-  racingLine(c);
+  layKerbs(c, side); racingLine(c);
 
   // ---- railway, then the town around both
   const waterEdge = river ? river.width / 2 : 0, rail = c.world === 'airport' ? null : layRailway({ c, E, r: rngFrom('rail' + c.seed), box, height, isCity, waterEdge });

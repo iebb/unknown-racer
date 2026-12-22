@@ -2,7 +2,8 @@ import { NIGHT, nightify } from './night.js';
 import * as THREE from 'three';
 import { OrbitControls } from './vendor/OrbitControls.js';
 import { prepare, generate } from './generator.js';
-import { buildWorld, signpost } from './world.js';
+import { buildWorld } from './world.js';
+import { createMinimap } from './minimap.js';
 import { createDrive, autopilot, pitCrew } from './drive.js';
 import { brakeAssist } from './line.js';
 import { buildCar } from './props.js';
@@ -148,6 +149,7 @@ function settleCar(i, x, y, h, lift = 0, lean = 0) {
   const pitch = Math.atan(up); car.position.set(x, z, -y); car.rotation.set(Math.atan(tilt * Math.cos(pitch)) + lean, h, pitch, 'YZX'); return pitch;
 }
 globalThis.gp = { camera, controls, get circuit() { return C; }, look(x, y, z, back = 160, up = 90, turn = 0) { fly = null; controls.autoRotate = false; controls.target.set(x, z, -y); camera.position.set(x + Math.cos(turn) * back, z + up, -y + Math.sin(turn) * back); } };      // for poking around from the console
+globalThis.gp.scene = scene;
 const eye = new THREE.Vector3(), look = new THREE.Vector3(), v3 = new THREE.Vector3(); let last = performance.now(), snap = true, slow = 0;
 function frame(now) {
   requestAnimationFrame(frame); const dt = Math.min(.1, (now - last) / 1000); last = now; if (!C) return; const low = S.view === 'chase' || S.view === 'drive', D0 = low ? 0 : camera.position.distanceTo(controls.target), ground = low || S.view === 'orbit' && D0 < 1100 && camera.position.y - controls.target.y < D0 * .66; sky.visible = model.userData.far.visible = model.userData.fine.visible = ground; for (const m of model.userData.route) m.visible = aids.route && D0 > 420; scene.fog.near = low ? 500 : ground ? 900 : 1e5; scene.fog.far = low ? 3200 : ground ? 3700 : 2e5; if (S.playing || S.view === 'drive') model.userData.drive(dt); aimSun(low);
@@ -257,12 +259,12 @@ function driveFrame(dt) {
   const shake = d.hit * .16; camera.position.set(eye.x + (Math.random() - .5) * shake, eye.y + (Math.random() - .5) * shake, eye.z); look.set(d.x + Math.cos(d.h) * 9, y + 1.3 + Math.sin(sl) * 9, -(d.y + Math.sin(d.h) * 9)); camera.lookAt(look); camera.rotateZ(d.bank * .45 * Math.cos(rel)); const fov = 64 + d.v * .16; if (Math.abs(camera.fov - fov) > .1) { camera.fov += (fov - camera.fov) * k(4); camera.updateProjectionMatrix(); } snap = false;
   $('rTime').textContent = d.started ? mmss(d.time) : '0:00.0'; $('rBest').textContent = d.best ? mmss(d.best) : 'none'; $('rSpeed').textContent = Math.round(Math.abs(d.v) * 3.6); const g = d.v < -.2 ? 'R' : d.v < 1 ? 'N' : Math.min(8, 1 + Math.floor(d.v / 11)); $('gear').textContent = g;
   // corner ahead, with a warning when the entry speed is too high to make it
-  let i = d.i, q = C.pieces[p.piece], hop = 0; const here = p.piece; while (hop++ < C.points.length && (C.points[i].piece === here || C.pieces[C.points[i].piece].type !== 'bend')) i = (i + 1) % C.points.length; q = C.pieces[C.points[i].piece]; const gap = ((C.points[i].s - p.s) + C.length) % C.length, soon = C.points[(d.i + 2) % C.points.length].v;
-  // in town the board reads like a road sign: where the streets lead, not what the next corner is
-  const city = C.scenery.city, sign = city && p.place === 'city' && !d.pit ? Math.floor(d.i / 14) : -1; $('next').classList.toggle('sign', sign >= 0);
-  if (sign >= 0) { const key = `sign${sign}`; if (key !== race.text) { race.text = key; const q = C.points[sign * 14]; $('next').innerHTML = signpost(city, q.x, q.y, q.h).map(o => `<span>${{ ahead: '\u2191', left: '\u2190', right: '\u2192' }[o.way]}</span><span>${esc(o.name)}</span><em>${o.dist}</em>`).join(''); } $('next').classList.toggle('slow', d.v > soon * 1.06 && d.v > 12); return finish(d, I); }
-  const text = d.pit ? 'Pit lane|Limited to 80 km/h' : `${q.name}|${turnText(q)}, ${Math.round(gap / 10) * 10} m`; if (text !== race.text) { race.text = text; const [a, b] = text.split('|'); $('next').innerHTML = `${esc(a)}<small>${b}</small>`; } $('next').classList.toggle('slow', d.v > soon * 1.06 && d.v > 12); finish(d, I);
+  let i = d.i, q = C.pieces[p.piece], hop = 0; const here = p.piece; while (hop++ < C.points.length && (C.points[i].piece === here || C.pieces[C.points[i].piece].type !== 'bend')) i = (i + 1) % C.points.length; q = C.pieces[C.points[i].piece]; const along = p.s + (d.x - p.x) * Math.cos(p.h) + (d.y - p.y) * Math.sin(p.h), gap = Math.max(0, ((C.points[i].s - along) + C.length * 1.5) % C.length - C.length / 2), soon = C.points[(d.i + 2) % C.points.length].v;
+  const text = d.pit ? 'Pit lane|Limited to 80 km/h' : spoken(q), far = d.pit ? '' : `${Math.round(gap)}`; if (text !== race.text) { race.text = text; const [a, b] = text.split('|'); $('next').innerHTML = `${esc(a)}<small>${b}<span class="far"></span>${d.pit ? '' : ' m'}</small>`; race.far = $('next').querySelector('.far'); } if (race.far.textContent !== far) race.far.textContent = far;
+  $('next').classList.toggle('slow', d.v > soon * 1.06 && d.v > 12); finish(d, I);
 }
+/** Title and small line for a corner. One known only by its number is named after its circuit: "Bend 2" alone means nothing on another lap. */
+const spoken = q => (/^\D+ \d+\w?$/.test(q.name) && q.src?.origin?.name && !q.src.plain ? `${q.src.origin.name}|${q.name}, ${turnText(q).toLowerCase()}, ` : `${q.name}|${turnText(q)}, `);
 function finish(d, I) {
   drawMini(d); showLine(d.v < -.5 ? null : { i: d.i, v: d.v }); hum(d, I);
 }
@@ -274,10 +276,10 @@ function event(e, was) {
 /** Map around the car: the car stays in the centre pointing up, the circuit turns beneath it, and speed widens the view. */
 function drawMini(car) {
   const el = $('mini'), g = race.g ||= el.getContext('2d'), W = 300, s = .82 - Math.min(80, Math.abs(car.v)) * .0045;       // canvas pixels per metre
-  if (race.of !== C) { race.of = C; const P = C.points;
+  if (race.of !== C) { race.of = C; race.land = createMinimap(C); const P = C.points;
     const trace = keep => { const q = new Path2D(); let on = false; for (let i = 0; i <= P.length; i++) { const p = P[i % P.length]; if (!keep(p)) { on = false; continue; } q[on ? 'lineTo' : 'moveTo'](p.x, -p.y); on = true; } return q; };
     race.path = trace(() => true); race.dark = trace(p => p.tunnel); race.pits = new Path2D(); P.filter(p => p.pit).sort((u, v) => u.pit.u - v.pit.u).forEach((p, i) => race.pits[i ? 'lineTo' : 'moveTo'](p.x - Math.sin(p.h) * p.pit.off * 1.6, -(p.y + Math.cos(p.h) * p.pit.off * 1.6))); }
-  g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, W, W); g.translate(W / 2, W / 2); g.rotate(car.h - Math.PI / 2); g.scale(s, s); g.translate(-car.x, car.y); g.lineJoin = g.lineCap = 'round';
+  g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, W, W); g.translate(W / 2, W / 2); g.rotate(car.h - Math.PI / 2); g.scale(s, s); g.translate(-car.x, car.y); race.land.draw(g, car.x, car.y, W * .72 / s); g.lineJoin = g.lineCap = 'round';
   const line = (q, w, c, dash = []) => { g.setLineDash(dash.map(v => v / s)); g.lineWidth = w / s; g.strokeStyle = c; g.stroke(q); };
   line(race.pits, 6, '#8fa098'); line(race.path, 18, '#fff'); line(race.path, 12, '#14211d'); line(race.dark, 12, '#8fa098', [1, 18]);
   const p = C.points[0], m = new Path2D(), nx = Math.sin(p.h) * 13 / s, ny = Math.cos(p.h) * 13 / s; m.moveTo(p.x - nx, -(p.y + ny)); m.lineTo(p.x + nx, -(p.y - ny)); line(m, 6, '#e23a0f');

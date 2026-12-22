@@ -21,7 +21,7 @@ class Strips {
 }
 const finer = (pts, step) => { const out = [pts[0]]; for (let i = 1; i < pts.length; i++) { const a = pts[i - 1], b = pts[i], m = Math.max(1, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) / step)); for (let k = 1; k <= m; k++) out.push([a[0] + (b[0] - a[0]) * k / m, a[1] + (b[1] - a[1]) * k / m, (a[2] || 0) + ((b[2] || 0) - (a[2] || 0)) * k / m]); } return out; };
 
-export function drawCity({ pads = [], c, w, group, many, put, V, onLand, flat, asphalt, vary, r }) {
+export function drawCity({ offLap, pads = [], c, w, group, many, put, V, onLand, flat, asphalt, vary, r }) {
   const O2 = new THREE.Object3D(), tmp = new THREE.Color(), P = c.points, solid = new Strips(), tar = new Strips(), mark = new Strips(), H = 4.5;
   const at = (q, i) => { const a = q[Math.max(0, i - 1)], b = q[Math.min(q.length - 1, i + 1)]; return Math.atan2(b[1] - a[1], b[0] - a[0]); };
   const side = (p, h, o) => [p[0] - Math.sin(h) * o, p[1] + Math.cos(h) * o];
@@ -57,7 +57,7 @@ export function drawCity({ pads = [], c, w, group, many, put, V, onLand, flat, a
   const girth = new Map(); for (const e of w.net.edges) for (const id of [e.a, e.b]) if (nodes[id]) girth.set(nodes[id], Math.max(girth.get(nodes[id]) || 0, e.ramp ? 0 : e.half || 4.5));
   for (const e of w.net.edges) if (!e.deck) for (const k of [0, 1]) { const id = k ? e.b : e.a, nd = nodes[id]; if (!nd || nd.exit) continue; const q = k ? [...e.pts].reverse() : e.pts; let left = 3.5 + girth.get(nd), x = q[0][0], y = q[0][1], i = 1; while (i < q.length) { const l = Math.hypot(q[i][0] - x, q[i][1] - y); if (l >= left) break; left -= l; [x, y] = q[i++]; } if (i >= q.length - 1) continue; const h = Math.atan2(q[i][1] - y, q[i][0] - x); x += Math.cos(h) * left; y += Math.sin(h) * left; ends.push({ nd, x, y, h, half: e.half || 4.5 }); }
   const degree = new Map(); for (const e of ends) degree.set(e.nd, (degree.get(e.nd) || 0) + 1);
-  for (const e of ends) if (degree.get(e.nd) > 2 && stripes.length < 9000) { const m = Math.floor((e.half - .9) / 1.2); for (let k = -m; k <= m; k++) { const [x, y] = side([e.x, e.y], e.h, k * 1.2); stripes.push([x, y, e.h]); } if (lights.length < 420) { const [x, y] = side([e.x, e.y], e.h, e.half + 1.2); lights.push([x, y, e.h]); } }
+  for (const e of ends) if (degree.get(e.nd) > 2 && stripes.length < 9000) { const m = Math.floor((e.half - .9) / 1.2); for (let k = -m; k <= m; k++) { const [x, y] = side([e.x, e.y], e.h, k * 1.2); stripes.push([x, y, e.h]); } if (lights.length < 420) { const [x, y] = side([e.x, e.y], e.h, e.half + 1.2); if (w.street(x, y) > .8 && offLap(V(x, y, onLand(x, y)), 6)) lights.push([x, y, e.h]); } }
   many(new THREE.PlaneGeometry(2.6, .62).rotateX(-Math.PI / 2), flat({ color: 0xe4e5df }), stripes, (m, [x, y, h], i) => put(m, i, V(x, y, Math.max(onLand(x, y), onLand(x + 1.5, y), onLand(x, y + 1.5)) + .18), h), false);
   many(trafficLightKit(), vary, lights, (m, [x, y, h], i) => put(m, i, V(x, y, onLand(x, y) + .2), h));
 
