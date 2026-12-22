@@ -20,7 +20,7 @@ const wallAt = (p, s) => Math.max(p.e + .5, p.pit && Math.sign(p.pit.off) === s 
 export function pathFrom(circuit) {
   const P = circuit.points, w = circuit.scenery, home = P.filter(p => p.pit?.home).length * circuit.length / P.length, room = Math.floor((home - 2 * Math.min(12, home / 10)) / 6);
   const path = P.map(p => { const v = onRoad(p, 0); return { x: v.x, y: v.y + TOP, z: v.z, heading: p.h, half: p.e, left: wallAt(p, 1), right: wallAt(p, -1), speed: p.lv, line: p.line, bank: p.bank, pitOffset: p.pit?.off ?? null, garage: !!p.pit?.home }; });
-  const info = { name: circuit.name, length: circuit.length, pits: clamp(room, 2, 24), grid: clamp(room, 2, 24), city: w.city?.name || w.region?.name || '', country: '', author: 'Random GP', description: `${circuit.pieces.filter(p => p.type === 'bend').length} corners, ${(circuit.length / 1000).toFixed(2)} km. Made by Random GP from the seed ${circuit.seed}.` };
+  const info = { name: circuit.name, length: circuit.length, pits: clamp(room, 2, 24), grid: clamp(room, 2, 24), city: w.city?.name || w.region?.name || '', country: '', author: 'Unknown Racer', description: `${circuit.pieces.filter(p => p.type === 'bend').length} corners, ${(circuit.length / 1000).toFixed(2)} km. Made by Unknown Racer from the seed ${circuit.seed}.` };
   return { path, info };
 }
 

@@ -130,7 +130,7 @@ function show(c) {
   controls.maxDistance = u.size * 3.2; S.t = 0; S.piece = -1; let num = 0;
   c.pieces.forEach(p => { p.num = p.type === 'bend' ? ++num : 0; });
   // lap order: the line sits part-way along the first straight, so that straight opens and closes the lap
-  document.title = `${c.name} | Random GP`; $('name').textContent = c.name;
+  document.title = `${c.name} | Unknown Racer`; $('name').textContent = c.name;
   $('stats').innerHTML = [['Length', `${(c.length / 1000).toFixed(2)} km`], ['Lap', mmss(c.lap)], ['Climb', `${Math.round(c.climb)} m`], ['Top', `${Math.round(c.top * 3.6)} km/h`]].map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join('');
   const town = c.scenery.city, where = p => (town?.isles && p.type === 'bend' ? town.isles[c.points.find(q => q.piece === p.id)?.isle] : town?.name) || town?.name || 'City streets';
   $('order').innerHTML = c.pieces.filter(p => p.src).map(p => `<li data-id="${p.id}" data-ids="${p.id}" class="${p.type === 'bend' ? '' : 'line'}" style="--c:var(--${p.src.plain ? 'street' : p.src.cat})"><button><span class="num">${p.num || (p.start ? 'S' : '')}</span><b>${esc(p.name)}</b><span class="deg">${p.type === 'bend' ? turnText(p, true) : `${Math.round(p.len)} m`}</span><small>${p.start && !p.src.plain ? 'Start/finish, ' : ''}${esc(p.src.plain ? where(p) : p.src.origin.name)}</small></button></li>`).join('');
