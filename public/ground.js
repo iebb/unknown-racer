@@ -1,0 +1,50 @@
+// What anything built in the countryside has to know first: how far the race track is, whether a plot is dry, free and level,
+// and how to make it level. Terraces are cut into the land itself, so the landscape, the paths and the trees all follow them.
+// Plain geometry with exact arithmetic, shared by the theme park and the karting track.
+import { Exact as Math, sq } from './exact.js';
+import { WIDTH } from './generator.js';
+import { smooth } from './pits.js';
+import { placeStands } from './stands.js';
+
+const E = WIDTH / 2, BIN = 64;
+/** A plot is { x, y, w, d, rot }: w runs along its front, d is its depth. Kits face +z, which is this way on the map. */
+export const front = rot => [Math.sin(rot), -Math.cos(rot)];
+export const spot = (b, u, v) => { const co = Math.cos(b.rot), si = Math.sin(b.rot); return [b.x + co * u - si * v, b.y + si * u + co * v]; };
+export const local = (b, x, y) => { const co = Math.cos(b.rot), si = Math.sin(b.rot), dx = x - b.x, dy = y - b.y; return [dx * co + dy * si, -dx * si + dy * co]; };
+/** Clear ground between a point and a plot, 0 inside it. */
+export const beside = (b, x, y) => { const [u, v] = local(b, x, y); return Math.hypot(Math.max(0, Math.abs(u) - b.w / 2), Math.max(0, Math.abs(v) - b.d / 2)); };
+const corners = b => [[1, 1], [1, -1], [-1, -1], [-1, 1]].map(([a, d]) => spot(b, a * b.w / 2, d * b.d / 2));
+/** True when two plots keep at least `gap` metres between them (measured along their sides). */
+export const apart = (a, b, gap = 0) => { if (Math.hypot(a.x - b.x, a.y - b.y) > (Math.hypot(a.w, a.d) + Math.hypot(b.w, b.d)) / 2 + gap) return true; const A = corners(a), B = corners(b); for (const r0 of [a.rot, b.rot]) for (const t of [r0, r0 + Math.PI / 2]) { const co = Math.cos(t), si = Math.sin(t), f = q => { let lo = 1e18, hi = -1e18; for (const [x, y] of q) { const v = x * co + y * si; lo = Math.min(lo, v); hi = Math.max(hi, v); } return [lo, hi]; }, [a0, a1] = f(A), [b0, b1] = f(B); if (a1 + gap <= b0 || b1 + gap <= a0) return true; } return false; };
+
+/** Terraces. world.js asks `shape` for every height it gives out. The drawn landscape is a grid of `cell` metres, so a terrace is
+ *  level for one cell more than the plot that stands on it, and then runs out into the natural slope. */
+export function earthworks(box) {
+  const bins = new Map(), cell = Math.max(9, Math.sqrt((box.x1 - box.x0) * (box.y1 - box.y0) / 60000)), rim = cell * 1.42, work = { cell, rim, list: [], gap: null };
+  const key = (x, y) => Math.floor(x / BIN) * 65536 + Math.floor(y / BIN);
+  work.add = q => { q.skirt = Math.max(9, q.cut * 3.6); const R = Math.hypot(q.w, q.d) / 2 + rim + q.skirt; for (let i = Math.floor((q.x - R) / BIN); i <= (q.x + R) / BIN; i++) for (let j = Math.floor((q.y - R) / BIN); j <= (q.y + R) / BIN; j++) { const k = i * 65536 + j, l = bins.get(k); l ? l.push(q) : bins.set(k, [q]); } work.list.push(q); return q; };
+  work.shape = (x, y, e) => {
+    const l = bins.get(key(x, y)); if (!l) return e; let W = 0, Z = 0, top = 0; for (const q of l) { const w = 1 - smooth(rim, rim + q.skirt, beside(q, x, y)); if (w <= 0) continue; const v = w / (1.0005 - w); W += v; Z += v * q.z; top = Math.max(top, w); }
+    if (!W) return e; if (e.d < 120 && work.gap) top *= Math.max(0, Math.min(1, (work.gap(x, y) - 2) / 6)); e.z += (Z / W - e.z) * top; return e; };       // the verge of the race track stays as it is
+  return work;
+}
+
+/** The surveyor: measures the site after the town has taken its share of the land. */
+export function survey({ c, box, near, height, town, taken2, overhead, waterEdge, side, isCity, works, lines = [] }) {
+  const P = c.points, co = P.map(p => Math.cos(p.h)), si = P.map(p => Math.sin(p.h));
+  /** Metres between a point and the nearest barrier, or the edge of the paddock on the pit side. Below zero it is inside. */
+  const gap = (x, y) => { let d = 1e9; near(x, y, 3, p => { if (p.sub && p.bury) return; const dx = x - p.x, dy = y - p.y, u = dy * co[p.i] - dx * si[p.i], e = Math.sqrt(dx * dx + dy * dy) - (p.pit && u * p.pit.off > 0 ? p.pit.edge : Math.max(E, u > 0 ? p.wl : p.wr)); if (e < d) d = e; }); return d; };
+  works.gap = gap; const stands = placeStands(c, { ...town, height, side }), inBox = (x, y, m) => x > box.x0 + m && x < box.x1 - m && y > box.y0 + m && y < box.y1 - m, dry = (x, y, m) => height(x, y).water > waterEdge + m;
+  /** Nothing within m metres, and at least `lap` metres to the race track. The grandstands' places are kept free. */
+  const open = (x, y, m, lap) => inBox(x, y, 14) && !isCity(x, y) && gap(x, y) >= lap && stands.every(s => Math.abs(s.mx - x) > 24 + m || Math.abs(s.my - y) > 24 + m || Math.hypot(s.mx - x, s.my - y) > 24 + m) && dry(x, y, 11 + m * .5) && overhead(x, y) > 9 + m && town.clear(x, y, m);
+  // Railways and freeways on stilts: people may walk below where the deck is high enough, but not into a pier (city.js sets one every fourth sample).
+  const decks = lines.filter(Boolean).map(l => { const legs = []; let last = -9; l.pts.forEach((p, i) => { if (i - last < 4 || (p.over ?? null) !== null || gap(p.x, p.y) < 2) return; last = i; legs.push(p); }); return { pts: l.pts, legs }; });
+  const under = (x, y) => { if (!inBox(x, y, 14) || isCity(x, y) || gap(x, y) < 8 || !dry(x, y, 13) || town.street(x, y) < 6 || town.marks.some(b => beside({ w: 80, d: 80, rot: 0, ...b }, x, y) < 5)) return false; const g = height(x, y).z; return decks.every(l => l.pts.every(p => Math.abs(p.x - x) > 13 || Math.abs(p.y - y) > 13 || p.z - g > 6.2) && l.legs.every(p => Math.hypot(p.x - x, p.y - y) > 7.6)); };
+  /** Points all over a plot, no more than `step` apart. */
+  const over = (b, step = 8, m = 0) => { const nu = Math.max(1, Math.ceil((b.w + 2 * m) / step)), nv = Math.max(1, Math.ceil((b.d + 2 * m) / step)), out = []; for (let i = 0; i <= nu; i++) for (let j = 0; j <= nv; j++) out.push(spot(b, (i / nu - .5) * (b.w + 2 * m), (j / nv - .5) * (b.d + 2 * m))); return out; };
+  /** Lowest, highest and mean height of a plot. */
+  const lie = b => { let lo = 1e9, hi = -1e9, z = 0; const q = over(b, 10); for (const [x, y] of q) { const h = height(x, y).z; lo = Math.min(lo, h); hi = Math.max(hi, h); z += h / q.length; } return { lo, hi, z }; };
+  /** Mark a plot as taken for everyone who comes later. The list holds squares, so a turned plot is covered by several small ones. */
+  const reserve = (b, m = 2) => { const nu = Math.max(1, Math.round(b.w / 14)), nv = Math.max(1, Math.round(b.d / 14)), a = b.w / nu / 2, d = b.d / nv / 2, cs = Math.abs(Math.cos(b.rot)), sn = Math.abs(Math.sin(b.rot)), r = Math.max(a * cs + d * sn, a * sn + d * cs) + m; for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) { const [x, y] = spot(b, (i + .5 - nu / 2) * 2 * a, (j + .5 - nv / 2) * 2 * d); taken2.push({ x, y, r }); } };
+  return { c, P, box, near, height, town, overhead, waterEdge, side, isCity, works, gap, stands, inBox, dry, open, under, over, lie, reserve, taken: taken2 };
+}

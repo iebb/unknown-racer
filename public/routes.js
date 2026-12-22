@@ -27,7 +27,11 @@ export function router(box, cell, price, links = []) {
     const legs = [[]], used = []; cells.forEach((k, i) => { const h = i && via.get(k); if (h) { const [a, b] = h.way > 0 ? [h.l.a, h.l.b] : [h.l.b, h.l.a]; legs.at(-1).push(a); used.push({ l: h.l, way: h.way }); legs.push([b]); } legs.at(-1).push([X(k % nx), Y(Math.floor(k / nx)), W[k]]); });
     legs[0][0] = seat.get(cells[0]); legs.at(-1)[legs.at(-1).length - 1] = goal.get(end); if (legs.length === 1 && legs[0].length === 1) legs[0] = [seat.get(cells[0]), goal.get(end)];
     const out = legs.map(leg => { const keep = [leg[0]]; let i = 0; while (i < leg.length - 1) { let j = Math.min(leg.length - 1, i + 40); while (j > i + 1) { let cap = 0; for (let k = i; k <= j; k++) cap = Math.max(cap, leg[k][2] || 0); if (clear(leg[i][0], leg[i][1], leg[j][0], leg[j][1], cap + 1e-6)) break; j--; } keep.push(leg[j]); i = j; }
-      let q = keep.map(p => [p[0], p[1]]); for (let t = 0; t < 3; t++) { const s = [q[0]]; for (let k = 0; k < q.length - 1; k++) { const [a, b] = [q[k], q[k + 1]], f = q.length < 3 ? 0 : .25; if (k) s.push([a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]); if (k < q.length - 2) s.push([b[0] - (b[0] - a[0]) * f, b[1] - (b[1] - a[1]) * f]); } s.push(q.at(-1)); q = s; } return q; });
+      // round every corner as far as the open ground allows: a wide sweep across a field, a tight turn beside an obstacle
+      const line = [[keep[0][0], keep[0][1]]]; for (let k = 1; k < keep.length - 1; k++) { const a = keep[k - 1], b = keep[k], d = keep[k + 1], la = Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, lb = Math.hypot(d[0] - b[0], d[1] - b[1]) || 1; let cut = Math.min(la, lb) * .5, arc = null;
+        for (; cut > cell * .3; cut *= .7) { const A = [b[0] + (a[0] - b[0]) / la * cut, b[1] + (a[1] - b[1]) / la * cut], C = [b[0] + (d[0] - b[0]) / lb * cut, b[1] + (d[1] - b[1]) / lb * cut]; arc = [0, .2, .4, .6, .8, 1].map(t => [A[0] * sq(1 - t) + 2 * b[0] * t * (1 - t) + C[0] * sq(t), A[1] * sq(1 - t) + 2 * b[1] * t * (1 - t) + C[1] * sq(t)]); if (arc.every((p, i) => !i || clear(arc[i - 1][0], arc[i - 1][1], p[0], p[1], 1e18))) break; arc = null; }
+        line.push(...(arc || [[b[0], b[1]]])); }
+      if (keep.length > 1) line.push([keep.at(-1)[0], keep.at(-1)[1]]); return line; });
     return { legs: out, used, cost: D[end] };
   }
   /** Raise or lower the price near a line, so later routes share it or keep off it. */

@@ -5,6 +5,9 @@ import { WIDTH, rngFrom, townName, streetName } from './generator.js';
 import { racingLine } from './line.js';
 import { growTown, layRailway } from './town.js';
 import { PIT, planPits, smooth } from './pits.js';
+import { earthworks, survey } from './ground.js';
+import { planPark } from './park.js';
+import { planKarting } from './kart.js';
 export { PIT, smooth };
 
 const E = WIDTH / 2, TAU = Math.PI * 2;
@@ -18,7 +21,7 @@ const cross = (a, b, c, d) => { const o = (p, q, r) => (q.x - p.x) * (r.y - p.y)
 export function buildWorld(c) {
   const P = c.points, n = P.length, L = c.length, r = rngFrom('world' + c.seed + c.world), near = hashPoints(P, 50);
   let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (const p of P) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); }
-  const pad = c.strait ? 300 : c.world === 'airport' ? (c.land === 'alpine' ? 430 : 280) : 210, box = { x0: x0 - pad, x1: x1 + pad, y0: y0 - pad, y1: y1 + pad };
+  const pad = c.strait ? 300 : c.world === 'airport' ? (c.land === 'alpine' ? 430 : 280) : c.world === 'country' ? 310 : 210, box = { x0: x0 - pad, x1: x1 + pad, y0: y0 - pad, y1: y1 + pad };
   P.forEach((p, i) => { p.i = i; p.place = c.pieces[p.piece].place; p.gz ??= p.z; p.rl = p.rr = 16; p.bury = false; });
   const hasTown = P.some(p => p.place === 'city'), partTown = hasTown && c.world !== 'street';
 
@@ -102,7 +105,7 @@ export function buildWorld(c) {
   }
   if (river && partTown) settleBank(river.sideOf);
   const wet = river && hashPoints(river.pts, 60);
-  const height = (x, y, raw) => {
+  const works = earthworks(box), height = (x, y, raw) => works.shape(x, y, bare(x, y, raw)), bare = (x, y, raw) => {
     const e = land(x, y, raw); e.water = 200;
     if (shore) { const b = beyond(x, y); e.water = Math.max(0, -b); e.z = Math.min(e.z, sea - 3 - Math.max(0, b) * .05 + Math.max(0, -b) * 2.1); }
     if (!wet) return e; let W = 0, Z = 0, d2 = 1e9; wet(x, y, 2, q => { const d = sq(q.x - x) + sq(q.y - y), w = 1 / sq(d + 20); W += w; Z += w * q.z; d2 = Math.min(d2, d); });
@@ -185,6 +188,8 @@ export function buildWorld(c) {
   const port2 = town.marks.find(b => b.kind === 'airport'); if (port2) runways.push({ x: port2.x + Math.sin(port2.rot) * -50, y: port2.y + Math.cos(port2.rot) * 50, h: port2.rot, len: 600, w: 34, z: port2.z + .3, own: true });
   const onRunway = (x, y, m) => runways.some(q => { const u = (x - q.x) * Math.cos(q.h) + (y - q.y) * Math.sin(q.h), v = -(x - q.x) * Math.sin(q.h) + (y - q.y) * Math.cos(q.h); return Math.abs(u) < q.len / 2 + m && Math.abs(v) < q.w / 2 + m; }), clear0 = town.clear, taken2 = []; town.clear = (x, y, m) => clear0(x, y, m) && !onRunway(x, y, m) && !(airfield && airfield.paved(x, y, m)) && !taken2.some(q => Math.abs(q.x - x) < q.r + m && Math.abs(q.y - y) < q.r + m);
   const free = (x, y, d) => { let ok = true; near(x, y, 2, p => { const u = (y - p.y) * Math.cos(p.h) - (x - p.x) * Math.sin(p.h); if (Math.hypot(p.x - x, p.y - y) < Math.max(d + (p.pit || p.place === 'highway' ? 12 : 0), pitSide(p, x, y) ? p.pit.edge + 7 : (u > 0 ? p.rl : p.rr) + 7)) ok = false; }); return ok && overhead(x, y) > 9; };
+  // ---- a theme park all round the circuit, or a karting track beside the paddock: before anyone else builds in the country
+  { const site = survey({ c, box, near, height, town, taken2, overhead, waterEdge, side, isCity, works, lines: [rail, freeway] }), park = planPark(site), karting = planKarting(site); Object.assign(town, { park, karting, theme: park ? 'park' : null }); }
   // ---- the city's name, and the places its road signs point to
   const place = rngFrom('name' + c.seed), local = [], away = [], same = /^(?:Grand Prix of|Streets of|Circuit de|City of) (.+)$/.exec(c.pieces.every(q => q.type !== 'bend' || q.src.plain) ? c.name : airfield ? `City of ${c.name.replace(/ Airfield$/, '')}` : ''), region = { name: same ? same[1] : townName(place), local, away }, city = hasTown ? region : null;
   {
