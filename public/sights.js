@@ -39,7 +39,7 @@ export const SIGHT_NAMES = Object.fromEntries(Object.entries(SIGHT).map(([k, s])
 const TAU = Math.PI * 2;
 
 /** Chooses the sights of a circuit and adds them to `marks`. `lots` loses the houses that stood on their plots, `cells` likewise. */
-export function growSights({ c, box, marks, lots, cells, streets, decks, street, need, railGap, height, isCity, waterEdge: shoreline, inBox, beyond, airfield, urbanLap, corners, apart }) {
+export function growSights({ c, box, marks, lots, cells, streets, decks, street, need, railGap, height, isCity, waterEdge: shoreline, inBox, beyond, airfield, urbanLap, corners, apart, room = () => true }) {
   const P = c.points, n = P.length, r = rngFrom('sights' + c.seed + c.world), hasOpen = P.some(p => p.place !== 'city'), old = marks.length, cityPts = P.filter(p => p.place === 'city'), openPts = P.filter(p => p.place !== 'city' && !p.sub);
   const hilly = Array.from({ length: 196 }, (_, k) => height(box.x0 + (k % 14 + .5) / 14 * (box.x1 - box.x0), box.y0 + (Math.floor(k / 14) + .5) / 14 * (box.y1 - box.y0)).z).some(z => z > (c.climb || 0) + 55);      // mountains, not just the lap's own hills
   const runway = marks.find(b => b.kind === 'airport'), some = P.filter((_, i) => i % 3 === 0), toLap = (x, y) => { let d = 1e18, q = null; for (const p of some) { const e = sq(p.x - x) + sq(p.y - y); if (e < d) { d = e; q = p; } } return [Math.sqrt(d), q]; };
@@ -49,12 +49,12 @@ export function growSights({ c, box, marks, lots, cells, streets, decks, street,
   // Everything a plot must keep clear of. Returns the plot, or nothing.
   const plot = (kind, x, y, rot, urban) => {
     const s = SIGHT[kind], b = { kind, x, y, w: s.w, d: s.d, rot, tall: s.h }, co = Math.cos(rot), si = Math.sin(rot), at = (u, v) => [x + co * u - si * v, y + si * u + co * v], off = (px, py) => { const dx = px - x, dy = py - y; return Math.hypot(Math.max(0, Math.abs(dx * co + dy * si) - s.w / 2), Math.max(0, Math.abs(-dx * si + dy * co) - s.d / 2)); }; b.c = corners(b); b.R = Math.hypot(s.w, s.d) / 2;
-    if (b.c.some(([u, v]) => !inBox(u, v, 14)) || marks.some((q, i) => { const e = Math.hypot(q.x - x, q.y - y); return i < old ? e < b.R + (q.R || 60) + 50 && !apart(b, q, urban ? -8 : -40) : e < 170; })) return;      // apart() lets things overlap by its last number, so a minus sign asks for room
+    if (b.c.some(([u, v]) => !inBox(u, v, 14)) || marks.some((q, i) => { const e = Math.hypot(q.x - x, q.y - y); return i < old ? e < b.R + (q.R || 60) + 50 && !apart(b, q, urban ? 8 : 40) : e < 170; })) return;
     if (runway && s.h > 30) { const u = Math.abs(-(x - runway.x) * Math.sin(runway.rot) + (y - runway.y) * Math.cos(runway.rot)); if (u < 190) return; }      // not in the way of the planes
     // cheap tests first, and the corners and edges before the inside: most plots fail on a street that runs through them
     const gu = Math.ceil(s.w / 7), gv = Math.ceil(s.d / 7), road = urban ? 3.3 : 9, spots = []; if (street(x, y) < road || b.c.some(([u, v]) => street(u, v) < road)) return; for (let i = 0; i <= gu; i++) for (let j = 0; j <= gv; j++) spots.push([...at((i / gu - .5) * s.w, (j / gv - .5) * s.d), (i % gu ? 0 : 2) + (j % gv ? 0 : 2) + (i % 3 || j % 3 ? 0 : 1)]); spots.sort((p, q) => q[2] - p[2]);
     if (spots.some(([u, v]) => street(u, v) < road) || lap.some(p => { const m = (y - p.y) * p.co - (x - p.x) * p.si > 0 ? p.l : p.r; return Math.abs(p.x - x) < b.R + m && off(p.x, p.y) < m + (urban ? 0 : 6); }) || decks.some(d => d.pts.some(q => off(q[0], q[1]) < d.w / 2 + 4))) return;
-    if (spots.some(([u, v], i) => railGap(u, v) < 15 || (i < 14 && isCity(u, v) !== urban) || (airfield && (airfield.far(u, v) < 34 || airfield.paved(u, v, 14))))) return;
+    if (spots.some(([u, v], i) => railGap(u, v) < 15 || !room({ x: u, y: v, w: 9, d: 9, rot }) || (i < 14 && isCity(u, v) !== urban) || (airfield && (airfield.far(u, v) < 34 || airfield.paved(u, v, 14))))) return;
     let lo = 1e9, hi = -1e9; for (const [u, v] of spots) { const e = height(u, v); lo = Math.min(lo, e.z); hi = Math.max(hi, e.z); if (e.water <= shoreline + 14 || hi - lo > (urban ? 3.4 : 5.5)) return; }
     b.z = hi; b.base = lo; return b;
   };
@@ -69,7 +69,7 @@ export function growSights({ c, box, marks, lots, cells, streets, decks, street,
       else if (urban && t % 2 && streets.length) { const st = streets[Math.floor(r() * streets.length)], i = 1 + Math.floor(r() * (st.pts.length - 1)), a = st.pts[i - 1], b = st.pts[i]; if (st.wet[i]) continue; const h = Math.atan2(b[1] - a[1], b[0] - a[0]), o = sd * (st.w / 2 + 3.4 + s.d / 2); x = (a[0] + b[0]) / 2 - Math.sin(h) * o; y = (a[1] + b[1]) / 2 + Math.cos(h) * o; rot = h + (sd > 0 ? 0 : Math.PI); }
       else { const p = pts[Math.floor(r() * pts.length)], room = (urban ? 14 : sd > 0 ? p.rl + 9 : p.rr + 9) + 9 + s.d / 2, reach = s.far - 40; [x, y] = off(p, sd, room + r() * r() * reach); rot = urban || s.w > 100 ? p.h + (sd > 0 ? 0 : Math.PI) : facing(x, y, (r() - .5) * .5); }
       const b = plot(kind, x, y, rot, urban); if (!b) continue; const [d] = toLap(x, y); if (d > s.far + s.d / 2) continue; seen++;
-      const gone = lots.filter(q => Math.abs(q.x - x) < b.R + 20 && Math.abs(q.y - y) < b.R + 20 && !apart(b, q, -1.5)); if (gone.some(q => q.shape !== undefined || q.pad) || (spent + gone.length > budget && gone.length > 2)) continue;
+      const gone = lots.filter(q => Math.abs(q.x - x) < b.R + 20 && Math.abs(q.y - y) < b.R + 20 && !apart(b, q, 1.5)); if (gone.some(q => q.shape !== undefined || q.pad) || (spent + gone.length > budget && gone.length > 2)) continue;
       // near enough to be seen, on level ground, and at the end of a street if there is one that leads up to its front
       let vista = 0; if (urban) for (const u of [18, 40, 62]) if (street(x + Math.sin(rot) * (s.d / 2 + u), y - Math.cos(rot) * (s.d / 2 + u)) < 0) vista++; const v = (vista === 3 ? 5 : 0) - gone.length * 1.1 - (b.z - b.base) * 1.4 - Math.abs(d - s.d / 2 - (s.h > 40 ? 70 : 30)) / (s.h > 40 ? 26 : 13) + r() * 3; if (!best || v > best.v) best = { v, b, gone };
     }
