@@ -3,8 +3,10 @@
 import { Exact as Math, sq } from './exact.js';
 import { WIDTH, rngFrom, townName, streetName } from './generator.js';
 import { racingLine } from './line.js';
+import { layKerbs } from './kerbs.js';
 import { growTown, layRailway } from './town.js';
 import { PIT, planPits, smooth } from './pits.js';
+import { settleField } from './airfield.js';
 import { layCountry } from './country.js';
 import { level } from './lanes.js';
 export { PIT, smooth };
@@ -20,7 +22,8 @@ const cross = (a, b, c, d) => { const o = (p, q, r) => (q.x - p.x) * (r.y - p.y)
 export function buildWorld(c) {
   const P = c.points, n = P.length, L = c.length, r = rngFrom('world' + c.seed + c.world), near = hashPoints(P, 50);
   let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (const p of P) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); }
-  const pad = c.strait ? 300 : c.world === 'airport' ? (c.land === 'alpine' ? 430 : 280) : 210, box = { x0: x0 - pad, x1: x1 + pad, y0: y0 - pad, y1: y1 + pad };
+  const airfield = c.airfield ? settleField(c.airfield, P, rngFrom('airfield' + c.seed)) : null; if (airfield) { x0 = Math.min(x0, airfield.x0); x1 = Math.max(x1, airfield.x1); y0 = Math.min(y0, airfield.y0); y1 = Math.max(y1, airfield.y1); }
+  const pad = c.strait ? 300 : airfield ? (c.land === 'alpine' ? 430 : 260) : 210, box = { x0: x0 - pad, x1: x1 + pad, y0: y0 - pad, y1: y1 + pad };
   P.forEach((p, i) => { p.i = i; p.place = c.pieces[p.piece].place; p.gz ??= p.z; p.rl = p.rr = 16; p.bury = false; });
   const hasTown = P.some(p => p.place === 'city'), partTown = hasTown && c.world !== 'street';
 
@@ -28,11 +31,12 @@ export function buildWorld(c) {
   const { side, style: pitStyle } = planPits(c, rngFrom('pits' + c.seed + c.world)), pitSide = (p, x, y) => p.pit && ((y - p.y) * Math.cos(p.h) - (x - p.x) * Math.sin(p.h)) * p.pit.off > 0;
 
   // ---- landform: a coast that hugs one flank of the lap, and/or mountains beyond the verge
-  const form = c.strait ? 'bay' : c.world === 'airport' && c.land !== 'coast' && c.land !== 'river' ? 'flat' : !c.land || c.land === 'any' ? (partTown ? 'river' : ['river', 'coast', 'alpine', 'river', 'coast'][Math.floor(r() * 5)]) : c.land, dirA = r() * TAU, dc = Math.cos(dirA), ds = Math.sin(dirA);
+  const form = c.strait ? 'bay' : airfield ? { coast: 'coast', bay: 'coast', islands: 'coast', river: 'river' }[c.land] || 'flat' : !c.land || c.land === 'any' ? (partTown ? 'river' : ['river', 'coast', 'alpine', 'river', 'coast'][Math.floor(r() * 5)]) : c.land, dirA = r() * TAU, dc = Math.cos(dirA), ds = Math.sin(dirA);
   const uv = (x, y) => [x * dc + y * ds, -x * ds + y * dc]; let shore = null;
   if (form === 'coast') {
     const B = 20, m = new Map(), R = Math.ceil(Math.hypot(box.x1 - box.x0, box.y1 - box.y0) / B); let far = -1e9;
     for (const p of P) { const [u, v] = uv(p.x, p.y), k = Math.round(v / B), o = u + (p.pit ? Math.max(44, p.pit.edge + 10) : 27); far = Math.max(far, u); for (let j = -2; j <= 2; j++) m.set(k + j, Math.max(m.get(k + j) ?? -1e9, o)); }
+    if (airfield) for (const [x, y] of airfield.rim) { const [u, v] = uv(x, y), k = Math.round(v / B); far = Math.max(far, u); for (let j = -3; j <= 3; j++) m.set(k + j, Math.max(m.get(k + j) ?? -1e9, u + 62)); }
     // Follow the road only on its seaward flank; inlets deeper than this would strand the far side of the lap.
     let U = Array.from({ length: 2 * R + 1 }, (_, i) => Math.max(m.get(i - R) ?? -1e9, far - 330)); for (let q = 0; q < 4; q++) U = U.map((v, i) => Math.max(v, (U[Math.max(0, i - 1)] + 2 * v + U[Math.min(2 * R, i + 1)]) / 4));
     shore = v => { const f = Math.max(0, Math.min(2 * R - .001, v / B + R)), i = Math.floor(f); return U[i] + (U[i + 1] - U[i]) * (f - i) + 5 * Math.sin(v * .021) + 5; };
@@ -56,12 +60,15 @@ export function buildWorld(c) {
     isle = (x, y) => own[Math.max(0, Math.min(ny - 1, Math.round((y - box.y0) / G))) * nx + Math.max(0, Math.min(nx - 1, Math.round((x - box.x0) / G)))];
   }
   const sea = -4.5, beyond = field || ((x, y) => { const [u, v] = uv(x, y); return u - shore(v); });       // road height 0 is the lap's lowest point
-  const hills = c.world === 'airport' && c.land === 'alpine' && form === 'flat';      // an airfield is always level: its mountains stand round the horizon
+  const hills = airfield && c.land === 'alpine' && form === 'flat';      // an airfield is always level: its mountains stand round the horizon
   const ridge = (x, y) => { const a = Math.sin(x * .0061 + dirA * 3) + Math.sin(y * .0073 - dirA * 5) + .6 * Math.sin((x + y) * .013) + .35 * Math.sin((x - y) * .031 + dirA); return Math.max(0, .45 + a * .3) * (form === 'alpine' ? 125 : !hills ? 0 : 95 * smooth(230, 420, Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(y0 - y, 0, y - y1)))); };
 
   // ---- where the town ends: at the river or the strait when there is one, otherwise where the country roads begin
   let bank = null; const cityPts = P.filter((p, i) => i % 3 === 0 && p.place === 'city'), openPts = P.filter((p, i) => i % 3 === 0 && p.place === 'country');
-  const isCity = (x, y) => { if (!hasTown) return false; if (!partTown) return true; if (bank) return bank(x, y) > 0; let a = 1e18, b = 1e18; for (const p of cityPts) a = Math.min(a, sq(p.x - x) + sq(p.y - y)); for (const p of openPts) b = Math.min(b, sq(p.x - x) + sq(p.y - y)); return a < b; };
+  // Squared distance to the closest of many points: looks ring by ring through square bins and stops when no closer one can follow.
+  const BIN = 120, gather = l => { const m = new Map(); for (const p of l) { const k = Math.floor(p.x / BIN) * 65536 + Math.floor(p.y / BIN); m.has(k) ? m.get(k).push(p) : m.set(k, [p]); } return { m, l }; }; let cityBins = null, openBins = null;
+  const nearest = (g, x, y) => { let d = 1e18; if (g.l.length < 60) { for (const p of g.l) d = Math.min(d, sq(p.x - x) + sq(p.y - y)); return d; } const a = Math.floor(x / BIN), b = Math.floor(y / BIN); for (let k = 0; k < 60; k++) { if (k > 1 && d <= sq((k - 1) * BIN)) return d; for (let i = -k; i <= k; i++) for (let j = -k; j <= k; j += Math.abs(i) === k ? 1 : 2 * k || 1) for (const p of g.m.get((a + i) * 65536 + b + j) || []) d = Math.min(d, sq(p.x - x) + sq(p.y - y)); } return d; };
+  const isCity = (x, y) => { if (!hasTown) return false; if (!partTown) return true; if (bank) return bank(x, y) > 0; return nearest(cityBins ||= gather(cityPts), x, y) < nearest(openBins ||= gather(openPts), x, y); };
   // The town keeps to one bank: street pieces on it stay streets, everything over the water is countryside.
   const settleBank = f => { let k = 0; for (const p of cityPts) k += Math.sign(f(p.x, p.y)); const sg = k < 0 ? -1 : 1; bank = (x, y) => sg * f(x, y); for (const p of P) { const q = c.pieces[p.piece]; if (q.start || p.place === 'oval' || p.place === 'highway') continue; const m = P[Math.floor(((q.s0 + q.len / 2) % L) / L * n) % n]; p.place = bank(m.x, m.y) > 0 ? 'city' : 'country'; } };
   if (partTown && isles > 1) {                            // whole islands are town or country
@@ -74,13 +81,15 @@ export function buildWorld(c) {
   { const odds = { alpine: 1, coast: .7, river: .3, bay: .3, flat: 0 }[form] ?? .3, wish = new Set(c.pieces.filter(q => /tunnel/i.test(q.name)).map(q => q.id)); let best = null; for (let i = 0; i < n; i += 3) { const p = P[i]; if (p.place === 'city' || p.place === 'oval' || p.pit || p.piece === 0 || p.sub || p.span) continue;
       let ok = true, bend = 0; for (let j = -26; j <= 26 && ok; j++) { const q = P[(i + j + n) % n]; if (q.pit || q.place === 'city' || q.sub || q.span || q.piece === 0) ok = false; if (Math.abs(j) < 13) bend = Math.max(bend, Math.abs(q.k)); } if (!ok || bend > 1 / 110) continue;
       for (const out of [1, -1]) { const x = p.x, y = p.y, C2 = Math.cos(p.h), S2 = Math.sin(p.h); let clear = true; for (let k = 0; k < n && clear; k += 3) { const q = P[k], d = Math.abs(q.s - p.s); if (Math.min(d, L - d) < 130) continue; const u = (q.x - x) * C2 + (q.y - y) * S2, v = (-(q.x - x) * S2 + (q.y - y) * C2) * out; if (Math.abs(u) < 125 && v > -115 && v < 285) clear = false; } if (!clear) continue; const v = (wish.has(p.piece) ? 5 : 0) + r() + (shore ? (beyond(x - S2 * out * 60, y + C2 * out * 60) > -10 ? -2 : 1) : 0); if (!best || v > best.v) best = { v, x, y, c: C2, s: S2, out, H: 21 + r() * 8 + p.gz * 0 }; } }
-    if (best && c.world !== 'airport' && (best.v > 4 || r() < odds)) spurs.push(best); }
+    if (best && !airfield && (best.v > 4 || r() < odds)) spurs.push(best); }
 
   // ---- terrain without water
   const land = (x, y, raw) => {
     let W = 0, H = 0, d2 = 1e9, cap = 1e9, who = null;
     near(x, y, 3, p => { const q = sq(p.x - x) + sq(p.y - y), w = 1 / sq(q + 40); W += w; H += w * p.gz; if (q < d2) { d2 = q; who = p; }
       const reach = p.pit ? (pitSide(p, x, y) ? Math.max(32, p.pit.edge + 4) : 32) : 8 + ((y - p.y) * Math.cos(p.h) - (x - p.x) * Math.sin(p.h) > 0 ? p.rl : p.rr); if (!raw && q < reach * reach) cap = Math.min(cap, p.z - .95); });
+    // An airfield is level from fence to fence; the country only starts to roll some way outside it.
+    if (airfield) { const f = airfield.far(x, y); return { z: -.1 + smooth(90, 420, f) * (5 * Math.sin(x * .0041 + dirA) + 4 * Math.sin(y * .0047 - dirA) + 2.5 * Math.sin((x + y) * .009)) + ridge(x, y) * smooth(60, 300, f), d: W ? Math.sqrt(d2) : 200, city: 0 }; }
     if (who?.bury) cap = 1e9; const wild = c.base(x, y); const city = isCity(x, y) ? 1 : 0; if (!W) return { z: wild + ridge(x, y) * (1 - city * .97) + spurAt(x, y), d: 200, city };
     const d = Math.sqrt(d2), t = smooth(30, 145, d); return { z: Math.min(cap, (H / W - 1.1) * (1 - t) + wild * t + ridge(x, y) * smooth(42, 190, d) * (1 - city * .97) + spurAt(x, y)), d, city };
   };
@@ -94,10 +103,10 @@ export function buildWorld(c) {
     if (pts.length < 30) continue; let bad = 0, bridges = 0; const sideOf = (x, y) => { const u = (x - cx) * Math.cos(a) + (y - cy) * Math.sin(a), v = -(x - cx) * Math.sin(a) + (y - cy) * Math.cos(a); return v - (off + A * Math.sin(u * f + p1) + B * Math.sin(u * g + p2)); };
     if (partTown) { let l = 0, t = 0; for (const p of cityPts) sideOf(p.x, p.y) > 0 ? l++ : t++; bad += 90 * Math.min(l, t) / cityPts.length; l = Math.max(l, 1) > t; let w = 0; for (const p of openPts) w += sideOf(p.x, p.y) > 0 === l; bad += 40 * w / (openPts.length || 1) - 60; }
     pts.forEach((q, i) => {
-      const e = land(q.x, q.y); q.h = e.z; if (e.d < 52) bad += .7; if (Math.hypot(q.x - start.x, q.y - start.y) < 260) bad += 3; for (const w of lvl) if (Math.hypot(q.x - w.x, q.y - w.y) < 130) bad += 9;
-      const b = pts[i + 1]; if (b) near(q.x, q.y, 1, p => { if (cross(q, b, p, P[(p.i + 1) % n])) { bridges++; if (Math.abs(p.k) > 1 / 90) bad += 7; if (p.pit) bad += 60; } });
+      const e = land(q.x, q.y); q.h = e.z; if (e.d < 52) bad += .7; if (airfield && airfield.far(q.x, q.y) < 70) bad += 1e3; if (Math.hypot(q.x - start.x, q.y - start.y) < 260) bad += 3; for (const w of lvl) if (Math.hypot(q.x - w.x, q.y - w.y) < 130) bad += 9;
+      const b = pts[i + 1]; if (b) near(q.x, q.y, 1, p => { if (cross(q, b, p, P[(p.i + 1) % n])) { bridges++; if (Math.abs(p.k) > 1 / 90) bad += 7; if ([-14, 0, 14].some(j => P[(p.i + j + n) % n].pit)) bad += 1e3; } });
     });
-    if (bridges < 1 || bridges > 4) continue; bad -= bridges * 5.5;
+    if (airfield ? bridges : bridges < 1 || bridges > 4) continue; bad -= bridges * 5.5;
     if (pts[0].h < pts.at(-1).h) pts.reverse(); let run = 1e9; for (const q of pts) { run = Math.min(run, q.h - 5.2); q.z = run; }
     for (let s = 0; s < 3; s++) { const z = pts.map(q => q.z); pts.forEach((q, i) => { q.z = Math.min(q.z, (z[Math.max(0, i - 3)] + z[i] + z[Math.min(z.length - 1, i + 3)]) / 3); }); }
     bad += Math.max(...pts.map(q => q.h - q.z)) * .9; if (bad < best) { best = bad; river = { pts, width: 24 + r() * 14, bridges, sideOf }; }
@@ -158,32 +167,18 @@ export function buildWorld(c) {
   // Sand traps reach a little before and after the bend and taper in width. Modern layouts pave the first metres.
   { const t = P.map(p => p.gravel || p.run), a = P.map((_, i) => { let v = 0; for (let j = -9; j <= 9; j++) v += t[(i + j + n) % n]; return Math.max(-1, Math.min(1, v / 9)); });
     P.forEach((p, i) => { const s = Math.sign(a[i]), wall = s > 0 ? p.wl : p.wr, f = Math.min(1, Math.abs(a[i]) * 1.4), open = s && !p.bridge && !p.tunnel && !p.pit && p.place === 'country', deep = wall - E; p.pave = open && c.style === 'tilke' ? { s, to: E + deep * .46 * f } : null;
-      const from = p.pave ? p.pave.to + .6 : E + 2.4, to = from + (wall - 2.2 - from) * f; p.trap = open && to > from + 1.5 ? { s, from, to } : null; });
+      const from = p.pave ? p.pave.to + .6 : E + 2.4, to = from + (wall - 2.2 - from) * f; p.trap = open && to > from + 1.5 ? { s, from, to } : null; if (p.trap && airfield && [from, (from + to) / 2, to].some(o => airfield.paved(p.x - Math.sin(p.h) * o * s, p.y + Math.cos(p.h) * o * s, 3))) p.trap = null; });      // old concrete is run-off enough
     // soft outline: average along the bend, then draw both ends in to a rounded point
     const T = P.map(p => p.trap); for (let i = 0; i < n; i++) { if (!T[i] || T[(i + n - 1) % n]?.s === T[i].s) continue; const run = []; for (let j = 0; j < n && T[(i + j) % n]?.s === T[i].s; j++) run.push(T[(i + j) % n]); const m = run.length; if (m < 7) { for (let j = 0; j < m; j++) P[(i + j) % n].trap = null; continue; }
       for (let j = 0; j < m; j++) { let a = 0, b = 0, w = 0; for (let k = -2; k <= 2; k++) { const q = run[j + k]; if (q) { a += q.from; b += q.to; w++; } } a /= w; b = Math.min(b / w, run[j].to + .6); const e = Math.min(1, Math.min(j, m - 1 - j) / Math.min(8, m / 2)), q = Math.sqrt(Math.max(0, 1 - sq(1 - e))), mid = a + (b - a) * .4; P[(i + j) % n].trap = { s: run[j].s, from: mid - (mid - a) * q, to: mid + (b - mid) * q }; } } }
-  racingLine(c);
+  layKerbs(c, side); racingLine(c);
 
   // ---- railway, then the town around both
-  const waterEdge = river ? river.width / 2 : 0, rail = c.world === 'airport' ? null : layRailway({ c, E, r: rngFrom('rail' + c.seed), box, height, isCity, waterEdge });
+  const waterEdge = river ? river.width / 2 : 0, rail = airfield ? null : layRailway({ c, E, r: rngFrom('rail' + c.seed), box, height, isCity, waterEdge });
   // a freeway on stilts keeps through traffic moving over the closed circuit
   const freeway = hasTown ? layRailway({ c, E, r: rngFrom('road' + c.seed), box, height, isCity, waterEdge, road: true, avoid: rail }) : null, overhead = (x, y) => Math.min(rail ? rail.gap(x, y) : 1e9, freeway ? freeway.gap(x, y) : 1e9);
-  // An abandoned bomber station: up to three runways in the usual crossed pattern, laid along the lap's own straights,
-  // a perimeter road joining their ends, and round dispersal pans off it. The race circuit reuses them.
-  const runways = [], airfield = c.world === 'airport' ? { loop: [], pans: [] } : null; if (airfield) {
-    const runs = [], cut = (x, y, h, s, cap) => { let u = 0; while (u < cap && Math.hypot(Math.max(x0 - x - Math.cos(h) * u * s, 0, x + Math.cos(h) * u * s - x1), Math.max(y0 - y - Math.sin(h) * u * s, 0, y + Math.sin(h) * u * s - y1)) < 215 && x + Math.cos(h) * (u + 8) * s > box.x0 + 40 && x + Math.cos(h) * (u + 8) * s < box.x1 - 40 && y + Math.sin(h) * (u + 8) * s > box.y0 + 40 && y + Math.sin(h) * (u + 8) * s < box.y1 - 40 && height(x + Math.cos(h) * (u + 8) * s, y + Math.sin(h) * (u + 8) * s).water > waterEdge + 26) u += 8; return u; }, turn = (a, b) => Math.abs(Math.sin(a - b));
-    for (let i = 0; i < n; i += 5) { const a = P[i]; let k = 1; while (k < n / 3) { const b = P[(i + k) % n], h = Math.atan2(b.y - a.y, b.x - a.x); if (k > 6 && (Math.abs(Math.sin(b.h - h)) > .09 || Math.abs(Math.sin(a.h - h)) > .09)) break; k++; } if (k > 32) { const b = P[(i + k - 1) % n]; runs.push({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, h: Math.atan2(b.y - a.y, b.x - a.x), d: Math.hypot(b.x - a.x, b.y - a.y), home: a.piece === 0 || b.piece === 0 }); } }
-    runs.sort((a, b) => b.d + b.home * 400 - a.d - a.home * 400); const add = q => { const f = cut(q.x, q.y, q.h, 1, q.d / 2 + 330), b = cut(q.x, q.y, q.h, -1, q.d / 2 + 330); if (f + b < 420) return; runways.push({ x: q.x + Math.cos(q.h) * (f - b) / 2, y: q.y + Math.sin(q.h) * (f - b) / 2, h: q.h, len: f + b, w: 50, z: 0, old: true, lap: !!q.d }); };
-    for (const q of runs) { if (runways.length === 3) break; if (runways.every(o => turn(o.h, q.h) > .5)) add(q); }
-    const mx = P.reduce((a, p) => a + p.x / n, 0), my = P.reduce((a, p) => a + p.y / n, 0); for (const t of [Math.PI / 3, -Math.PI / 3, Math.PI / 2]) if (runways.length && runways.length < 3 && runways.every(o => turn(o.h, runways[0].h + t) > .5)) { const had = runways.length; add({ x: mx, y: my, h: runways[0].h + t, d: 0 }); if (runways.length === had) continue; }
-    const ends = runways.flatMap(q => [1, -1].map(s => [q.x + Math.cos(q.h) * q.len / 2 * s, q.y + Math.sin(q.h) * q.len / 2 * s])); if (ends.length > 3) {
-      const ex = ends.reduce((a, q) => a + q[0] / ends.length, 0), ey = ends.reduce((a, q) => a + q[1] / ends.length, 0); ends.sort((a, b) => Math.atan2(a[1] - ey, a[0] - ex) - Math.atan2(b[1] - ey, b[0] - ex)); const m = ends.length, clampX = x => Math.max(box.x0 + 30, Math.min(box.x1 - 30, x)), clampY = y => Math.max(box.y0 + 30, Math.min(box.y1 - 30, y));
-      for (let i = 0; i < m; i++) { const [a, b, d, e] = [-1, 0, 1, 2].map(k => ends[(i + k + m) % m]), steps = Math.max(4, Math.round(Math.hypot(d[0] - b[0], d[1] - b[1]) / 7)); for (let k = 0; k < steps; k++) { const t = k / steps, f = q => .5 * (2 * b[q] + (d[q] - a[q]) * t * .8 + (2 * a[q] - 5 * b[q] + 4 * d[q] - e[q]) * t * t * .8 + (3 * b[q] - a[q] - 3 * d[q] + e[q]) * t * t * t * .8 + (1 - .8) * 2 * (d[q] - b[q]) * t * t * (3 - 2 * t)); airfield.loop.push([clampX(f(0)), clampY(f(1))]); } } airfield.loop.push(airfield.loop[0]);
-      const L2 = airfield.loop; for (let i = 8; i < L2.length - 8; i += 15) { const [x, y] = L2[i], h = Math.atan2(L2[i + 1][1] - L2[i - 1][1], L2[i + 1][0] - L2[i - 1][0]); for (const s of [-1, 1]) { const X = x - Math.sin(h) * s * 42, Y = y + Math.cos(h) * s * 42; let ok = X > box.x0 + 24 && X < box.x1 - 24 && Y > box.y0 + 24 && Y < box.y1 - 24 && height(X, Y).water > waterEdge + 24 && r() < .75 && airfield.pans.every(q => Math.hypot(q.x - X, q.y - Y) > 48) && !runways.some(q => Math.abs(-(X - q.x) * Math.sin(q.h) + (Y - q.y) * Math.cos(q.h)) < 46 && Math.abs((X - q.x) * Math.cos(q.h) + (Y - q.y) * Math.sin(q.h)) < q.len / 2 + 24); if (ok) for (const p of P) if (Math.hypot(p.x - X, p.y - Y) < Math.max(p.rl, p.rr) + 24) { ok = false; break; } if (ok) airfield.pans.push({ x: X, y: Y, h: Math.atan2(y - Y, x - X) }); } } }
-    airfield.inside = (x, y) => { const q = airfield.loop; let odd = false; for (let i = 0, j = q.length - 1; i < q.length; j = i++) if (q[i][1] > y !== q[j][1] > y && x < (q[j][0] - q[i][0]) * (y - q[i][1]) / (q[j][1] - q[i][1]) + q[i][0]) odd = !odd; return odd; };
-    airfield.paved = (x, y, m) => runways.some(q => Math.abs((x - q.x) * Math.cos(q.h) + (y - q.y) * Math.sin(q.h)) < q.len / 2 + m && Math.abs(-(x - q.x) * Math.sin(q.h) + (y - q.y) * Math.cos(q.h)) < q.w / 2 + m) || airfield.loop.some(q => Math.hypot(q[0] - x, q[1] - y) < 8 + m) || airfield.pans.some(q => Math.hypot(q.x - x, q.y - y) < 19 + m);
-    for (const p of P) p.old = runways.some(q => Math.abs((p.x - q.x) * Math.cos(q.h) + (p.y - q.y) * Math.sin(q.h)) < q.len / 2 && Math.abs(-(p.x - q.x) * Math.sin(q.h) + (p.y - q.y) * Math.cos(q.h)) < q.w / 2 - 4);
-  }
+  // the airfield was there before the race, so airfield.js planned it together with the lap
+  const runways = airfield ? airfield.runways : []; if (airfield) for (const p of P) p.old = airfield.onRun(p.x, p.y, -4);
   const town = growTown({ c, airfield, r: rngFrom('town' + c.seed + c.world), E, box, near, height, isCity, rail: { gap: overhead, line: rail }, freeway, waterEdge, river, isle, isles, beyond: shore ? beyond : null });
   const port2 = town.marks.find(b => b.kind === 'airport'); if (port2) runways.push({ x: port2.x + Math.sin(port2.rot) * -50, y: port2.y + Math.cos(port2.rot) * 50, h: port2.rot, len: 600, w: 34, z: port2.z + .3, own: true });
   const onRunway = (x, y, m) => runways.some(q => { const u = (x - q.x) * Math.cos(q.h) + (y - q.y) * Math.sin(q.h), v = -(x - q.x) * Math.sin(q.h) + (y - q.y) * Math.cos(q.h); return Math.abs(u) < q.len / 2 + m && Math.abs(v) < q.w / 2 + m; }), clear0 = town.clear, taken2 = []; town.clear = (x, y, m) => clear0(x, y, m) && !onRunway(x, y, m) && !(airfield && airfield.paved(x, y, m)) && !taken2.some(q => Math.abs(q.x - x) < q.r + m && Math.abs(q.y - y) < q.r + m);
@@ -200,7 +195,7 @@ export function buildWorld(c) {
     if (shore) for (let k = 0; k < 400; k++) { const x = box.x0 + place() * (box.x1 - box.x0), y = box.y0 + place() * (box.y1 - box.y0), b = beyond(x, y); if (Math.abs(b) < 25) { local.push({ name: 'Harbour', x, y }); break; } }
     // every street corner is named after the road or landmark it stands on
     const taken = new Set(), call = nm => { if (taken.has(nm)) return ''; taken.add(nm); return nm; }, kinds = ['Street', 'Avenue', 'Road', 'Boulevard', 'Lane', 'Parade', 'Square', 'Hill'];
-    for (const q of c.pieces) if (q.type === 'bend' && q.src.plain) { const own = P.filter(p => p.piece === q.id), m = own[own.length >> 1], mark = local.filter(o => o.isle === undefined && o.name !== 'City centre').map(o => [Math.hypot(o.x - m.x, o.y - m.y), o.name.replace(/^Central station$/, 'Station')]).sort((a, b) => a[0] - b[0])[0]; let nm = mark && mark[0] < 170 ? call(`${mark[1]} Corner`) : ''; if (!nm && shore && beyond(m.x, m.y) > -75) nm = call(`${streetName(place)} Quay`); while (!nm) nm = call(`${streetName(place)} ${kinds[Math.floor(place() * kinds.length)]}`); q.name = nm; }
+    for (const q of c.pieces) if (q.type === 'bend' && q.src.plain && !airfield) { const own = P.filter(p => p.piece === q.id), m = own[own.length >> 1], mark = local.filter(o => o.isle === undefined && o.name !== 'City centre').map(o => [Math.hypot(o.x - m.x, o.y - m.y), o.name.replace(/^Central station$/, 'Station')]).sort((a, b) => a[0] - b[0])[0]; let nm = mark && mark[0] < 170 ? call(`${mark[1]} Corner`) : ''; if (!nm && shore && beyond(m.x, m.y) > -75) nm = call(`${streetName(place)} Quay`); while (!nm) nm = call(`${streetName(place)} ${kinds[Math.floor(place() * kinds.length)]}`); q.name = nm; }
     const a0 = place() * TAU, mx = (box.x0 + box.x1) / 2, my = (box.y0 + box.y1) / 2, names = new Set([region.name]); for (let k = 0; k < 6; k++) { let nm; do nm = townName(place); while (names.has(nm)); names.add(nm); const a = a0 + k * TAU / 6 + (place() - .5) * .5, d = 6000 + place() * 70000; away.push({ name: nm, x: mx + Math.cos(a) * d, y: my + Math.sin(a) * d, away: true }); }
   }
   const lane0 = (x, y) => P.some(p => Math.hypot(p.x - x, p.y - y) < 22);
@@ -215,7 +210,7 @@ export function buildWorld(c) {
   let monorail = null, cable = null; { const mr = rngFrom('mono' + c.seed);
     if (hasTown) { let best = []; for (const st of town.streets) { let run = []; const pts = []; for (let i = 1; i < st.pts.length; i++) { const [a, b] = [st.pts[i - 1], st.pts[i]], h = Math.atan2(b[1] - a[1], b[0] - a[0]), o = st.w > 12 ? 0 : 5.8, x = a[0] - Math.sin(h) * o, y = a[1] + Math.cos(h) * o, g = height(x, y); const ok = !st.wet[i] && overhead(x, y) > 15 && g.water > waterEdge + 12 && free(x, y, 24) && !town.decks.some(d => d.pts.some(q => Math.abs(q[0] - x) < 12 && Math.abs(q[1] - y) < 12)) && !town.marks.some(m => Math.hypot(m.x - x, m.y - y) < 34); if (ok) run.push({ x, y, h, g: g.z, mid: !o, clear: !o && town.net.nodes.some(q => !q.exit && sq(q.x - x) + sq(q.y - y) < 144) }); if (!ok || i === st.pts.length - 1) { if (run.length * (o ? 1 : 1.8) > best.length * (best[0]?.mid ? 1.8 : 1)) best = run; run = []; } } }
       if (best.length > 44 && mr() < .75) { best = best.filter((_, i) => i % 2 === 0); best.forEach((p, i) => { let z = -1e9; for (let j = -4; j <= 4; j++) z = Math.max(z, (best[i + j] || p).g); p.z = z + 7.4; }); for (let k = 0; k < 20; k++) { const z = best.map(p => p.z); for (let i = 1; i < best.length - 1; i++) best[i].z = (z[i - 1] + 2 * z[i] + z[i + 1]) / 4; } best.forEach((p, i) => { p.s = i ? best[i - 1].s + Math.hypot(p.x - best[i - 1].x, p.y - best[i - 1].y) : 0; }); monorail = best; } }
-    if (mr() < (form === 'alpine' || shore ? .9 : .5)) { const ends = []; for (let k = 0; k < 2500 && ends.length < 70; k++) { const x = box.x0 + 40 + mr() * (box.x1 - box.x0 - 80), y = box.y0 + 40 + mr() * (box.y1 - box.y0 - 80), g = height(x, y); if (g.water < waterEdge + 24 || !free(x, y, 40) || !town.clear(x, y, 13)) continue; ends.push({ x, y, z: g.z }); }
+    if (!airfield && mr() < (form === 'alpine' || shore ? .9 : .5)) { const ends = []; for (let k = 0; k < 2500 && ends.length < 70; k++) { const x = box.x0 + 40 + mr() * (box.x1 - box.x0 - 80), y = box.y0 + 40 + mr() * (box.y1 - box.y0 - 80), g = height(x, y); if (g.water < waterEdge + 24 || !free(x, y, 40) || !town.clear(x, y, 13)) continue; ends.push({ x, y, z: g.z }); }
       let top = null; for (const a of ends) for (const b of ends) { const d = Math.hypot(a.x - b.x, a.y - b.y); if (a === b || a.x > b.x || d < 380 || d > 900) continue; const v = Math.abs(a.z - b.z) * 6 + (isle(a.x, a.y) !== isle(b.x, b.y) ? 260 : 0) - Math.abs(d - 600) * .3 + mr() * 90; if (top && v <= top.v) continue; const h = Math.atan2(b.y - a.y, b.x - a.x), co = Math.cos(h), si = Math.sin(h);
         if (town.lots.some(q => { const u = (q.x - a.x) * co + (q.y - a.y) * si, w = Math.abs(-(q.x - a.x) * si + (q.y - a.y) * co); return u > -14 && u < d + 14 && w < 15 && (q.h > 23 || u < 60 || u > d - 60) && w < 13; })) continue; const m = Math.max(2, Math.round(d / 210)), masts = []; let ok = true; for (let k = 1; k < m && ok; k++) { let spot = null; for (const off of [0, 14, -14, 28, -28, 42, -42, 56, -56]) { const u = d * k / m + off, x = a.x + co * u, y = a.y + si * u, g = height(x, y); if (free(x, y, 16) && town.clear(x, y, 3) && !(shore && beyond(x, y) > 0 && lane0(x, y))) { spot = { u, x, y, g: Math.max(g.z, shore ? sea - 6 : g.z), z: Math.max(g.z, 0) + 36 }; break; } } spot ? masts.push(spot) : ok = false; } if (ok) top = { v, a, b, h, d, masts }; }
       cable = top; if (top) { for (const q of [top.a, top.b]) taken2.push({ ...q, r: 15 }); for (const q of top.masts) taken2.push({ ...q, r: 3 }); } } if (monorail) for (const q of monorail) taken2.push({ x: q.x, y: q.y, r: 2.4 }); }

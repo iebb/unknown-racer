@@ -1,16 +1,28 @@
-// The fast way round: the path of least curvature that fits inside the white lines, and the speed it allows.
+// The fast way round: the path of least curvature between the white lines and over the kerbs worth using, and the speed it allows.
 import { Exact as Math, sq } from './exact.js';
 import { WIDTH } from './generator.js';
-const ROOM = WIDTH / 2 - 2.3;
+const E = WIDTH / 2, CAR = 1;                             // half the road, half the car
+
+/**
+ * How far from the middle the car may go on side s at every sample. The inner wheels take the kerb at the apex, the outer ones the
+ * kerb at the exit, and less of it the faster the corner. Under braking and turning in the car stays off the kerbs, because they
+ * upset it there; without a kerb it stays inside the white line; near a wall it keeps its distance; the pit side is left alone.
+ */
+function room(c, s) {
+  const P = c.points, n = P.length, { w, outer, exit } = c.kerbs[s];
+  const r = P.map((p, i) => { if (p.pit && s * p.pit.off > 0) return E - 2.3; const wall = s > 0 ? p.wl : p.wr, use = outer[i] && !exit[i] ? 0 : (outer[i] ? .8 : 1) * Math.min(1, Math.max(.45, 1.3 - p.v / 75)), on = w[i] / 1.5; return Math.max(1, Math.min(wall ? wall - 1.75 : 99, E - CAR - .6 + (.6 + use) * on * (use ? 1 : .5))); });
+  for (let i = 0; i < 2 * n; i++) r[i % n] = Math.min(r[i % n], r[(i + n - 1) % n] + .4); for (let i = 2 * n; i > 0; i--) r[i % n] = Math.min(r[i % n], r[(i + 1) % n] + .4);      // no sudden steps
+  return r;
+}
 
 export function racingLine(c) {
-  const P = c.points, n = P.length, o = new Float64Array(n), nx = P.map(p => -Math.sin(p.h)), ny = P.map(p => Math.cos(p.h));
+  const P = c.points, n = P.length, o = new Float64Array(n), nx = P.map(p => -Math.sin(p.h)), ny = P.map(p => Math.cos(p.h)), left = room(c, 1), right = room(c, -1);
   for (const stride of [16, 8, 4, 2, 1]) {              // long corners settle on coarse samples first, detail follows
     const m = Math.floor(n / stride), id = Array.from({ length: m }, (_, i) => Math.floor(i * n / m)), x = new Float64Array(m), y = new Float64Array(m), at = i => { const q = id[i]; x[i] = P[q].x + nx[q] * o[q]; y[i] = P[q].y + ny[q] * o[q]; };
     for (let i = 0; i < m; i++) at(i);
     for (let t = 0; t < (stride > 1 ? 220 : 60); t++) for (let i = 0; i < m; i++) {
       const a = (i + m - 2) % m, b = (i + m - 1) % m, d = (i + 1) % m, e = (i + 2) % m, q = id[i], g = nx[q] * (6 * x[i] - 4 * (x[b] + x[d]) + x[a] + x[e]) + ny[q] * (6 * y[i] - 4 * (y[b] + y[d]) + y[a] + y[e]);
-      o[q] = Math.max(-ROOM, Math.min(ROOM, o[q] - g / 6 * 1.35)); at(i);
+      o[q] = Math.max(-right[q], Math.min(left[q], o[q] - g / 6 * 1.35)); at(i);
     }
     for (let i = 0; i < m; i++) { const a = id[i], b = id[(i + 1) % m], w = (b - a + n) % n; for (let k = 1; k < w; k++) o[(a + k) % n] = o[a] + (o[b] - o[a]) * k / w; }
   }
