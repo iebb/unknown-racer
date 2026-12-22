@@ -31,7 +31,9 @@ export function layWidth(c, airfield = null, most = 99) {
     // Along a runway, and in the corners at either end of it, the road reaches as far as there is concrete on both sides. A lap that only crosses a runway keeps its width.
     const down = P.map(p => airfield.runways.some(q => { const co = Math.cos(q.h), si = Math.sin(q.h); return Math.abs((p.x - q.x) * co + (p.y - q.y) * si) < q.len / 2 - 8 && Math.abs((p.y - q.y) * co - (p.x - q.x) * si) < q.w / 2 - 6 && Math.abs(Math.sin(p.h - q.h)) < .16; })), long = Q.map(q => own[q.id].filter(p => down[p.i]).length > 5);
     P.forEach((p, i) => { const k = p.piece, near = down[i] || (Q[k].type === 'bend' && (long[(k + m - 1) % m] || long[(k + 1) % m])); e[i] = airfield.onRun(p.x, p.y, -6) ? 8.5 : airfield.paved(p.x, p.y, -1) ? 7.5 : e[i]; if (!near || !airfield.onRun(p.x, p.y, -6)) return;
-      const nx = -Math.sin(p.h), ny = Math.cos(p.h); let o = 6; while (o < 23 && airfield.paved(p.x + nx * o, p.y + ny * o) && airfield.paved(p.x - nx * o, p.y - ny * o)) o += .25; e[i] = Math.max(e[i], o - .65); }); }
+      const nx = -Math.sin(p.h), ny = Math.cos(p.h); let o = 6; while (o < 23 && airfield.paved(p.x + nx * o, p.y + ny * o) && airfield.paved(p.x - nx * o, p.y - ny * o)) o += .25; e[i] = Math.max(e[i], o - .65); });
+    // where one wide road turns into another the inside of the bend is paved as well, as at any junction of a runway and a taxiway
+    Q.forEach((q, k) => { if (q.type !== 'bend' || !own[q.id].length) return; const a = own[Q[(k + m - 1) % m].id].at(-1), b = own[Q[(k + 1) % m].id][0], w = a && b ? Math.min(e[a.i], e[b.i], 15) : 0; for (const p of own[q.id]) e[p.i] = Math.max(e[p.i], w); }); }
 
   // no wider than a corner or a neighbouring piece of track allows; the usual width always fits
   const bend = P.map((_, i) => { let k = 0; for (let j = -2; j <= 2; j++) k += Math.abs(P[(i + j + n) % n].k); return k / 5; }), fits = (i, v) => (v <= GRID ? v : Math.max(GRID, Math.min(v, .66 / Math.max(bend[i], 1e-6))));
@@ -41,5 +43,6 @@ export function layWidth(c, airfield = null, most = 99) {
   const step = airfield ? .7 : .1, spread = (a, f) => { for (let i = 0; i < 2 * n; i++) a[i % n] = f(a[i % n], a[(i + n - 1) % n]); for (let i = 2 * n; i > 0; i--) a[i % n] = f(a[i % n], a[(i + 1) % n]); };
   const least = pits.map(v => (v && !c.wideStart ? grid : 0)); spread(least, (a, b) => Math.max(a, b - step)); for (let i = 0; i < n; i++) e[i] = pits[i] ? (c.wideStart ? fits(i, grid) : grid) : fits(i, Math.max(e[i], least[i]));
   for (let i = 0; i < n; i++) if (e[i] > GRID && !pits[i]) for (let j = 0; j < n; j += 2) { const p = P[i], q = P[j], dx = Math.abs(p.x - q.x), dy = Math.abs(p.y - q.y); if (dx > 70 || dy > 70 || Math.abs(p.z - q.z) > 6) continue; const a = Math.abs(p.s - q.s); if (Math.min(a, L - a) > 64) e[i] = Math.max(GRID, Math.min(e[i], Math.hypot(dx, dy) / 2 - 2.6)); }
-  spread(e, (a, b) => Math.min(a, b + step)); let lo = 99, hi = 0; P.forEach((p, i) => { p.e = e[i]; lo = Math.min(lo, e[i]); hi = Math.max(hi, e[i]); }); c.width = { min: 2 * lo, max: 2 * hi };
+  spread(e, (a, b) => Math.min(a, b + step)); if (airfield) for (let t = 0; t < 10; t++) { const w = e.slice(); for (let i = 0; i < n; i++) if (!pits[i]) e[i] = Math.max(GRID, (w[(i + n - 1) % n] + 2 * w[i] + w[(i + 1) % n]) / 4); }      // the painted edge runs in long easy lines
+  let lo = 99, hi = 0; P.forEach((p, i) => { p.e = e[i]; lo = Math.min(lo, e[i]); hi = Math.max(hi, e[i]); }); c.width = { min: 2 * lo, max: 2 * hi };
 }

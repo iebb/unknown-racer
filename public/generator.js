@@ -14,7 +14,7 @@ import { reroute } from './reroute.js';
 export const WIDTH = 15;                 // road width, metres
 /** Which laps this file makes. A link names its version, and the page builds links of older versions with the copies in gen/, so a link
  *  gives the same lap for ever. Before changing what any seed gives: raise this, and run tools/freeze.mjs once the new laps are final. */
-export const VERSION = 1;
+export const VERSION = 2;
 export const CORNERS = [2, 50];          // fewest and most corners on offer: from two hairpins to a small Nordschleife
 const CLEAR = 50, CELL = 52, COARSE = 6; // spacing goal, spatial hash cell, coarse stride (samples)
 const TAU = Math.PI * 2, RAD = Math.PI / 180;
@@ -348,17 +348,38 @@ function elevate(P, pieces, length, r, amount, cross) {
   let grade = 0; for (let i = 0; i < n; i++) { const a = P[i], b = P[(i + 1) % n], d = i === n - 1 ? length - a.s : b.s - a.s; grade = Math.max(grade, Math.abs(b.z - a.z) / d); }
   const f = amount * Math.min(1, .15 / (grade * amount || 1)); let lo = Infinity, hi = -Infinity;
   for (const p of P) p.z *= f;
-  // Crossover: lift one road and sink the other until a car, a deck and some air fit between them.
-  const levels = cross.map(([i, j]) => { const [over, under] = P[i].z >= P[j].z ? [i, j] : [j, i], add = Math.max(0, 10.5 - P[over].z + P[under].z) / 2;
-    P.forEach(p => { for (const [k, sg] of [[over, 1], [under, -1]]) { let d = Math.abs(p.s - P[k].s); d = Math.min(d, length - d); if (d < 210) p.z += sg * add * (d < 30 ? 1 : .5 + .5 * Math.cos((d - 30) / 180 * Math.PI)); } });
-    return { over, under, tunnel: r() < .5 }; });
+  const levels = lift(P, length, cross, cross.map(() => r() < .5));
   for (const p of P) { lo = Math.min(lo, p.z); hi = Math.max(hi, p.z); }
   for (const p of P) p.z -= lo;
+  camber(P, pieces); return { levels, climb: hi - lo, grade: grade * f, base: (x, y) => base(x, y) * f - lo };
+}
+/** Crossover: lift one road and sink the other until a car, a deck and some air fit between them. */
+function lift(P, length, cross, tunnel) {
+  return cross.map(([i, j], k) => { const [over, under] = P[i].z >= P[j].z ? [i, j] : [j, i], add = Math.max(0, 10.5 - P[over].z + P[under].z) / 2;
+    P.forEach(p => { for (const [q, sg] of [[over, 1], [under, -1]]) { let d = Math.abs(p.s - P[q].s); d = Math.min(d, length - d); if (d < 210) p.z += sg * add * (d < 30 ? 1 : .5 + .5 * Math.cos((d - 30) / 180 * Math.PI)); } });
+    return { over, under, tunnel: tunnel[k] }; });
+}
+function camber(P, pieces) {
+  const n = P.length;
   // Banking: published figures where known, otherwise a little camber into the corner.
   const bank = P.map(p => { const q = pieces[p.piece]; if (q.type !== 'bend') return 0; const b = q.src.bank ?? Math.min(4, Math.abs(p.k) * 260); return Math.sign(p.k) * b * RAD * Math.min(1, Math.abs(p.k) * 320); });
   for (let i = 0; i < n; i++) { let b = 0; for (let j = -7; j <= 7; j++) b += bank[(i + j + n) % n]; P[i].bank = b / 15; }
   { const b = P.map(p => p.bank); for (let i = 0; i < n; i++) { let a = 0; for (let j = -5; j <= 5; j++) a += b[(i + j + n) % n]; P[i].bank = a / 11; } }        // ease in and out of the banking
-  return { levels, climb: hi - lo, grade: grade * f, base: (x, y) => base(x, y) * f - lo };
+}
+/**
+ * Heights after a corner has moved. The hills stay, and so does every piece of road that did not move; the new stretch follows the ground
+ * between its two ends and is graded where that would be too steep, or it is 'steep' and cannot be built. A crossover that moved is lifted again.
+ */
+function regrade(P, pieces, length, home, cross) {
+  const n = P.length, H = home.points, m = H.length, j0 = H.findIndex((p, i) => i && p.piece === 0 && H[i - 1].piece !== 0), split = (at, k) => { const l = Array.from({ length: pieces.length }, () => []); for (let i = 0; i < k; i++) { const p = at(i); l[p.piece].push(p); } return l; }, A = split(i => H[(i + j0) % m], m), B = split(i => P[i], n), near = (p, q) => Math.abs(p.x - q.x) + Math.abs(p.y - q.y) < .05;
+  const held = new Uint8Array(n); let i = 0, kept = 0; pieces.forEach((_, k) => { const a = A[k], b = B[k], same = a.length === b.length && b.length && near(a[0], b[0]) && near(a.at(-1), b.at(-1)); b.forEach((p, j) => { if (same) { p.z = a[j].z; held[i] = 1; kept++; } i++; }); }); if (kept < n) {
+    const off = i => (kept ? P[i].z - home.base(P[i].x, P[i].y) : 0); let i0 = held.indexOf(1); if (!kept) for (const p of P) p.z = Math.max(.2, home.base(p.x, p.y)); else for (let u = 1; u <= n;) { const i = (i0 + u) % n; if (held[i]) { u++; continue; } let k = 0; while (!held[(i + k) % n]) k++;
+      const a = (i + n - 1) % n, b = (i + k) % n, da = off(a), db = off(b); for (let j = 0; j < k; j++) { const p = P[(i + j) % n], t = (j + 1) / (k + 1); p.z = Math.max(.2, home.base(p.x, p.y) + da + (db - da) * t * t * (3 - 2 * t)); } u += k; }
+    const step = i => (i === n - 1 ? length : P[i + 1].s) - P[i].s; for (let q = 0; q < 30; q++) { const z = P.map(p => p.z); for (let i = 0; i < n; i++) if (!held[i]) P[i].z = (z[(i + n - 1) % n] + 2 * z[i] + z[(i + 1) % n]) / 4; }
+    for (let q = 0; q < 1500; q++) { let hit = false; for (let i = 0; i < n; i++) { const j = (i + 1) % n; if (held[i] && held[j]) continue; const cap = .13 * step(i), d = P[j].z - P[i].z; if (Math.abs(d) <= cap * 1.01) continue; const e = Math.abs(d) - cap, sg = Math.sign(d), wi = held[i] ? 0 : held[j] ? 1 : .5; P[i].z += sg * e * wi; P[j].z -= sg * e * (1 - wi); hit = true; } if (!hit) break; if (q === 1499 && P.some((p, i) => !(held[i] && held[(i + 1) % n]) && Math.abs(P[(i + 1) % n].z - p.z) > .165 * step(i))) return 'steep'; } }
+  const levels = lift(P, length, cross, home.levels.map(l => l.tunnel)), low = Math.min(...P.map(p => p.z)); if (low < 0) for (const p of P) p.z = Math.max(0, p.z);
+  let lo = Infinity, hi = -Infinity, grade = 0; for (let i = 0; i < n; i++) { lo = Math.min(lo, P[i].z); hi = Math.max(hi, P[i].z); const b = P[(i + 1) % n], d = i === n - 1 ? length - P[i].s : b.s - P[i].s; grade = Math.max(grade, Math.abs(b.z - P[i].z) / d); }
+  camber(P, pieces); return { levels, climb: hi - lo, grade, base: home.base };
 }
 
 /**
@@ -416,13 +437,13 @@ export { townName, streetName };
 const startLine = lap => lap.P.findIndex(p => p.s >= Math.min(lap.pieces[0].len * .62, Math.max(196, lap.pieces[0].len * .4)));
 const middle = lap => { const n = lap.P.length, line = startLine(lap); let x = 0, y = 0; for (let i = 0; i < n; i++) { const p = lap.P[(i + line) % n]; x += p.x / n; y += p.y / n; } return [x, y]; };
 /** From a road on the drawing board to a circuit: the line, heights, water, banking and a lap time. wet finds the water crossings; null when there is no place for them. */
-function dress(lap, check, [mx, my], r, heights, airfield, wet) {
+function dress(lap, check, [mx, my], r, heights, airfield, wet, first = null) {
   const line = startLine(lap), off = lap.P[line].s, n = lap.P.length;
   const P = lap.P.map((_, i) => { const p = { ...lap.P[(i + line) % n] }; p.s = (p.s - off + lap.length) % lap.length; p.x -= mx; p.y -= my; return p; });
   // Elevation needs samples in lay-out order (piece 0 first); speeds need them in lap order.
   const laid = P.map((_, i) => P[(i - line + n) % n]), lapS = laid.map(p => p.s);
   laid.forEach(p => { p.s = (p.s + off) % lap.length; });
-  const land = elevate(laid, lap.pieces, lap.length, r, heights, check.cross);
+  const land = first ? regrade(laid, lap.pieces, lap.length, first, check.cross) : elevate(laid, lap.pieces, lap.length, r, heights, check.cross); if (land === 'steep') return land;
   for (const l of land.levels) for (const k of ['over', 'under']) l[k] = (l[k] - line + n) % n;
   laid.forEach((p, i) => { p.s = lapS[i]; });
   let water = null; if (wet) { water = wet(P, lap.length, lap.pieces); if (!water) return null; if (water === 'dry') water = null; else land.climb = Math.max(...P.map(p => p.z)) - Math.min(...P.map(p => p.z)); }
@@ -451,7 +472,7 @@ export function alter(base, moves) {
   const near = check.cross.map(l => l.map(i => P[i].s)), arc = (a, b) => Math.min(Math.abs(a - b), lap.length - Math.abs(a - b)), room = crowd(P, lap.length, (i, j) => near.some(([a, b]) => arc(P[i].s, a) < 130 && arc(P[j].s, b) < 130 || arc(P[i].s, b) < 130 && arc(P[j].s, a) < 130));
   if (check.gap < WIDTH + 3 || room.gap < Math.min(ROOM, before) - .5) return wrong('near', room.at < 0 ? 0 : room.at);
   const old = home.strait && { ...home.strait, runs: home.strait.runs.map(({ i, k }, j) => { const at = f => { const p = home.points[(i + f) % home.points.length]; return [p.x, p.y]; }; return { a: at(0), b: at(k), kind: home.strait.kinds[j] }; }) };
-  let turn = 0; const done = dress(lap, check, mid, () => tape[turn++ % tape.length], heights, home.airfield, old && ((P, L, pieces) => { const r = rngFrom(`${home.seed}|bay|moved`), go = (ease, keep) => strait(P, L, pieces, r, old.mode, ease, old.W, { ...old, keep }); return go(1.6, true) || go(1, false) || go(1.6, false); }));
+  let turn = 0; const done = dress(lap, check, mid, () => tape[turn++ % tape.length], heights, home.airfield, old && ((P, L, pieces) => { const r = rngFrom(`${home.seed}|bay|moved`), go = (ease, keep) => strait(P, L, pieces, r, old.mode, ease, old.W, { ...old, keep }); return go(1.6, true) || go(1, false) || go(1.6, false); }), home.strait ? null : home); if (done === 'steep') return { error: 'steep', at: moves[moves.length - 1][0] };
   if (!done) return { error: 'water', at: moves[moves.length - 1][0] }; const c = { ...home, ...done, moved: moves }; return Object.defineProperty(c, 'plan', { value: base.plan });
 }
 

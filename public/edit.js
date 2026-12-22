@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { moves, moveText } from './link.js';
 
-const WHY = { tight: n => `Corner ${n} would get too tight`, short: n => `No road left before corner ${n}`, grid: () => 'The start straight has to stay longer', far: () => 'That is too far out', cross: () => 'The road would cross itself', near: () => 'Too close to another part of the track', water: () => 'No place left for the bridge' };
+const WHY = { tight: n => `Corner ${n} would get too tight`, short: n => `No road left before corner ${n}`, grid: () => 'The start straight has to stay longer', far: () => 'That is too far out', cross: () => 'The road would cross itself', near: () => 'Too close to another part of the track', water: () => 'No place left for the bridge', steep: () => 'The road would get too steep' };
 const CLOSE = 110;      // corners with less road than this between them may move together, metres
 const mmss = t => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`, sign = (v, d, unit) => `${v < 0 ? '−' : '+'}${Math.abs(v).toFixed(d)} ${unit}`;
 
