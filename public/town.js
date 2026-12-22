@@ -2,6 +2,7 @@
 // Streets follow a direction field set by the circuit, so blocks bend with the road; the circuit itself is one of the
 // streets, closed for the race. Everything here is plain geometry: the scene draws it.
 import { Exact as Math, sq } from './exact.js';
+import { wantsPark } from './park.js';
 import { PLACES, styleOf } from './settings.js';
 import { growSights } from './sights.js';
 const heavy = x => x * Math.sqrt(x), soft = x => Math.sqrt(x) * Math.sqrt(Math.sqrt(x));
@@ -58,9 +59,9 @@ export function growTown({ c, airfield, r, E, box, near, height, isCity, rail, w
   // the waterfront: a few showpieces facing the river or the bay, and a heliport for whoever can afford one
   if (urbanLap) { const show = ['skydeck', 'flyer', 'lotus', 'domes', 'grove', 'dolphin'].map(k => [r() * (k === 'dolphin' || k === 'grove' ? 1.3 : 1), k]).sort((a, b) => a[0] - b[0]).map(q => q[1]); let got = 0; for (const k of show) if (got < 4 && (big(k, 900, (x, y) => town(x, y) && sight(210)(x, y), true) || big(k, 500, town, true))) got++; big('heliport', 400, (x, y) => town(x, y) && sight(260)(x, y)) || big('heliport', 300); }
   else if (!flying) big('heliport', 500, (x, y) => sight(210)(x, y));
-  // out in the country every circuit draws its own handful of sights; the funfair sits close enough to see from the cars
-  if (!flying && P.some(p => p.place === 'country')) {
-    const rural = R => (x, y) => !isCity(x, y) && sight(R)(x, y); if (r() < .5) big('funfair', 1500, rural(190)) || big('funfair', 700, rural(400));
+  // out in the country every circuit draws its own handful of sights, unless a theme park takes the whole site (park.js)
+  if (!flying && P.some(p => p.place === 'country') && !wantsPark(c)) {
+    const rural = R => (x, y) => !isCity(x, y) && sight(R)(x, y);
     const pool = ['campsite', 'manor', 'mills', 'telescope', 'drivein', 'dinos', 'stones', 'vineyard', 'balloons', 'turbine'], left = urbanLap ? 2 : 4; for (let k = 0; k < left; k++) { const kind = pool.splice(Math.floor(r() * pool.length), 1)[0]; for (let q = 0; q < (kind === 'turbine' ? 5 : 1); q++) big(kind, 500, rural(kind === 'campsite' ? 150 : 260)); }
   }
   // a container dock stands on the quay itself: its front edge in the water, its back on dry land

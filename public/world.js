@@ -8,6 +8,9 @@ import { growTown } from './town.js';
 import { layNetwork, layPiers } from './network.js';
 import { layTransit, nameStops } from './transit.js';
 import { PIT, planPits, smooth } from './pits.js';
+import { earthworks, survey } from './ground.js';
+import { planPark } from './park.js';
+import { planKarting } from './kart.js';
 import { settleField } from './airfield.js';
 import { layWidth } from './width.js';
 import { layCountry } from './country.js';
@@ -31,7 +34,7 @@ export function buildWorld(c) {
   const P = c.points, n = P.length, L = c.length, r = rngFrom('world' + c.seed + c.world), near = hashPoints(P, 50), CO = P.map(p => Math.cos(p.h)), SI = P.map(p => Math.sin(p.h));
   let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (const p of P) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); }
   const airfield = c.airfield ? settleField(c.airfield, P, rngFrom('airfield' + c.seed)) : null; if (airfield) { x0 = Math.min(x0, airfield.x0); x1 = Math.max(x1, airfield.x1); y0 = Math.min(y0, airfield.y0); y1 = Math.max(y1, airfield.y1); }
-  const nature = natureOf(c), pad = c.strait ? 300 : c.land === 'isle' && !airfield ? 330 : airfield ? (c.land === 'alpine' ? 430 : 260) : 210, box = { x0: x0 - pad, x1: x1 + pad, y0: y0 - pad, y1: y1 + pad };
+  const nature = natureOf(c), pad = c.strait ? 300 : c.land === 'isle' && !airfield ? 330 : airfield ? (c.land === 'alpine' ? 430 : 260) : c.world === 'country' ? 310 : 210, box = { x0: x0 - pad, x1: x1 + pad, y0: y0 - pad, y1: y1 + pad };
   P.forEach((p, i) => { p.i = i; p.place = c.pieces[p.piece].place; p.gz ??= p.z; p.rl = p.rr = 16; p.bury = false; });
   const hasTown = P.some(p => p.place === 'city'), partTown = hasTown && c.world !== 'street';
 
@@ -120,8 +123,8 @@ export function buildWorld(c) {
   if (river?.sideOf && partTown) settleBank(river.sideOf);
   const wet = river && hashPoints(river.arms.flat(), 60), edge = river ? river.width / 2 : 0;
   const foot = d => (d <= 0 ? 0 : d < 36 ? d * d / 72 : d - 18);
-  let tilt = null; const height = (x, y, raw) => { const e = height0(x, y, raw); if (tilt && !raw) e.z = tilt(x, y, e); return e; };       // country roads shape the ground they lie on
-  const height0 = (x, y, raw) => {
+  const works = earthworks(box); let tilt = null; const height = (x, y, raw) => { const e = height0(x, y, raw); if (tilt && !raw) e.z = tilt(x, y, e); return e; };       // country roads shape the ground they lie on
+  const height0 = (x, y, raw) => works.shape(x, y, bare(x, y, raw)), bare = (x, y, raw) => {
     const e = land(x, y, raw); e.water = 200;
     if (shore) { const b = beyond(x, y), g = lobe ? swellAt(x, y) : 0, soft = softAt(x, y), in2 = Math.max(0, -b), t = Math.min(1, g / 45); e.water = edge + in2; if (g > 1) e.z = Math.min(e.z, sea + 1.5 + .5 * Math.sin(x * .05) * Math.sin(y * .043) + foot(in2 - g) * (2.1 - 1.3 * t));
       // a wild shore slopes gently into the water; in towns, bays and harbours it drops off at once
@@ -192,6 +195,8 @@ export function buildWorld(c) {
   const port2 = town.marks.find(b => b.kind === 'airport'); if (port2) runways.push({ x: port2.x + Math.sin(port2.rot) * -50, y: port2.y + Math.cos(port2.rot) * 50, h: port2.rot, len: 600, w: 34, z: port2.z + .3, own: true });
   const onRunway = (x, y, m) => runways.some(q => { const u = (x - q.x) * Math.cos(q.h) + (y - q.y) * Math.sin(q.h), v = -(x - q.x) * Math.sin(q.h) + (y - q.y) * Math.cos(q.h); return Math.abs(u) < q.len / 2 + m && Math.abs(v) < q.w / 2 + m; }), clear0 = town.clear, taken2 = []; town.clear = (x, y, m) => clear0(x, y, m) && !onRunway(x, y, m) && !(airfield && airfield.paved(x, y, m)) && !taken2.some(q => Math.abs(q.x - x) < q.r + m && Math.abs(q.y - y) < q.r + m);
   const free = (x, y, d) => { let ok = true; near(x, y, 2, p => { if (!ok) return; const u = (y - p.y) * CO[p.i] - (x - p.x) * SI[p.i]; if (Math.hypot(p.x - x, p.y - y) < Math.max(d + (p.pit || p.place === 'highway' ? 12 : 0), pitSide(p, x, y) ? p.pit.edge + 7 : (u > 0 ? p.rl : p.rr) + 7)) ok = false; }); return ok && overhead(x, y) > 9; };
+  // ---- a theme park all round the circuit, or a karting track beside the paddock: before anyone else builds in the country
+  { const site = survey({ c, box, near, height, town, taken2, overhead, waterEdge, side, isCity, works, network }), park = planPark(site), karting = planKarting(site, park); Object.assign(town, { park, karting, theme: park ? 'park' : null }); }
   // ---- villages and country roads, wherever there is open land outside the city
   const country = layCountry({ c, E, box, height, isCity, town, rail, freeway, network: typeof network === 'object' ? network : null, waterEdge, river, isle, isles, side, airfield, runways, form, sea: shore ? sea : null });
   const lanes = layLanes(country, { c, box, height: height0, town, rail, freeway, waterEdge, sea: shore ? sea : null, river, airfield, isCity }); tilt = lanes.tilt;

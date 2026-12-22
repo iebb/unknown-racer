@@ -8,18 +8,18 @@ export function router(box, cell, price, links = []) {
   for (let j = 0, k = 0; j < ny; j++) for (let i = 0; i < nx; i++, k++) W[k] = price(X(i), Y(j));
   const at = (x, y) => Math.max(0, Math.min(ny - 1, Math.floor((y - box.y0) / cell))) * nx + Math.max(0, Math.min(nx - 1, Math.floor((x - box.x0) / cell)));
   /** The nearest open cell, looking outward from a point. */
-  const open = (x, y, reach = 5) => { const k0 = at(x, y), i0 = k0 % nx, j0 = Math.floor(k0 / nx); let best = -1, d = 1e18; for (let j = -reach; j <= reach; j++) for (let i = -reach; i <= reach; i++) { const a = i0 + i, b = j0 + j; if (a < 0 || b < 0 || a >= nx || b >= ny || !W[b * nx + a]) continue; const e = sq(X(a) - x) + sq(Y(b) - y); if (e < d) { d = e; best = b * nx + a; } } return best; };
+  const open = (x, y, reach = 5) => { const k0 = at(x, y); if (W[k0]) return k0; const i0 = k0 % nx, j0 = Math.floor(k0 / nx); let best = -1, d = 1e18; for (let j = -reach; j <= reach; j++) for (let i = -reach; i <= reach; i++) { const a = i0 + i, b = j0 + j; if (a < 0 || b < 0 || a >= nx || b >= ny || !W[b * nx + a]) continue; const e = sq(X(a) - x) + sq(Y(b) - y); if (e < d) { d = e; best = b * nx + a; } } return best; };
   const hop = new Map(); links.forEach(l => { const a = open(...l.a, 1), b = open(...l.b, 1); if (a < 0 || b < 0 || a === b) return; for (const [p, q, way] of [[a, b, 1], [b, a, -1]]) { const o = { to: q, l, way }; hop.has(p) ? hop.get(p).push(o) : hop.set(p, [o]); } });
   const clear = (ax, ay, bx, by, cap) => { const d = Math.hypot(bx - ax, by - ay), m = Math.max(1, Math.ceil(d / (cell * .5))); for (let i = 0; i <= m; i++) { const w = W[at(ax + (bx - ax) * i / m, ay + (by - ay) * i / m)]; if (!w || w > cap) return false; } return true; };
   const N8 = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
 
-  /** Cheapest way from any of the sources to any of the targets. Returns the smoothed line and the bridges it uses, or null. */
-  function find(sources, targets) {
+  /** Cheapest way from any of the sources to any of the targets. Returns the smoothed line and the bridges it uses, or null. It gives up beyond the cost `most`. */
+  function find(sources, targets, most = 1e18) {
     const D = new Float64Array(nx * ny).fill(1e18), from = new Int32Array(nx * ny).fill(-1), via = new Map(), seat = new Map(), goal = new Map(), heap = [];
     const push = (d, k) => { let i = heap.length; heap.push([d, k]); while (i) { const p = (i - 1) >> 1; if (heap[p][0] <= d) break; heap[i] = heap[p]; i = p; } heap[i] = [d, k]; };
     const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { let i = 0; for (;;) { let c = 2 * i + 1; if (c >= heap.length) break; if (c + 1 < heap.length && heap[c + 1][0] < heap[c][0]) c++; if (heap[c][0] >= last[0]) break; heap[i] = heap[c]; i = c; } heap[i] = last; } return top; };
     for (const p of sources) { const k = open(p[0], p[1], 2); if (k >= 0 && !seat.has(k)) { seat.set(k, p); D[k] = 0; push(0, k); } } for (const p of targets) { const k = open(p[0], p[1]); if (k >= 0 && !goal.has(k)) goal.set(k, p); } if (!goal.size) return null;
-    let end = -1; while (heap.length) { const [d, k] = pop(); if (d > D[k]) continue; if (goal.has(k)) { end = k; break; } const i = k % nx, j = Math.floor(k / nx);
+    let end = -1; while (heap.length) { const [d, k] = pop(); if (d > most) break; if (d > D[k]) continue; if (goal.has(k)) { end = k; break; } const i = k % nx, j = Math.floor(k / nx);
       for (const [a, b] of N8) { const u = i + a, v = j + b; if (u < 0 || v < 0 || u >= nx || v >= ny) continue; const q = v * nx + u; if (!W[q] || (a && b && (!W[j * nx + u] || !W[v * nx + i]))) continue; const e = d + (W[k] + W[q]) / 2 * cell * (a && b ? Math.SQRT2 : 1); if (e < D[q] - 1e-9) { D[q] = e; from[q] = k; via.delete(q); push(e, q); } }
       for (const h of hop.get(k) || []) { const e = d + h.l.cost; if (e < D[h.to] - 1e-9) { D[h.to] = e; from[h.to] = k; via.set(h.to, h); push(e, h.to); } } }
     if (end < 0) return null; const cells = []; for (let k = end; k >= 0; k = from[k]) cells.push(k); cells.reverse();
