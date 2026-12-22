@@ -1,0 +1,17 @@
+{
+  // Server for races with real people. See worker.js. The site itself is a separate Pages project and does not need this file.
+  "name": "unknown-racer-rooms",
+  "main": "worker.js",
+  "compatibility_date": "2026-06-17",
+  "workers_dev": true,
+  "preview_urls": false,
+  // Off on purpose: request logs would hold visitors' addresses.
+  "observability": { "enabled": false },
+  // The only pages that may connect, separated by spaces. A server on localhost also takes pages on localhost.
+  "vars": { "SITES": "https://unknown-racer.pages.dev https://unknown.ieb.app" },
+  "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "Room" }, { "name": "DOORS", "class_name": "Door" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room", "Door"] }],
+  // Connections per address and minute, reconnecting included. Also makes guessing codes hopeless: there are 2.5 million.
+  "ratelimits": [{ "name": "TRIES", "namespace_id": "7301", "simple": { "limit": 60, "period": 60 } }],
+  "dev": { "port": 8787 }
+}
