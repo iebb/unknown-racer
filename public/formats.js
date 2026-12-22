@@ -16,8 +16,9 @@
 //              road, pit, kerb, grass, sand can be driven on; wall stops a car; object is only looked at.
 //   textures   [{ name, png: Uint8Array }] or [{ name, width, height, rgba: Uint8Array }] (rows from the top).
 //   path       closed loop, one sample about every 4 m, the first one ON the start/finish line, in driving direction:
-//              [{ x, y, z, heading, left, right, speed, line, pitOffset, bank?, garage? }]
+//              [{ x, y, z, heading, left, right, speed, line, pitOffset, half?, bank?, garage? }]
 //              x, y, z is the ROAD SURFACE on the centre line (add any lift that banking gives). left/right: distance to the barrier.
+//              half: half the road's width there; without it info.width counts everywhere.
 //              line: racing line's offset from the centre, positive = left. speed: m/s on it. pitOffset: signed offset of the pit
 //              lane's centre, positive = left, or null where there is no pit lane. bank: radians, positive = left edge lower.
 //              garage: true beside the pit boxes; without it, the longest stretch where the lane keeps its distance is taken.
@@ -25,7 +26,7 @@
 //              (the Assetto Corsa names AC_START_0, AC_PIT_0, AC_HOTLAP_START_0, AC_TIME_0_L also work). Gate 0 is the finish line,
 //              1 and 2 the sector lines. Whatever is missing is worked out from the path by spawnsFromPath().
 //   info       { name, length, pits, city, country, author, width?, id?, year?, description?, pitSpeed? }
-//              width: road width in metres (15 if left out). pits: number of pit boxes. pitSpeed: m/s (22.2).
+//              width: road width in metres where the path has no `half` (15 if left out). pits: number of pit boxes. pitSpeed: m/s (22.2).
 //   images     optional ready-made PNGs { preview: 355x200, outline, map }; simple ones are drawn when missing.
 //
 // Sources for each layout are named above its writer. Nothing here has been loaded in the real games yet.
@@ -188,16 +189,16 @@ function alphaBlock(px, out, o) {                   // DXT5: two end values and 
 
 const DRIVE = new Set(['road', 'pit', 'kerb', 'grass', 'sand']), KINDS = new Set([...DRIVE, 'wall', 'object']);
 
-/** Checks the input and returns a tidy copy: { name, id, width, half, meshes, mats, path, L, spawns, pit, info, warnings }. */
+/** Checks the input and returns a tidy copy: { name, id, half: the narrowest and most: the widest half road, meshes, mats, path, L, spawns, pit, info, warnings }. */
 export function readTrack(track) {
   const warnings = [], info = track.info || {}, name = String(info.name || 'Track').trim() || 'Track', id = trackId(info.id || name), width = fin(info.width, 15);
-  let path = (track.path || []).map((p, i) => { for (const k of ['x', 'y', 'z', 'heading']) if (!Number.isFinite(p[k])) throw new Error(`path[${i}].${k} is not a number`); return { ...p, left: fin(p.left, width / 2 + 6), right: fin(p.right, width / 2 + 6), speed: fin(p.speed, 40), line: fin(p.line, 0), bank: fin(p.bank, 0), pitOffset: Number.isFinite(p.pitOffset) ? p.pitOffset : null }; });
+  let path = (track.path || []).map((p, i) => { for (const k of ['x', 'y', 'z', 'heading']) if (!Number.isFinite(p[k])) throw new Error(`path[${i}].${k} is not a number`); const half = fin(p.half, width / 2); return { ...p, half, left: fin(p.left, half + 6), right: fin(p.right, half + 6), speed: fin(p.speed, 40), line: fin(p.line, 0), bank: fin(p.bank, 0), pitOffset: Number.isFinite(p.pitOffset) ? p.pitOffset : null }; });
   if (path.length > 1 && Math.hypot(path[0].x - path.at(-1).x, path[0].z - path.at(-1).z) < .05) path.pop();
   if (path.length < 8) throw new Error('path needs at least 8 samples'); let s = 0;
   path.forEach((p, i) => { const q = path[(i + 1) % path.length]; p.s = s; p.d = Math.hypot(q.x - p.x, q.z - p.z); if (p.d < 1e-3) throw new Error(`path[${i}] and the next sample are in the same place`); s += p.d; });
   { const p = path[0], q = path[1]; if (Math.cos(p.heading) * (q.x - p.x) - Math.sin(p.heading) * (q.z - p.z) < 0) throw new Error('path headings point against the driving direction'); }
   const mats = new Map((track.materials || []).map(m => [m.name, { color: [1, 1, 1], texture: null, alpha: 'opaque', kind: 'object', ...m }]));
-  const meshes = (track.meshes || []).map((m, i) => tidyMesh(m, i, mats, warnings)).filter(Boolean), t = { name, id, width, half: width / 2, info, path, L: s, mats, meshes, textures: new Map((track.textures || []).map(x => [x.name, x])), images: track.images || {}, warnings };
+  const meshes = (track.meshes || []).map((m, i) => tidyMesh(m, i, mats, warnings)).filter(Boolean), halves = path.map(p => p.half), t = { name, id, half: Math.min(...halves), most: Math.max(...halves), info, path, L: s, mats, meshes, textures: new Map((track.textures || []).map(x => [x.name, x])), images: track.images || {}, warnings };
   if (meshes.length && !meshes.some(m => m.kind === 'road')) warnings.push('No mesh has the kind "road": there is nothing to drive on.');
   t.pit = pitRun(path); t.spawns = sortSpawns(track.spawns, t); return t;
 }
@@ -255,11 +256,11 @@ function pitRun(path) {
   const a = best.findIndex(i => path[i].garage), b = best.findLastIndex(i => path[i].garage); if (b - a > 4) Object.assign(home, { a, b, hi: Math.max(...off.slice(a, b + 1)) });
   return { ids: best, side: Math.sign(path[best[home.a]].pitOffset) || 1, top: home.hi, first: home.a, last: home.b };
 }
-const walk = (t, s) => { const { path, L } = t; s = (s % L + L) % L; let a = 0, b = path.length - 1; while (a < b) { const m = a + b + 1 >> 1; if (path[m].s <= s) a = m; else b = m - 1; } const p = path[a], q = path[(a + 1) % path.length], f = (s - p.s) / p.d, m = (u, v) => u + (v - u) * f; return { i: a, x: m(p.x, q.x), y: m(p.y, q.y), z: m(p.z, q.z), heading: p.heading + wrap(q.heading - p.heading) * f, left: m(p.left, q.left), right: m(p.right, q.right), bank: m(p.bank, q.bank), line: m(p.line, q.line) }; };
+const walk = (t, s) => { const { path, L } = t; s = (s % L + L) % L; let a = 0, b = path.length - 1; while (a < b) { const m = a + b + 1 >> 1; if (path[m].s <= s) a = m; else b = m - 1; } const p = path[a], q = path[(a + 1) % path.length], f = (s - p.s) / p.d, m = (u, v) => u + (v - u) * f; return { i: a, x: m(p.x, q.x), y: m(p.y, q.y), z: m(p.z, q.z), heading: p.heading + wrap(q.heading - p.heading) * f, left: m(p.left, q.left), right: m(p.right, q.right), half: m(p.half, q.half), bank: m(p.bank, q.bank), line: m(p.line, q.line) }; };
 
 function madeSpawns(t, want) {
-  const { path, L, half, pit } = t, out = {}, put = (p, off) => ({ ...side(p, off, -Math.tan(p.bank) * clamp(off, -half, half)), heading: p.heading });
-  if (want.grid) { const n = clamp(Math.round(fin(t.info.grid, fin(t.info.pits, 24))), 2, Math.max(2, Math.min(60, Math.floor(L * .4 / 8)))), o = Math.min(3.2, half * .45); out.grid = Array.from({ length: n }, (_, i) => put(walk(t, -8 - i * 8), i % 2 ? -o : o)); }
+  const { path, L, half, pit } = t, out = {}, put = (p, off) => ({ ...side(p, off, -Math.tan(p.bank) * clamp(off, -p.half, p.half)), heading: p.heading });
+  if (want.grid) { const n = clamp(Math.round(fin(t.info.grid, fin(t.info.pits, 24))), 2, Math.max(2, Math.min(60, Math.floor(L * .4 / 8)))), o = p => Math.min(3.2, p.half * .45); out.grid = Array.from({ length: n }, (_, i) => { const p = walk(t, -8 - i * 8); return put(p, i % 2 ? -o(p) : o(p)); }); }
   if (want.pit) {
     const want = clamp(Math.round(fin(t.info.pits, 24)), 2, 60); let a, b, off;
     if (pit) { a = path[pit.ids[pit.first]].s; b = path[pit.ids[pit.last]].s; if (b < a) b += L; const rim = Math.min(12, (b - a) / 10); a += rim; b -= rim; off = pit.side * (pit.top + 3.4); } else { a = 30; b = Math.min(L * .3, 30 + want * 9); off = half - 1.6; }
@@ -378,9 +379,9 @@ function trackKn5(t, { cell = 400, names, materialName = m => m.name, extra = []
 
 /** Smooth points along the closed path, `off(sample)` metres to its left. ids: only these samples, as an open line. */
 function spline(t, off, { ids = null, step = 2 } = {}) {
-  const closed = !ids, list = (ids || t.path.map((_, i) => i)).map((i, k) => { const p = t.path[i], o = off(p, k); return { ...side(p, o, -Math.tan(p.bank) * clamp(o, -t.half, t.half)), v: p.speed, o, p }; }), n = list.length, out = [], get = i => closed ? list[(i + n) % n] : list[clamp(i, 0, n - 1)];
-  for (let i = 0; i < (closed ? n : n - 1); i++) { const a = get(i - 1), b = get(i), c = get(i + 1), d = get(i + 2), k = Math.max(1, Math.round(Math.hypot(c.x - b.x, c.z - b.z) / step)), cr = (q, f) => .5 * (2 * b[q] + (c[q] - a[q]) * f + (2 * a[q] - 5 * b[q] + 4 * c[q] - d[q]) * f * f + (3 * b[q] - a[q] - 3 * c[q] + d[q]) * f * f * f), li = (u, v, f) => u + (v - u) * f; for (let j = 0; j < k; j++) { const f = j / k; out.push({ x: cr('x', f), y: cr('y', f), z: cr('z', f), v: li(b.v, c.v, f), o: li(b.o, c.o, f), bank: li(b.p.bank, c.p.bank, f) }); } }
-  if (!closed) { const e = list.at(-1); out.push({ x: e.x, y: e.y, z: e.z, v: e.v, o: e.o, bank: e.p.bank }); } return out;
+  const closed = !ids, list = (ids || t.path.map((_, i) => i)).map((i, k) => { const p = t.path[i], o = off(p, k); return { ...side(p, o, -Math.tan(p.bank) * clamp(o, -p.half, p.half)), v: p.speed, o, p }; }), n = list.length, out = [], get = i => closed ? list[(i + n) % n] : list[clamp(i, 0, n - 1)];
+  for (let i = 0; i < (closed ? n : n - 1); i++) { const a = get(i - 1), b = get(i), c = get(i + 1), d = get(i + 2), k = Math.max(1, Math.round(Math.hypot(c.x - b.x, c.z - b.z) / step)), cr = (q, f) => .5 * (2 * b[q] + (c[q] - a[q]) * f + (2 * a[q] - 5 * b[q] + 4 * c[q] - d[q]) * f * f + (3 * b[q] - a[q] - 3 * c[q] + d[q]) * f * f * f), li = (u, v, f) => u + (v - u) * f; for (let j = 0; j < k; j++) { const f = j / k; out.push({ x: cr('x', f), y: cr('y', f), z: cr('z', f), v: li(b.v, c.v, f), o: li(b.o, c.o, f), half: li(b.p.half, c.p.half, f), bank: li(b.p.bank, c.p.bank, f) }); } }
+  if (!closed) { const e = list.at(-1); out.push({ x: e.x, y: e.y, z: e.z, v: e.v, o: e.o, half: e.p.half, bank: e.p.bank }); } return out;
 }
 /** Assetto Corsa AI line, version 7. pts: [{ x, y, z, v (m/s), l, r (metres to the road's edges) }]. */
 export function writeAiLine(pts, { closed = true } = {}) {
@@ -407,15 +408,15 @@ export function assettoCorsa(track, { cell = 400, ai = true, version = '1.0' } =
   const visual = s => `vis_${(ascii(s).replace(/[^A-Za-z0-9_]+/g, '_').replace(/wall/gi, 'wal_l').replace(/^AC_/i, 'A_') || 'mesh').slice(0, 40)}`;
   const { kn5 } = trackKn5(t, { cell, extra, names: (m, k) => m.kind === 'object' ? `${visual(m.name)}_${k}` : `${k + 1}${AC_KEY[m.kind]}_${k}` }); add(`${id}.kn5`, kn5);
 
-  const xs = t.path.map(p => p.x), zs = t.path.map(p => p.z), pad = 20 + t.width, x0 = Math.min(...xs) - pad, z0 = Math.min(...zs) - pad, W = Math.ceil(Math.max(...xs) + pad - x0), H = Math.ceil(Math.max(...zs) + pad - z0);
-  add('map.png', t.images.map || drawLoop(W, H, [{ pts: t.path.map(p => [p.x - x0, p.z - z0]), r: Math.max(7, t.half), color: [255, 255, 255, 255] }], [255, 255, 255, 0]));
+  const xs = t.path.map(p => p.x), zs = t.path.map(p => p.z), pad = 20 + 2 * t.most, x0 = Math.min(...xs) - pad, z0 = Math.min(...zs) - pad, W = Math.ceil(Math.max(...xs) + pad - x0), H = Math.ceil(Math.max(...zs) + pad - z0);
+  add('map.png', t.images.map || drawLoop(W, H, [{ pts: t.path.map(p => [p.x - x0, p.z - z0]), r: Math.max(7, t.most), color: [255, 255, 255, 255] }], [255, 255, 255, 0]));
   add('data/map.ini', crlf(['[PARAMETERS]', `WIDTH=${W}`, `HEIGHT=${H}`, 'MARGIN=20', 'SCALE_FACTOR=1', 'MAX_SIZE=1600', `X_OFFSET=${num(-x0, 3)}`, `Z_OFFSET=${num(-z0, 3)}`, 'DRAWING_SIZE=10']));
   // ROAD, KERB, GRASS and SAND come from the game itself. WALL must never be listed: that would make walls drivable.
   add('data/surfaces.ini', crlf(['[SURFACE_0]', 'KEY=PITS', 'FRICTION=1', 'DAMPING=0', 'WAV=', 'WAV_PITCH=0', 'FF_EFFECT=NULL', 'DIRT_ADDITIVE=0', 'IS_VALID_TRACK=1', 'BLACK_FLAG_TIME=0', 'SIN_HEIGHT=0', 'SIN_LENGTH=0', 'IS_PITLANE=1', 'VIBRATION_GAIN=0', 'VIBRATION_LENGTH=0']));
   add('data/lighting.ini', crlf(['[LIGHTING]', 'SUN_PITCH_ANGLE=35', 'SUN_HEADING_ANGLE=45'])); add('data/cameras.ini', acCameras(t));
-  const boxes = Math.min(S.pit.length, S.grid.length), info = t.info, json = { name: t.name, description: info.description || `${t.name}, a generated circuit of ${Math.round(fin(info.length, t.L))} m.`, tags: ['circuit', 'generated', ...(info.country ? [String(info.country).toLowerCase()] : [])], geotags: [], country: info.country || '', city: info.city || '', length: `${Math.round(fin(info.length, t.L))}`, width: `${Math.round(t.width)}`, pitboxes: `${boxes}`, run: 'circuit', author: info.author || '', version, year: fin(info.year, new Date().getFullYear()) };
+  const boxes = Math.min(S.pit.length, S.grid.length), info = t.info, json = { name: t.name, description: info.description || `${t.name}, a generated circuit of ${Math.round(fin(info.length, t.L))} m.`, tags: ['circuit', 'generated', ...(info.country ? [String(info.country).toLowerCase()] : [])], geotags: [], country: info.country || '', city: info.city || '', length: `${Math.round(fin(info.length, t.L))}`, width: [...new Set([t.half, t.most].map(v => Math.round(v * 2)))].join('-'), pitboxes: `${boxes}`, run: 'circuit', author: info.author || '', version, year: fin(info.year, new Date().getFullYear()) };
   add('ui/ui_track.json', JSON.stringify(json, null, 2)); add('ui/preview.png', t.images.preview || previewPng(t, 355, 200)); add('ui/outline.png', t.images.outline || outlinePng(t));
-  if (ai) { add('ai/fast_lane.ai', writeAiLine(spline(t, p => p.line).map(p => ({ ...p, l: Math.max(.5, t.half - p.o), r: Math.max(.5, t.half + p.o) })))); const lane = t.pit && pitLine(t); if (lane) add('ai/pit_lane.ai', writeAiLine(lane, { closed: false })); else warnings.push('This circuit has no pit lane, so computer drivers cannot use the pits.'); }
+  if (ai) { add('ai/fast_lane.ai', writeAiLine(spline(t, p => p.line).map(p => ({ ...p, l: Math.max(.5, p.half - p.o), r: Math.max(.5, p.half + p.o) })))); const lane = t.pit && pitLine(t); if (lane) add('ai/pit_lane.ai', writeAiLine(lane, { closed: false })); else warnings.push('This circuit has no pit lane, so computer drivers cannot use the pits.'); }
   add('README.txt', crlf([`${t.name} for Assetto Corsa`, '', 'Install: unpack this archive into the game folder (the one with acs.exe), so that', `content\\tracks\\${id}\\${id}.kn5 exists. Content Manager also takes the archive by drag and drop.`, '', 'This track was written by a program and has not been tried in the game by its maker.', '', 'If computer drivers misbehave, or the game stops while loading:', `1. Delete the folder content\\tracks\\${id}\\ai and try again. Driving alone needs no ai folder.`, '2. To give the computer drivers a line of your own, drive a clean lap and a trip through the pits with the',
     "   game's AI recording app, then remove '.candidate' from the names of the files it leaves in the ai folder.", '', `Pit boxes: ${S.pit.length}. Grid slots: ${S.grid.length}. Length: ${Math.round(t.L)} m.`]));
   return { id, files, warnings };
@@ -423,7 +424,7 @@ export function assettoCorsa(track, { cell = 400, ai = true, version = '1.0' } =
 function acCameras(t) {                             // one every 250 m or so, just inside the barrier on the outside of the bend, following the car
   const n = clamp(Math.round(t.L / 250), 4, 60), v = a => a.map(x => num(x, 3)).join(' ,'), out = ['[HEADER]', 'VERSION=3', `CAMERA_COUNT=${n}`, 'SET_NAME=TV 1'];
   for (let i = 0; i < n; i++) {
-    const a = i / n, b = (i + 1) / n, p = walk(t, t.L * (a + b) / 2), turn = wrap(walk(t, t.L * b).heading - walk(t, t.L * a).heading), left = turn < 0, pos = side(p, left ? Math.max(t.half + 1, p.left - 1) : -Math.max(t.half + 1, p.right - 1), 6), f = [p.x - pos.x, p.y - pos.y, p.z - pos.z], l = Math.hypot(...f);
+    const a = i / n, b = (i + 1) / n, p = walk(t, t.L * (a + b) / 2), turn = wrap(walk(t, t.L * b).heading - walk(t, t.L * a).heading), left = turn < 0, pos = side(p, left ? Math.max(p.half + 1, p.left - 1) : -Math.max(p.half + 1, p.right - 1), 6), f = [p.x - pos.x, p.y - pos.y, p.z - pos.z], l = Math.hypot(...f);
     out.push('', `[CAMERA_${i}]`, `NAME=CAM_${i}`, `POSITION=${v([pos.x, pos.y, pos.z])}`, `FORWARD=${v(f.map(x => x / l))}`, 'UP=0 ,1 ,0', 'MIN_FOV=10', 'MAX_FOV=45', `IN_POINT=${num(a, 5)}`, `OUT_POINT=${num(b, 5)}`, 'SHADOW_SPLIT0=120', 'SHADOW_SPLIT1=250', 'SHADOW_SPLIT2=600', 'NEAR_PLANE=2', 'FAR_PLANE=15000', 'MIN_EXPOSURE=0.35', 'MAX_EXPOSURE=0.55', 'DOF_FACTOR=0', 'DOF_RANGE=10000', 'DOF_FOCUS=0', 'DOF_MANUAL=0', 'SPLINE=', 'SPLINE_ROTATION=0', 'FOV_GAMMA=1', 'SPLINE_ANIMATION_LENGTH=15', 'IS_FIXED=0');
   }
   return crlf(out);
@@ -441,7 +442,7 @@ export function writeAiw(track, { game = 'rfactor', turn = false } = {}) { retur
 function aiw(t, game, turn) {
   const f1c = game === 'f1c', { path, L, half, pit, spawns: S } = t, n = path.length, k = turn ? -1 : 1, W = [], P = p => isi(p.x * k, p.y, p.z * k), H = h => turn ? h + Math.PI : h, s1 = L / 3, s2 = L * 2 / 3, sector = s => s < s1 ? 0 : s < s2 ? 1 : 2;
   const grid = S.grid.slice(0, 104), boxes = S.pit.slice(0, 52); if (S.pit.length > 52) t.warnings.push('Only the first 52 pit boxes are used.');
-  path.forEach((p, i) => W.push({ ...p, width: [half, half, p.left, p.right], line: -p.line, prev: (i + n - 1) % n, next: (i + 1) % n, link: -1, id: 0, flag: 0 }));
+  path.forEach((p, i) => W.push({ ...p, width: [p.half, p.half, p.left, p.right], line: -p.line, prev: (i + n - 1) % n, next: (i + 1) % n, link: -1, id: 0, flag: 0 }));
   const lane = []; if (pit) { const before = (pit.ids[0] + n - 1) % n, after = (pit.ids.at(-1) + 1) % n; pit.ids.forEach((i, j) => { const p = path[i], q = side(p, p.pitOffset); lane.push(W.length); W.push({ ...p, ...q, width: [3, 3, 4, 4], line: 0, prev: j ? W.length - 1 : before, next: W.length + 1, link: -1, id: 1, flag: 0 }); }); W[lane.at(-1)].next = after; W[before].link = lane[0]; const g = pitGates(t); if (g) { const j = Math.max(0, pit.ids.indexOf(g.in) - 1); W[lane[j]].event = true; } }
   const free = (list, { x, y, z }, back) => { let b = 0, d = Infinity; list.forEach((w, j) => { const e = (W[w].x - x) ** 2 + (W[w].z - z) ** 2 + 9 * (W[w].y - y) ** 2; if (e < d) { d = e; b = j; } }); const m = list.length, ring = list[0] === 0; for (let j = back; j < m; j++) { const q = b - j; if (q < 0 && !ring) break; const w = list[(q + m) % m]; if (W[w].link === -1) return (q + m) % m; } return -1; };
   const main = path.map((_, i) => i); let lost = 0;
@@ -457,14 +458,14 @@ function aiw(t, game, turn) {
   if (f1c) out.push('IntermediateFogLevel=(0.1450)', 'IntermediateFogPlanes=(0.0,1500.0)', 'RainyFogPlanes=(0.0,500.0)', 'IntermediateFogColor=(191.3,191.3,191.3)', 'RainyFogColor=(137.5,137.5,137.5)', 'FogDensity=(0.00125,0.01000)', 'RainyDarkness=(0.45000,0.05000)', 'WorstTime=(0.0000)', 'MidTime=(0.0000)', 'BestTime=(0.0000)');
   out.push('WorstAdjust=(0.7000)', 'MidAdjust=(0.9250)', 'BestAdjust=(1.1000)', ...(f1c ? ['RaceQualRatio=(0.9950)', 'CheatDelta=(0.0000,0.0000,0.0000)'] : ['AIRange=(0.1000)', 'AIBrakingStiffness=(1.0000,1.0000,1.0000)', 'AIDraftStickiness=(1.0000)']));
   for (const w of W) {
-    const h = H(w.heading), q = W[w.next], [a, b, c, d] = w.width, left = clamp(-3, -half + 1.5 - w.line, 0), right = clamp(3, 0, half - 1.5 - w.line);
+    const h = H(w.heading), q = W[w.next], [a, b, c, d] = w.width, e = fin(w.half, half), left = clamp(-3, -e + 1.5 - w.line, 0), right = clamp(3, 0, e - 1.5 - w.line);
     out.push(`wp_pos=${P(w)}`, `wp_perp=(${num(Math.sin(h))},0.0000,${num(-Math.cos(h))})`); if (!f1c) out.push(`wp_vect=${q === w ? '(0.0000,0.0000,0.0000)' : isi((q.x - w.x) * k, q.y - w.y, (q.z - w.z) * k)}`);
     out.push(`wp_width=(${num(a, 3)},${num(b, 3)},${num(c, 3)},${num(d, 3)})`, `wp_dwidth=(${num(c, 3)},${num(d, 3)},0.000,0.000)`, `wp_path=(${num(w.line)},${num(w.line)})`); if (!f1c) out.push('wp_lockedLats=(0)', `wp_multipathlat=(${num(w.id ? 0 : left)},${num(w.id ? 0 : right)})`);
     out.push(`wp_galpha=(${w.id ? '0.0000' : '0.4500'})`, `wp_score=(${sector(w.s)},${num(w.s, 3)})`, `wp_groove_lat=(${num(w.line, 6)})`, f1c ? `wp_event=(1.000,${w.event ? '1,18' : '0,0'})` : `wp_wpse=(${w.event ? '1,18' : '0,0'})`, `wp_branchID=(${w.id})`, `wp_bitfields=(${w.flag})`, `WP_PTRS=(${w.prev},${w.next},${w.link},${w.id})`);
   }
   return crlf(out);
 }
-function pitGates(t) { const { pit, path, half } = t; if (!pit) return null; const clear = i => Math.abs(path[i].pitOffset) - 4.6 > half + .3, a = pit.ids.findIndex(clear), b = pit.ids.findLastIndex(clear); return a < 0 || b <= a ? null : { in: pit.ids[a], out: pit.ids[b] }; }
+function pitGates(t) { const { pit, path } = t; if (!pit) return null; const clear = i => Math.abs(path[i].pitOffset) - 4.6 > path[i].half + .3, a = pit.ids.findIndex(clear), b = pit.ids.findLastIndex(clear); return a < 0 || b <= a ? null : { in: pit.ids[a], out: pit.ids[b] }; }
 /** The invisible timing gates as upright quads: xfinish, xsector1, xsector2, xpitin, xpitout. */
 function isiGates(t) {
   const quad = (name, a, b) => { const p = [a.x, a.y - 2, a.z, b.x, b.y - 2, b.z, b.x, b.y + 8, b.z, a.x, a.y + 8, a.z], w = Math.hypot(b.x - a.x, b.z - a.z) || 1, l = [(a.z - b.z) / w, 0, (b.x - a.x) / w]; return { name, positions: Float32Array.from(p), normals: Float32Array.from([...l, ...l, ...l, ...l]), uvs: new Float32Array(8), indices: Uint32Array.of(0, 1, 2, 0, 2, 3) }; };
@@ -502,7 +503,7 @@ export const f1challenge = (track, opts) => isiTrack(track, 'f1c', opts);
 
 function isiCameras(t, turn) {
   const n = clamp(Math.round(t.L / 250), 4, 100), k = turn ? -1 : 1, v = (p, up = 0) => isi(p.x * k, p.y + up, p.z * k), out = [];
-  for (let i = 0; i < n; i++) { const p = walk(t, t.L * (i + .5) / n), pos = side(p, Math.max(t.half + 1, p.left - 1)); out.push(`TrackingCam=TRACKING${String(i + 1).padStart(3, '0')}`, '{', '  Fov=(38.000000, 30.000000)', '  Clear=FALSE', '  Color=(0, 0, 0)', '  ClipPlanes=(1.050000, 2500.000000)', '  LODMultiplier=(6.000000)', '  Size=(1.000000, 1.000000)', '  Center=(0.500000, 0.500000)', '  Flags1=(1)', '  Flags2=(0)', `  Position=${v(pos, 5)}`, `  Orientation=(0.0000,${num(isiYaw(p.heading - Math.PI / 2 + (turn ? Math.PI : 0)))},0.0000)`, `  ActivationLocation=${v(p)}`, `  ActivationRadius=(${num(Math.min(200, t.L / n * .75), 4)})`, `  ListenerPos=${v(pos, 5)}`, '  ListenerVol=(1.200000)', '  Groups=1', '  TrackingRate=(0.000000)', '  PositionOffset=(0.000000, 1.000000, 0.000000)', '  MovementRate=(0.000000)', '}', ''); }
+  for (let i = 0; i < n; i++) { const p = walk(t, t.L * (i + .5) / n), pos = side(p, Math.max(p.half + 1, p.left - 1)); out.push(`TrackingCam=TRACKING${String(i + 1).padStart(3, '0')}`, '{', '  Fov=(38.000000, 30.000000)', '  Clear=FALSE', '  Color=(0, 0, 0)', '  ClipPlanes=(1.050000, 2500.000000)', '  LODMultiplier=(6.000000)', '  Size=(1.000000, 1.000000)', '  Center=(0.500000, 0.500000)', '  Flags1=(1)', '  Flags2=(0)', `  Position=${v(pos, 5)}`, `  Orientation=(0.0000,${num(isiYaw(p.heading - Math.PI / 2 + (turn ? Math.PI : 0)))},0.0000)`, `  ActivationLocation=${v(p)}`, `  ActivationRadius=(${num(Math.min(200, t.L / n * .75), 4)})`, `  ListenerPos=${v(pos, 5)}`, '  ListenerVol=(1.200000)', '  Groups=1', '  TrackingRate=(0.000000)', '  PositionOffset=(0.000000, 1.000000, 0.000000)', '  MovementRate=(0.000000)', '}', ''); }
   return crlf(out);
 }
 function objFiles(t, model, dir, id) {              // the same objects as Wavefront OBJ, in the input's axes
@@ -540,35 +541,40 @@ function biarc(x, y, h) { const c = Math.cos(h), s = Math.sin(h), q = 2 * (1 - c
 function piece(x, y) {                              // straight or arc that leaves (0, 0) along x and ends at (x, y); single precision cannot hold very wide arcs
   const l = Math.hypot(x, y), f = Math.atan2(y, x); if (l < 1e-6) return null; const R = l / (2 * Math.abs(Math.sin(f)) || 1e-12); if (R > 50000 || (Math.abs(y) < .004 && R > 4000)) return { type: 'str', length: x, turn: 0 }; return { type: f > 0 ? 'lft' : 'rgt', radius: R, arc: Math.abs(2 * f), length: R * Math.abs(2 * f), turn: 2 * f, cy: f > 0 ? R : -R };
 }
-/** Fits straights and arcs to the path within `tol` metres. Returns the segments and where the loader puts the origin. */
+/**
+ * Fits straights and arcs to the path within `tol` metres. Returns the segments and where the loader puts the origin.
+ * The loader knows one road width for the whole track: that is the narrowest here, and `b` metres of asphalt border on both sides
+ * make up the rest, stepwise from segment to segment. l and r are border and side strip together. tilted: borders and sides lie in the
+ * plane of the banked road, for tracks where a level border would be too far from the road one sees.
+ */
 export function fitRoad(track, { tol = .08, step = 4, most = 8 } = {}) {
-  const t = track.pit === undefined ? readTrack(track) : track, { path, half, width, pit } = t, n = path.length, h0 = path[0].heading, c0 = Math.cos(h0), s0 = Math.sin(h0), o = path[0], low = Math.min(...path.map(p => p.y - Math.abs(Math.tan(p.bank)) * half)) - 1;
-  const Q = path.map((p, i) => { const dx = p.x - o.x, dy = -(p.z - o.z), a = path[(i + n - 1) % n], b = path[(i + 1) % n]; return { x: dx * c0 + dy * s0, y: -dx * s0 + dy * c0 + width / 2, h: p.heading - h0, z: p.y - low, g: (b.y - a.y) / (a.d + p.d), bank: -p.bank, l: Math.max(.5, p.left - half), r: Math.max(.5, p.right - half) }; });
+  const t = track.pit === undefined ? readTrack(track) : track, { path, half, pit } = t, width = 2 * half, n = path.length, h0 = path[0].heading, c0 = Math.cos(h0), s0 = Math.sin(h0), o = path[0], tilted = path.some(p => Math.abs(Math.tan(p.bank)) * (p.half - half) > .15), low = Math.min(...path.map(p => p.y - Math.abs(Math.tan(p.bank)) * (tilted ? Math.max(half, p.left, p.right) + 1 : half))) - 1;
+  const Q = path.map((p, i) => { const dx = p.x - o.x, dy = -(p.z - o.z), a = path[(i + n - 1) % n], b = path[(i + 1) % n]; return { x: dx * c0 + dy * s0, y: -dx * s0 + dy * c0 + width / 2, h: p.heading - h0, z: p.y - low, g: (b.y - a.y) / (a.d + p.d), bank: -p.bank, b: p.half - half, l: Math.max(.5, p.left - half), r: Math.max(.5, p.right - half) }; });
   if (pit) for (const i of pit.ids.slice(pit.first, pit.last + 1)) { const k = pit.side > 0 ? 'l' : 'r'; Q[i][k] = Math.max(Q[i][k], pit.top + 2.5 - half); }
   const at = i => Q[i % n], ds = i => path[i % n].d, stop = new Set(pit ? [pit.ids[0], pit.ids[pit.first], pit.ids[pit.last], pit.ids.at(-1)] : []);
-  const mix = u => { const i = Math.min(Math.floor(u), 2 * n), f = u - i, a = at(i), b = at(i + 1), d = ds(i), f2 = f * f, f3 = f2 * f, li = k => a[k] + (b[k] - a[k]) * f; return { z: (2 * f3 - 3 * f2 + 1) * a.z + (f3 - 2 * f2 + f) * d * a.g + (3 * f2 - 2 * f3) * b.z + (f3 - f2) * d * b.g, g: li('g'), bank: li('bank'), l: li('l'), r: li('r') }; };
+  const mix = u => { const i = Math.min(Math.floor(u), 2 * n), f = u - i, a = at(i), b = at(i + 1), d = ds(i), f2 = f * f, f3 = f2 * f, li = k => a[k] + (b[k] - a[k]) * f; return { z: (2 * f3 - 3 * f2 + 1) * a.z + (f3 - 2 * f2 + f) * d * a.g + (3 * f2 - 2 * f3) * b.z + (f3 - f2) * d * b.g, g: li('g'), bank: li('bank'), b: li('b'), l: li('l'), r: li('r') }; };
   const S = new RoadState(width, step), segs = []; let i = 0, tight = Infinity, worst = 0;
   while (i < n) {
     let best = null;
     for (let k = 1; k <= most && i + k <= n; k++) {
-      const e = at(i + k), dx = e.x - S.x, dy = e.y - S.y, c = Math.cos(S.a), s = Math.sin(S.a), x = dx * c + dy * s, y = -dx * s + dy * c, h = wrap(e.h - S.a); if (k > 1 && Math.abs(h) > 1.2) break;
+      const e = at(i + k); if (k > 1 && Math.abs(e.b - at(i).b) > .5) break; const dx = e.x - S.x, dy = e.y - S.y, c = Math.cos(S.a), s = Math.sin(S.a), x = dx * c + dy * s, y = -dx * s + dy * c, h = wrap(e.h - S.a); if (k > 1 && Math.abs(h) > 1.2) break;
       const [mx, my] = biarc(x, y, h), a = piece(mx, my); if (!a) break; const ta = a.turn, ca = Math.cos(ta), sa = Math.sin(ta), b = piece((x - mx) * ca + (y - my) * sa, -(x - mx) * sa + (y - my) * ca); if (!b) break; let bad = 0, wide = 0;
       for (let j = 1; j < k; j++) {
         const q = at(i + j), ux = (q.x - S.x) * c + (q.y - S.y) * s, uy = -(q.x - S.x) * s + (q.y - S.y) * c, off = (p, X, Y) => p.type === 'str' ? Math.abs(Y) : Math.abs(Math.hypot(X, Y - p.cy) - p.radius), vx = (ux - mx) * ca + (uy - my) * sa, vy = -(ux - mx) * sa + (uy - my) * ca; bad = Math.max(bad, vx < 0 ? off(a, ux, uy) : off(b, vx, vy));
-        const f = j / k, z0 = at(i), len = a.length + b.length, H = (2 * f ** 3 - 3 * f * f + 1) * z0.z + (f ** 3 - 2 * f * f + f) * len * z0.g + (3 * f * f - 2 * f ** 3) * e.z + (f ** 3 - f * f) * len * e.g; bad = Math.max(bad, Math.abs(H - q.z), Math.abs(z0.bank + (e.bank - z0.bank) * f * f * (3 - 2 * f) - q.bank) * half); for (const m of ['l', 'r']) wide = Math.max(wide, Math.min(z0[m], q[m]) > 40 ? 0 : Math.abs(z0[m] + (e[m] - z0[m]) * f - q[m]));
+        const f = j / k, z0 = at(i), len = a.length + b.length, H = (2 * f ** 3 - 3 * f * f + 1) * z0.z + (f ** 3 - 2 * f * f + f) * len * z0.g + (3 * f * f - 2 * f ** 3) * e.z + (f ** 3 - f * f) * len * e.g; bad = Math.max(bad, Math.abs(H - q.z), Math.abs(z0.bank + (e.bank - z0.bank) * f * f * (3 - 2 * f) - q.bank) * half); wide = Math.max(wide, 5 * Math.abs(z0.b + (e.b - z0.b) * f - q.b)); for (const m of ['l', 'r']) wide = Math.max(wide, Math.min(z0[m], q[m]) > 40 ? 0 : Math.abs(z0[m] + (e[m] - z0[m]) * f - q[m]));
       }
       if (k > 1 && (bad > tol || wide > .6)) break; best = { k, a, b, bad }; if (stop.has((i + k) % n)) break;
     }
     if (!best) throw new Error(`The road cannot be laid with arcs near path sample ${i}`); worst = Math.max(worst, best.bad); const f = best.a.length / (best.a.length + best.b.length), A = at(i), E = at(i + best.k), M = mix(i + best.k * f);
-    for (const [g, p, q] of [[best.a, A, M], [best.b, M, E]]) { const seg = { ...g, name: `s${segs.length + 1}`, i: i % n, z0: p.z, z1: q.z, g0: p.g, g1: q.g, bank0: p.bank, bank1: q.bank, l0: p.l, l1: q.l, r0: p.r, r1: q.r }; if (seg.type !== 'str') tight = Math.min(tight, seg.radius); S.lay(seg); segs.push(seg); }
+    for (const [g, p, q] of [[best.a, A, M], [best.b, M, E]]) { const seg = { ...g, name: `s${segs.length + 1}`, i: i % n, z0: p.z, z1: q.z, g0: p.g, g1: q.g, bank0: p.bank, bank1: q.bank, l0: p.l, l1: q.l, r0: p.r, r1: q.r }; seg.b = Math.max(0, Math.min((p.b + q.b) / 2, Math.min(p.l, q.l, p.r, q.r) - .3)); if (seg.b < .05) seg.b = 0; if (seg.type !== 'str') tight = Math.min(tight, seg.radius); S.lay(seg); segs.push(seg); }
     i += best.k;
   }
-  if (tight < half + 1) t.warnings.push(`The tightest bend has a radius of ${num(tight, 1)} m, too small for a road ${width} m wide: TORCS would fold it.`);
+  if (tight < half + 1) t.warnings.push(`The tightest bend has a radius of ${num(tight, 1)} m, too small for a road ${num(width, 1)} m wide: TORCS would fold it.`);
   const mark = pit && (() => { const first = i => segs.find(s => s.i === i), before = i => segs[(segs.indexOf(first(i)) + segs.length - 1) % segs.length]; return { side: pit.side > 0 ? 'left' : 'right', entry: first(pit.ids[0]), start: first(pit.ids[pit.first]), end: before(pit.ids[pit.last]), exit: before(pit.ids.at(-1)) }; })();
-  return { segs, pit: mark, length: S.s, gap: Math.hypot(S.x, S.y - width / 2), shift: { x: -S.minX, y: -S.minY }, low, start: { x: o.x, z: o.z, heading: h0 }, tight, worst, step };
+  return { segs, pit: mark, length: S.s, gap: Math.hypot(S.x, S.y - width / 2), shift: { x: -S.minX, y: -S.minY }, low, start: { x: o.x, z: o.z, heading: h0 }, tight, worst, step, width, tilted };
 }
 /** Input position to the TORCS world (x, y, height). */
-const torcsPoint = (road, width) => { const c = Math.cos(road.start.heading), s = Math.sin(road.start.heading), { x: X, z: Z } = road.start; return (x, y, z) => { const dx = x - X, dy = Z - z; return [dx * c + dy * s + road.shift.x, -dx * s + dy * c + width / 2 + road.shift.y, y - road.low]; }; };
+const torcsPoint = road => { const c = Math.cos(road.start.heading), s = Math.sin(road.start.heading), { x: X, z: Z } = road.start; return (x, y, z) => { const dx = x - X, dy = Z - z; return [dx * c + dy * s + road.shift.x, -dx * s + dy * c + road.width / 2 + road.shift.y, y - road.low]; }; };
 
 /** One long triangle strip through all triangles; joins repeat points, which draws nothing. */
 export function stripify(I) {
@@ -582,19 +588,19 @@ const xml = s => ascii(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/
 
 /** TORCS (game: 'torcs') or Speed Dreams (game: 'speed-dreams'). Options: cell, tol (how closely the arcs follow the path, metres). */
 export function torcs(track, { game = 'torcs', cell = 300, tol = .08 } = {}) {
-  const t = readTrack(track), sd = game === 'speed-dreams', cat = sd ? 'circuit' : 'road', { id, warnings, half, width } = t, road = fitRoad(t, { tol }), dir = `tracks/${cat}/${id}/`, files = [], add = (p, data) => files.push({ path: dir + p, data }), to = torcsPoint(road, width), pics = new Pictures(t, 'png');
+  const t = readTrack(track), sd = game === 'speed-dreams', cat = sd ? 'circuit' : 'road', { id, warnings } = t, road = fitRoad(t, { tol }), { width } = road, dir = `tracks/${cat}/${id}/`, files = [], add = (p, data) => files.push({ path: dir + p, data }), to = torcsPoint(road), pics = new Pictures(t, 'png');
   const S = (d, name, body) => [`${'\t'.repeat(d)}<section name="${name}">`, ...body, `${'\t'.repeat(d)}</section>`], N = (d, name, v, unit) => `${'\t'.repeat(d)}<attnum name="${name}"${unit ? ` unit="${unit}"` : ''} val="${sig(v)}"/>`, A = (d, name, v) => `${'\t'.repeat(d)}<attstr name="${name}" val="${xml(v)}"/>`;
   const surf = (name, fric, roll, rough, wave, more = []) => S(2, name, [N(3, 'friction', fric), N(3, 'rolling resistance', roll), N(3, 'roughness', rough, 'm'), N(3, 'roughness wavelength', wave, 'm'), ...more]);
-  const inPits = i => { if (!t.pit) return false; const j = t.pit.ids.indexOf(i); return j >= 0 && j < t.pit.ids.length - 1; }, sideName = { l: 'Left Side', r: 'Right Side' }, pk = t.pit && (t.pit.side > 0 ? 'l' : 'r');
+  const inPits = i => { if (!t.pit) return false; const j = t.pit.ids.indexOf(i); return j >= 0 && j < t.pit.ids.length - 1; }, sideName = { l: 'Left Side', r: 'Right Side' }, edged = road.segs.some(g => g.b), pk = t.pit && (t.pit.side > 0 ? 'l' : 'r');
   const seg = g => S(3, g.name, [A(4, 'type', g.type), ...(g.type === 'str' ? [N(4, 'lg', g.length, 'm')] : [N(4, 'radius', g.radius, 'm'), N(4, 'arc', g.arc * 180 / Math.PI, 'deg')]), N(4, 'z start', g.z0, 'm'), N(4, 'z end', g.z1, 'm'), A(4, 'profil', 'spline'), N(4, 'profil start tangent', g.g0), N(4, 'profil end tangent', g.g1), N(4, 'banking start', g.bank0 * 180 / Math.PI, 'deg'), N(4, 'banking end', g.bank1 * 180 / Math.PI, 'deg'),
-    ...['l', 'r'].flatMap(k => S(4, sideName[k], [N(5, 'start width', g[`${k}0`], 'm'), N(5, 'end width', g[`${k}1`], 'm'), A(5, 'surface', k === pk && inPits(g.i) ? 'asphalt' : 'grass')]))]);
+    ...['l', 'r'].flatMap(k => [...S(4, sideName[k], [N(5, 'start width', g[`${k}0`] - g.b, 'm'), N(5, 'end width', g[`${k}1`] - g.b, 'm'), A(5, 'surface', k === pk && inPits(g.i) ? 'asphalt' : 'grass')]), ...(edged ? S(4, k === 'l' ? 'Left Border' : 'Right Border', [N(5, 'width', g.b, 'm'), N(5, 'height', 0, 'm'), A(5, 'surface', 'asphalt'), A(5, 'style', 'plan')]) : [])])]);
   const barrier = side => S(2, `${side} Barrier`, [A(3, 'style', 'wall'), N(3, 'height', 1, 'm'), N(3, 'width', .3, 'm'), A(3, 'surface', 'barrier')]), P = road.pit, want = Math.max(2, Math.round(fin(t.info.pits, 16))); let pits = [], room = 0;
   if (P) { let a = 0, i = road.segs.indexOf(P.start); for (;;) { a += road.segs[i].length; if (road.segs[i] === P.end) break; i = (i + 1) % road.segs.length; } const len = clamp(a / want, 10, 15); room = Math.floor((a + len / 2) / len); pits = S(2, 'Pits', [A(3, 'side', P.side), A(3, 'entry', P.entry.name), A(3, 'start', P.start.name), A(3, 'end', P.end.name), A(3, 'exit', P.exit.name), N(3, 'length', len, 'm'), N(3, 'width', 5, 'm'), N(3, 'speed limit', fin(t.info.pitSpeed, 22.2))]); if (room < want) warnings.push(`TORCS finds room for ${room} pit boxes here, not ${want}.`); } else warnings.push('No pit lane in the path, so this track has no pits.');
   const rgb = (n, r, g, b) => [N(2, `${n} R`, r), N(2, `${n} G`, g), N(2, `${n} B`, b)];
   add(`${id}.xml`, ['<?xml version="1.0" encoding="UTF-8"?>', `<params name="${id}" type="param" mode="mw">`, ...S(1, 'Surfaces', [...surf('asphalt', 1.2, .001, 0, 1), ...surf('grass', .4, .01, .05, .5), ...surf('sand', .6, .1, .03, 4), ...surf('barrier', 0, .001, .03, 4, [N(3, 'dammage', 10)])]),
     ...S(1, 'Header', [A(2, 'name', t.name), A(2, 'category', cat), N(2, 'version', 4), A(2, 'author', t.info.author || 'unknown'), A(2, 'description', t.info.description || `Generated circuit, ${Math.round(t.L)} m`)]),
     ...S(1, 'Graphic', [A(2, '3d description', `${id}.acc`), A(2, 'background image', 'background.png'), N(2, 'background type', 0), ...rgb('background color', .62, .74, .86), ...rgb('ambient color', .35, .35, .35), ...rgb('diffuse color', 1, 1, 1), ...rgb('specular color', .1, .1, .1), N(2, 'light position x', -4000), N(2, 'light position y', 3000), N(2, 'light position z', 6000)]),
-    ...S(1, 'Main Track', [N(2, 'width', width, 'm'), A(2, 'surface', 'asphalt'), N(2, 'profil steps length', road.step, 'm'), ...['Left', 'Right'].flatMap(q => [...S(2, `${q} Side`, [N(3, 'width', 5, 'm'), A(3, 'surface', 'grass'), A(3, 'banking type', 'level')]), ...barrier(q)]), ...pits, ...S(2, 'Track Segments', road.segs.flatMap(seg))]), ...S(1, 'Cameras', torcsCameras(t, road, S, N, A)), '</params>', ''].join('\n'));
+    ...S(1, 'Main Track', [N(2, 'width', width, 'm'), A(2, 'surface', 'asphalt'), N(2, 'profil steps length', road.step, 'm'), ...['Left', 'Right'].flatMap(q => [...S(2, `${q} Side`, [N(3, 'width', 5, 'm'), A(3, 'surface', 'grass'), A(3, 'banking type', road.tilted ? 'tangent' : 'level')]), ...barrier(q)]), ...pits, ...S(2, 'Track Segments', road.segs.flatMap(seg))]), ...S(1, 'Cameras', torcsCameras(t, road, S, N, A)), '</params>', ''].join('\n'));
 
   const mats = [], index = new Map(), objs = []; let count = 0;
   for (const m of t.meshes) {
@@ -608,10 +614,10 @@ export function torcs(track, { game = 'torcs', cell = 300, tol = .08 } = {}) {
   const ac = new Bytes().raw(enc.encode(['AC3Db', ...(mats.length ? mats : ['MATERIAL "m0" rgb 1 1 1  amb 0.5 0.5 0.5  emis 0 0 0  spec 0 0 0  shi 10  trans 0']), 'OBJECT world', `kids ${objs.length}`, ''].join('\n'))); for (const o of objs) ac.raw(o); add(`${id}.acc`, ac.done());      // .acc: the kind of AC3D file that may hold triangle strips; both games' own tracks use it
   for (const [n, data] of pics.files) { const q = pngSize(data); if (!pow2(q.width) || !pow2(q.height)) pics.warn(`${n} is ${q.width} x ${q.height}: TORCS only shows pictures whose sides are powers of two.`); if (data[25] === 3) pics.warn(`${n} is a PNG with a palette: TORCS cannot show it. Save it in true colour.`); add(n, data); }
   add('background.png', skyPng()); add(`${id}.png`, t.images.preview || previewPng(t, 512, 512)); if (sd) add('outline.png', t.images.outline || outlinePng(t));
-  add('README.txt', [`${t.name} for ${sd ? 'Speed Dreams' : 'TORCS'}`, '', `Install: unpack this archive into the game's data folder, the one that already has a folder "tracks", so that`, `${dir}${id}.xml exists. It then appears under ${sd ? 'Circuit' : 'Road'} tracks.`, '', 'This track was written by a program and has not been tried in the game by its maker.', '', 'What the cars drive on is a simpler road than the one you see: straights and arcs of one width with a strip of grass', 'and a wall on each side. Kerbs, gravel and the wall between track and pits are only painted scenery here.', ''].join('\n'));
+  add('README.txt', [`${t.name} for ${sd ? 'Speed Dreams' : 'TORCS'}`, '', `Install: unpack this archive into the game's data folder, the one that already has a folder "tracks", so that`, `${dir}${id}.xml exists. It then appears under ${sd ? 'Circuit' : 'Road'} tracks.`, '', 'This track was written by a program and has not been tried in the game by its maker.', '', 'What the cars drive on is a simpler road than the one you see: straights and arcs with a strip of grass and a wall on each side.', 'Computer drivers use the width of the narrowest place all the way round. Kerbs, gravel and the wall between track and pits are only painted scenery here.', ''].join('\n'));
   return { id, files, warnings, road };
 }
-function torcsCameras(t, road, S, N, A) { const n = clamp(Math.round(t.L / 250), 3, 40), G = road.segs, out = []; for (let i = 0; i < n; i++) { const a = Math.floor(G.length * i / n), b = Math.floor(G.length * (i + 1) / n) % G.length, m = Math.floor((a + (b || G.length)) / 2), g = G[m]; out.push(...S(2, `cam${i + 1}`, [A(3, 'segment', g.name), N(3, 'to right', t.width + Math.max(1, Math.min(g.l0, g.l1) - 1), 'm'), N(3, 'to start', 0, 'm'), N(3, 'height', 6, 'm'), A(3, 'fov start', G[a].name), A(3, 'fov end', G[b].name)])); } return out; }
+function torcsCameras(t, road, S, N, A) { const n = clamp(Math.round(t.L / 250), 3, 40), G = road.segs, out = []; for (let i = 0; i < n; i++) { const a = Math.floor(G.length * i / n), b = Math.floor(G.length * (i + 1) / n) % G.length, m = Math.floor((a + (b || G.length)) / 2), g = G[m]; out.push(...S(2, `cam${i + 1}`, [A(3, 'segment', g.name), N(3, 'to right', road.width + Math.max(1, Math.min(g.l0, g.l1) - 1), 'm'), N(3, 'to start', 0, 'm'), N(3, 'height', 6, 'm'), A(3, 'fov start', G[a].name), A(3, 'fov end', G[b].name)])); } return out; }
 function skyPng() { const width = 64, height = 256, rgba = new Uint8Array(width * height * 4); for (let y = 0, o = 0; y < height; y++) { const f = y / 255; for (let x = 0; x < width; x++, o += 4) rgba.set([Math.round(96 + 118 * f), Math.round(150 + 76 * f), Math.round(214 + 22 * f), 255], o); } return encodePng({ width, height, rgba }); }
 
 // ------------------------------------------------------------------------------------------------ glTF 2.0 binary

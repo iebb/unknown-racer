@@ -11,17 +11,16 @@
 // Traffic, trains, the car, the sky, lamp halos and the coloured line that shows the route from above stay behind.
 import * as THREE from 'three';
 import { onRoad } from './scene.js';
-import { WIDTH } from './generator.js';
 
-const E = WIDTH / 2, TOP = .12, SLOTS = 64;               // half the road; its surface lies this far above onRoad(); palette of 64 x 64
+const TOP = .12, SLOTS = 64;                             // the road's surface lies this far above onRoad(); palette of 64 x 64
 const srgb = v => (v <= .0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - .055), clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
-const wallAt = (p, s) => Math.max(E + .5, p.pit && Math.sign(p.pit.off) === s ? p.pit.b : s > 0 ? p.wl : p.wr);      // on the pit side the wall behind the lane
+const wallAt = (p, s) => Math.max(p.e + .5, p.pit && Math.sign(p.pit.off) === s ? p.pit.b : s > 0 ? p.wl : p.wr);      // on the pit side the wall behind the lane
 
 /** The lap as formats.js wants it, and the facts for the games' menus. */
 export function pathFrom(circuit) {
   const P = circuit.points, w = circuit.scenery, home = P.filter(p => p.pit?.home).length * circuit.length / P.length, room = Math.floor((home - 2 * Math.min(12, home / 10)) / 6);
-  const path = P.map(p => { const v = onRoad(p, 0); return { x: v.x, y: v.y + .16, z: v.z, heading: p.h, left: wallAt(p, 1), right: wallAt(p, -1), speed: p.lv, line: p.line, bank: p.bank, pitOffset: p.pit?.off ?? null, garage: !!p.pit?.home }; });
-  const info = { name: circuit.name, length: circuit.length, width: WIDTH, pits: clamp(room, 2, 24), grid: clamp(room, 2, 24), city: w.city?.name || w.region?.name || '', country: '', author: 'Random GP', description: `${circuit.pieces.filter(p => p.type === 'bend').length} corners, ${(circuit.length / 1000).toFixed(2)} km. Made by Random GP from the seed ${circuit.seed}.` };
+  const path = P.map(p => { const v = onRoad(p, 0); return { x: v.x, y: v.y + TOP, z: v.z, heading: p.h, half: p.e, left: wallAt(p, 1), right: wallAt(p, -1), speed: p.lv, line: p.line, bank: p.bank, pitOffset: p.pit?.off ?? null, garage: !!p.pit?.home }; });
+  const info = { name: circuit.name, length: circuit.length, pits: clamp(room, 2, 24), grid: clamp(room, 2, 24), city: w.city?.name || w.region?.name || '', country: '', author: 'Random GP', description: `${circuit.pieces.filter(p => p.type === 'bend').length} corners, ${(circuit.length / 1000).toFixed(2)} km. Made by Random GP from the seed ${circuit.seed}.` };
   return { path, info };
 }
 
@@ -33,7 +32,9 @@ class Lap {
   key(x, z) { return (Math.floor(x / 32) + 2000) * 4000 + Math.floor(z / 32) + 2000; }
   /** Metres from the centre line to a spot, seen from above. */
   distance(x, z) { let d = 1e18; for (let i = 0; i < this.X.length; i += 2) { const e = (this.X[i] - x) ** 2 + (this.Z[i] - z) ** 2; if (e < d) d = e; } return Math.sqrt(d); }
-  /** The same to within 16 m, for large numbers of triangles. */
+  /** Metres from the edge of the road to a spot. */
+  gap(x, z) { let d = 1e18, b = 0; for (let i = 0; i < this.X.length; i += 2) { const e = (this.X[i] - x) ** 2 + (this.Z[i] - z) ** 2; if (e < d) { d = e; b = i; } } return Math.sqrt(d) - this.P[b].e; }
+  /** distance() to within 16 m, for large numbers of triangles. */
   about(x, z) { const k = this.key(x, z); let d = this.far.get(k); if (d === undefined) this.far.set(k, d = this.distance((Math.floor(x / 32) + .5) * 32, (Math.floor(z / 32) + .5) * 32)); return d; }
   /** { p, o: metres to the left of the centre line, up: metres above the road's surface there }, or null further than about 32 m away. */
   beside(x, y, z) {
@@ -166,13 +167,13 @@ export async function exportFrom(circuit, model, { step = () => {}, detail = 1 }
     const sink = (ups, air = .006) => { if (!ups.length) return 0; ups.sort((a, b) => a - b); const up = ups[ups.length >> 1]; return up > .004 && up < .16 ? up - (air + up * .12) : 0; };
     const sheet = (o, m) => {
       const g = o.geometry, a = g.attributes, P = a.position.array, C = m.vertexColors && a.color?.array, U = m.map && a.uv?.array, N = a.normal.array, ix = g.index?.array || Uint32Array.from({ length: P.length / 3 }, (_, i) => i), M = o.matrixWorld, { c: base, e: glow } = solids(m), special = m.name, tiled = tiles[special] ? special : '', stone = special === 'masonry', had = new Map(); n3.getNormalMatrix(M); let tex = '', only = ''; if (stone) stones(m);
-      const ups = []; for (let t = 0; t < ix.length && !tiled && !U; t += 3 * Math.ceil(ix.length / 900)) { V[0].fromArray(P, ix[t] * 3).applyMatrix4(M); const q = lap.beside(V[0].x, V[0].y, V[0].z); if (q && Math.abs(q.o) < E + .1 && Math.abs(q.up) < .3) ups.push(q.up); } const paint = Math.max(0, sink(ups, clear(m) ? .022 : .006));      // the dark racing line is wide: it needs more air where the road twists
+      const ups = []; for (let t = 0; t < ix.length && !tiled && !U; t += 3 * Math.ceil(ix.length / 900)) { V[0].fromArray(P, ix[t] * 3).applyMatrix4(M); const q = lap.beside(V[0].x, V[0].y, V[0].z); if (q && Math.abs(q.o) < q.p.e + .1 && Math.abs(q.up) < .3) ups.push(q.up); } const paint = Math.max(0, sink(ups, clear(m) ? .022 : .006));      // the dark racing line is wide: it needs more air where the road twists
       if (U) { tex = picture(m); only = material(tex, tex, [1, 1, 1], look(m)); }
       for (let t = 0; t < ix.length; t += 3) {
         const v = [ix[t], ix[t + 1], ix[t + 2]]; v.forEach((q, j) => V[j].fromArray(P, q * 3).applyMatrix4(M)); const [A, B, D] = V, ax = B.x - A.x, ay = B.y - A.y, az = B.z - A.z, bx = D.x - A.x, by = D.y - A.y, bz = D.z - A.z; let fx = ay * bz - az * by, fy = az * bx - ax * bz, fz = ax * by - ay * bx; const area = Math.hypot(fx, fy, fz); if (area < 1e-6) continue; fx /= area; fy /= area; fz /= area;
         const x = (A.x + B.x + D.x) / 3, y = (A.y + B.y + D.y) / 3, z = (A.z + B.z + D.z) / 3, off = lap.about(x, z), long = Math.max(Math.hypot(ax, ay, az), Math.hypot(bx, by, bz), B.distanceTo(D)); if (off > 40 && area / long < (off - 20) / 150 / detail) continue;      // kerbstones and lane markings of streets far from the race
         const q = off < 80 ? lap.beside(x, y, z) : null; if (!stone && special !== 'cliff' && !(q && Math.abs(q.o) < limit(q.p, q.o) + 4) && V.every(e => e.y < landAt(e.x, e.z) - .12)) continue;      // buried
-        const lies = Math.abs(fy) > (m.metalness ? .8 : .5), track = q && Math.abs(q.o) < limit(q.p, q.o) + .35, pits = q?.p.pit && Math.sign(q.o) === Math.sign(q.p.pit.off) && Math.abs(q.o) > (q.p.pit.wall ? q.p.pit.w : E), rgb = [0, 1, 2].map(i => (C ? (C[v[0] * 3 + i] + C[v[1] * 3 + i] + C[v[2] * 3 + i]) / 3 : 1) * base[i] + glow[i]);
+        const lies = Math.abs(fy) > (m.metalness ? .8 : .5), track = q && Math.abs(q.o) < limit(q.p, q.o) + .35, pits = q?.p.pit && Math.sign(q.o) === Math.sign(q.p.pit.off) && Math.abs(q.o) > (q.p.pit.wall ? q.p.pit.w : q.p.e), rgb = [0, 1, 2].map(i => (C ? (C[v[0] * 3 + i] + C[v[1] * 3 + i] + C[v[2] * 3 + i]) / 3 : 1) * base[i] + glow[i]);
         let kind = 'object', mat, name, lower = 0, turn = false, back = false, side = 0; if (track && lies && !clear(m)) { if (special === 'grass' || special === 'astro') kind = q.up < .1 && q.up > -4 ? 'grass' : 'object'; else if (special === 'sand') kind = Math.abs(q.up) < 1 ? 'sand' : 'object'; else if (Math.abs(q.up) < .35 && (special === 'asphalt' || q.up < .004)) kind = pits && !q.p.pave ? 'pit' : 'road'; } if (special === 'kerb' && q) kind = 'kerb';
         if (paint && track && kind !== 'kerb' && lies) { kind = 'object'; lower = paint; }
         if (lies) { const seenBelow = q ? q.up > 2.4 || (q.p.bridge && q.up < -.6) : false; turn = fy < 0; back = seenBelow; } else if (q && Math.abs(Math.abs(q.o) - limit(q.p, q.o)) < 1 && q.up > -2 && m.side !== THREE.FrontSide && !U && Math.abs(side = (-Math.sin(q.p.h) * fx - Math.cos(q.p.h) * fz) * Math.sign(q.o)) > .7) { turn = side * (Math.abs(q.o) < limit(q.p, q.o) + .2 ? -1 : 1) < 0; back = m.metalness > 0 || q.p.bridge; } else back = m.side === THREE.DoubleSide && kind !== 'kerb'; if (kind === 'kerb') turn = lies ? fy < 0 : (-Math.sin(q.p.h) * fx - Math.cos(q.p.h) * fz) * Math.sign(q.o) < 0;
@@ -209,7 +210,7 @@ export async function exportFrom(circuit, model, { step = () => {}, detail = 1 }
     // ---- repeated things and single models, the nearest first and the further the coarser
     const jobs = []; for (const o of kits) for (const { m, group } of mats(o)) for (const part of group) {
       const kit = new Kit(o.geometry, m, part), n = o.isInstancedMesh ? o.count : 1, list = []; if (!kit.pieces.length) continue;
-      for (let i = 0; i < n; i++) { const at = new THREE.Matrix4(); if (o.isInstancedMesh) o.getMatrixAt(i, at); at.premultiply(o.matrixWorld); const e = at.elements, s = Math.cbrt(Math.abs(at.determinant())); if (!(s > 1e-3)) continue; list.push({ at, s, d: Math.max(0, lap.distance(e[12], e[14]) - E - kit.reach * s * .7), rgb: o.instanceColor ? [o.instanceColor.array[i * 3], o.instanceColor.array[i * 3 + 1], o.instanceColor.array[i * 3 + 2]] : [1, 1, 1] }); }
+      for (let i = 0; i < n; i++) { const at = new THREE.Matrix4(); if (o.isInstancedMesh) o.getMatrixAt(i, at); at.premultiply(o.matrixWorld); const e = at.elements, s = Math.cbrt(Math.abs(at.determinant())); if (!(s > 1e-3)) continue; list.push({ at, s, d: Math.max(0, lap.gap(e[12], e[14]) - kit.reach * s * .7), rgb: o.instanceColor ? [o.instanceColor.array[i * 3], o.instanceColor.array[i * 3 + 1], o.instanceColor.array[i * 3 + 2]] : [1, 1, 1] }); }
       list.sort((a, b) => a.d - b.d); jobs.push({ kit, m, list, small: kit.size < 1.3, share: inside(o, u.fine) ? .4 : 1, whole: list.length === 1 || kit.whole * list.length <= 9000 * detail }); }
     const grain = (q, k) => q.d / 150 * k * Math.min(1, (q.d + 10) / 90) / q.s, cost = (job, k) => job.whole ? job.kit.at(0).n * job.list.length : job.list.reduce((s, q) => s + job.kit.at(grain(q, k)).n, 0), STEPS = [1, 1.3, 1.7, 2.2, 3, 4, 5.5, 7.5, 10], p3 = new THREE.Vector3();
     for (const job of jobs) { job.costs = []; job.cost = i => (job.costs[i] ??= cost(job, STEPS[i])); }      // the same coarseness for all; a kind that still takes too much goes further, and only then loses some: its most distant ones, or among people and grass one here and there
@@ -218,7 +219,7 @@ export async function exportFrom(circuit, model, { step = () => {}, detail = 1 }
       let left = most * share, turn = 0; const { c: base, e: glow } = solids(m), tex = kit.textured ? picture(m) : '', see = clear(m), mat = tex ? material(tex, tex, [1, 1, 1], look(m)) : see ? material(`clear_${hexOf(m)}_${Math.round(m.opacity * 100)}`, null, base.map(srgb), { alpha: 'blend', opacity: m.opacity }) : 'colours', B = batch(tex ? 'signs' : see ? 'clear_object' : small ? 'small things' : 'things', mat, small ? { lodOut: 600 } : {}), paints = new Map(), flat = kit.max[1] - kit.min[1] < .02, air = m.transparent ? .025 : .014;      // crossings and skid marks follow the road corner by corner
       for (const q of list) {
         const g = whole ? 0 : grain(q, k), L = kit.at(g); if (!L.n || (small && (turn += .618034) % 1 > part)) continue; if (L.n > left && !small) break; left -= L.n; n3.getNormalMatrix(q.at); const flip = q.at.determinant() < 0, first = B.pos.n / 3, n = L.pos.length / 3, key = `${Kit.STEPS.findLastIndex(s => s <= g)}|${q.rgb.map(v => v.toFixed(3))}`; let paint = paints.get(key); if (!paint && !tex) { paint = new Float32Array(n * 2); for (let i = 0; i < n; i++) { const s = slot(...[0, 1, 2].map(c => L.col[i * 3 + c] * base[c] * q.rgb[c] + glow[c])); paint[i * 2] = slotU(s); paint[i * 2 + 1] = slotV(s); } paints.set(key, paint); }
-        const F = tex ? L.uv : paint; for (let i = 0; i < n; i++) { p3.fromArray(L.pos, i * 3).applyMatrix4(q.at); const x = p3.x, z = p3.z; let y = p3.y; if (flat && q.d < 1) { const r = lap.beside(x, y, z); if (r && Math.abs(r.o) < E && Math.abs(r.up) < .3) y += air - r.up; } p3.fromArray(L.nor, i * 3).applyNormalMatrix(n3); B.point(x, y, z, p3.x, p3.y, p3.z, F[i * 2], F[i * 2 + 1]); }
+        const F = tex ? L.uv : paint; for (let i = 0; i < n; i++) { p3.fromArray(L.pos, i * 3).applyMatrix4(q.at); const x = p3.x, z = p3.z; let y = p3.y; if (flat && q.d < 1) { const r = lap.beside(x, y, z); if (r && Math.abs(r.o) < r.p.e && Math.abs(r.up) < .3) y += air - r.up; } p3.fromArray(L.nor, i * 3).applyNormalMatrix(n3); B.point(x, y, z, p3.x, p3.y, p3.z, F[i * 2], F[i * 2 + 1]); }
         B.ix.room(L.ix.length); for (let i = 0; i < L.ix.length; i += 3) B.ix.add(first + L.ix[i], first + L.ix[i + (flip ? 2 : 1)], first + L.ix[i + (flip ? 1 : 2)]);
       }
     }
@@ -230,7 +231,7 @@ export async function exportFrom(circuit, model, { step = () => {}, detail = 1 }
   for (let i = 0; i < n; i++) {
     const j = (i + 1) % n, p = P[i], q = P[j]; for (const s of [1, -1]) { const inner = (p2, k) => (p2.pit && Math.sign(p2.pit.off) === s && p2.pit.wall ? s * (k > 0 ? (p2.pit.island ? p2.pit.f : p2.pit.w) + .25 : p2.pit.w - .25) : null);
       fence(i, j, s * wallAt(p, s), s * wallAt(q, s), -s); const a = inner(p, -1), b = inner(q, -1); if (a !== null && b !== null) { fence(i, j, a, b, -s); fence(i, j, inner(p, 1), inner(q, 1), s); } else if (a !== null || b !== null) { const m = a !== null ? i : j, e = m === i ? p : q, r = [onRoad(e, inner(e, -1)), onRoad(e, inner(e, 1))], d = m === i ? 1 : -1, k = [[r[0], -.6], [r[1], -.6], [r[1], 1.4], [r[0], 1.4]].map(([v, h]) => barrier.point(v.x, v.y + h, v.z, Math.cos(e.h) * d, 0, -Math.sin(e.h) * d, 0, 0)); barrier.ix.add(k[0], k[1], k[2], k[0], k[2], k[3]); } }
-    const at = p2 => [-wallAt(p2, -1), -E, 0, E, wallAt(p2, 1)].map(o => onRoad(p2, o, .02)), a = at(p), b = at(q); for (let k = 0; k < 4; k++) { const v = [a[k], b[k], b[k + 1], a[k + 1]].map(e => floor.point(e.x, e.y, e.z, 0, 1, 0, 0, 0)); floor.ix.add(v[0], v[1], v[2], v[0], v[2], v[3]); }
+    const at = p2 => [-wallAt(p2, -1), -Math.min(p2.e + 2, wallAt(p2, -1)), 0, Math.min(p2.e + 2, wallAt(p2, 1)), wallAt(p2, 1)].map(o => onRoad(p2, o, .02)), a = at(p), b = at(q); for (let k = 0; k < 4; k++) { const v = [a[k], b[k], b[k + 1], a[k + 1]].map(e => floor.point(e.x, e.y, e.z, 0, 1, 0, 0, 0)); floor.ix.add(v[0], v[1], v[2], v[0], v[2], v[3]); }
   }
   { const px = SLOTS * 4, rgba = new Uint8Array(px * px * 4).fill(255); hues.forEach((c, i) => { for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) rgba.set(c, ((Math.floor(i / SLOTS) * 4 + y) * px + i % SLOTS * 4 + x) * 4); }); textures.set('colours', { name: 'colours', width: px, height: px, rgba }); }
 
