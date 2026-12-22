@@ -38,11 +38,14 @@ export function racingLine(c) {
   if (c.airfield && !c.quicker) { c.quicker = now / was; c.lap *= c.quicker; for (const p of P) p.t *= c.quicker; }        // the lap time was worked out for a road of ordinary width
 }
 
+/** How much of the braking the assist does: high brakes in time for everything, medium comes in late and brakes half as hard, low only takes the edge off. A driver who never lifts hits something twelve times a lap without it, six times on low, twice on medium and never on high. */
+const HELP = { low: { from: 1.1, start: .15, most: .3, over: 1.2 }, medium: { from: 1, start: .2, most: .4, over: 1.12 }, high: { from: .74, start: .45, most: 1, over: 1.03 } };
 /** Brake pressure needed right now to make every corner in the next few hundred metres. 0 when there is no need. */
-export function brakeAssist(c, car) {
+export function brakeAssist(c, car, level = 'high') {
+  const H = HELP[level] || HELP.high;
   const P = c.points, n = P.length, v = car.v; if (v < 9) return 0; let worst = 0;
   for (let j = 1; j < 90; j++) { const q = P[(car.i + j) % n], t = q.lv; if (t >= v) continue; worst = Math.max(worst, (v * v - t * t) / (2 * Math.max(j * 4 - v * .04, 1)) / (16 + .0042 * t * t)); }
   // Already in the corner and a little too fast: ease off before the car runs wide.
-  const now = P[(car.i + 1) % n].lv, over = v / now; if (over > 1.03 && worst < .74) return Math.min(.5, .1 + (over - 1.03) * 5);
-  return worst < .74 ? 0 : Math.min(1, .45 + (worst - .74) * 3);
+  const now = P[(car.i + 1) % n].lv, over = v / now; if (over > H.over && worst < H.from) return Math.min(.5 * H.most, .1 + (over - H.over) * 5);
+  return worst < H.from ? 0 : Math.min(H.most, H.start + (worst - H.from) * 3);
 }

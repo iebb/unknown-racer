@@ -141,7 +141,7 @@ export function createSound({ context = null, random = Math.random, idle = 4000,
     light: s => { note('sine', 660, .2 * s, .2); note('triangle', 1320, .05 * s, .16); }, go: s => { note('sine', 990, .22 * s, .55); note('triangle', 1980, .06 * s, .5); note('sine', 1485, .07 * s, .5); },
     hit: s => crash(clamp(s, .1, 1)), shift: s => shift(s > 0), backfire: s => pop(.6 * s),
     best: s => [[784, 0], [1047, .1], [1319, .2]].forEach(([f, at]) => note('sine', f, .13 * s, .34, { at })),
-    gun: s => { for (let k = 0; k < 4; k++) { const at = k * .06 + (k > 1 ? .9 : 0) + random() * .05; note('sawtooth', 310, .05 * s, .3, { at, end: 520, into: rig.near }); shot(rig.B.white, rig.near, .05 * s, { at, from: random(), fade: .09 }); for (let i = 0; i < 9; i++) shot(rig.B.pops[i % 6], rig.near, .16 * s, { rate: 2.6, at: at + i * .031 }); } },
+    gun: s => { for (let k = 0; k < 4; k++) { const at = k * .06 + random() * .05; note('sawtooth', 310, .05 * s, .3, { at, end: 520, into: rig.near }); shot(rig.B.white, rig.near, .05 * s, { at, from: random(), fade: .09 }); for (let i = 0; i < 9; i++) shot(rig.B.pops[i % 6], rig.near, .16 * s, { rate: 2.6, at: at + i * .031 }); } },
     cheer: s => { const g = rig.roar.gain, c = rig.crowd.gain, t = rig.ctx.currentTime; g.cancelScheduledValues(t); g.setTargetAtTime(1.5 * s, t, .25); g.setTargetAtTime(0, t + 1.6, .9); if ((c.was || 0) < .3) to(c, .3, .2); },
   };
 

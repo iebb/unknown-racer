@@ -1,7 +1,9 @@
 // How wide the road is, metre by metre. Real circuits differ a lot, and one lap is not the same width all the way round:
 //   any grid             15 m and at least that through the first corner: 12 m advised for a new permanent circuit, 3 m more at the start
-//   modern circuit       13 to 15 m, wider still where a long straight ends in a hairpin and there should be room to pass
-//   classic circuit      10.5 to 12 m, built before that advice
+//   dedicated circuit    built for racing with nothing in the way: a modern one 14 to 17 m, up to 21.5 m where a long straight ends in a
+//                        slow corner and there should be room to pass, 16 to 19 m on the grid (Istanbul Park has 14 to 21.5 m); an older one
+//                        11.5 to 14 m
+//   parkland by a town   10.5 to 15 m
 //   city streets         9 to 15 m from one street to the next; Baku has 13 m at most and 7.6 m below the old town's walls
 //   highway              four lanes, 14.6 m
 //   banked oval          16.5 m
@@ -16,10 +18,10 @@ const GRID = WIDTH / 2, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 /** Sets p.e on every sample, c.grid (p.e beside the pits) and c.width = { min, max }. Places may change while the land is laid out, so world.js calls it twice; the pits get the same width both times. */
 export function layWidth(c, airfield = null, most = 99) {
   const P = c.points, n = P.length, L = c.length, Q = c.pieces, m = Q.length, r = rngFrom('width' + c.seed + c.world), span = (a, b) => a + (b - a) * r(), own = Q.map(() => []); P.forEach(p => own[p.piece].push(p));
-  const like = PLACES[c.setting] || {}, town = like.wide ? 14 + r() : like.narrow ? 12 + r() : [10.5, 11.5, 12, 13, 13.5, 14.5][Math.floor(r() * 6)], open = airfield ? span(13, 14.5) : c.style === 'classic' ? span(10.5, 12) : c.style === 'tilke' ? span(13, 15) : span(11.5, 14), luck = r(), odd = Q.map(() => r() - .5);
-  const place = q => own[q.id][0]?.place || q.place, base = Q.map((q, i) => { const at = place(q); return at === 'highway' ? 14.6 : at === 'oval' ? 16.5 : at === 'city' ? clamp(town + odd[i] * 2.6 + (q.type !== 'bend' && q.len > 520 ? 1.5 : 0), 9, 15) : clamp(open + odd[i] * 1.4, 10, 15.5); });
+  const like = PLACES[c.setting] || {}, town = like.wide ? 14 + r() : like.narrow ? 12 + r() : [10.5, 11.5, 12, 13, 13.5, 14.5][Math.floor(r() * 6)], built = c.world === 'country' && !airfield, open = airfield ? span(13, 14.5) : c.style === 'classic' ? (built ? span(11.5, 14) : span(10.5, 12)) : c.style === 'tilke' ? (built ? span(14, 17) : span(13, 15)) : built ? span(13, 16) : span(11.5, 14), start = built ? GRID + (c.style === 'classic' ? .3 + .5 * r() : .6 + 1.4 * r()) : GRID, luck = r(), odd = Q.map(() => r() - .5);
+  const place = q => own[q.id][0]?.place || q.place, base = Q.map((q, i) => { const at = place(q); return at === 'highway' ? 14.6 : at === 'oval' ? 16.5 : at === 'city' ? clamp(town + odd[i] * 2.6 + (q.type !== 'bend' && q.len > 520 ? 1.5 : 0), 9, 15) : clamp(open + odd[i] * 1.4, 10, built ? 18 : 15.5); });
   // a corner takes after the roads it joins; modern circuits open up the ones worth a pass
-  const wide = Q.map((q, i) => { if (q.type !== 'bend') return base[i]; const a = (i + m - 1) % m, b = (i + 1) % m, slow = own[q.id].reduce((v, p) => Math.min(v, p.v), 99); return place(q) === 'oval' ? base[i] : (base[a] + base[b]) / 2 + (c.style === 'tilke' && place(q) === 'country' && Q[a].len > 420 && slow < 34 ? 2.5 : 0); });
+  const wide = Q.map((q, i) => { if (q.type !== 'bend') return base[i]; const a = (i + m - 1) % m, b = (i + 1) % m, slow = own[q.id].reduce((v, p) => Math.min(v, p.v), 99); return place(q) === 'oval' ? base[i] : (base[a] + base[b]) / 2 + (place(q) !== 'country' ? 0 : c.style === 'tilke' && Q[a].len > (built ? 340 : 420) && slow < 38 ? (built ? 4.5 : 2.5) : built && c.style !== 'classic' && Q[a].len > 340 && slow < 34 ? 2.5 : 0); });
   // the old town: two or three short streets in a row where only one car fits comfortably
   const inTown = Q.filter(q => place(q) === 'city').length; if (inTown > 8 && !like.wide && (like.narrow || luck < (c.world === 'street' ? .5 : .3))) {
     let best = null; for (let i = 3; i + 4 < m - 2; i++) { const run = [0, 1, 2, 3, 4].map(k => Q[i + k]); if (run[0].type === 'bend' || run.some(q => place(q) !== 'city' || q.len > 330)) continue; const v = run.reduce((a, q) => a + own[q.id].reduce((b, p) => b + p.v, 0) / (own[q.id].length || 1), 0); if (!best || v < best.v) best = { v, i }; }
@@ -34,7 +36,7 @@ export function layWidth(c, airfield = null, most = 99) {
   // no wider than a corner or a neighbouring piece of track allows; the usual width always fits
   const bend = P.map((_, i) => { let k = 0; for (let j = -2; j <= 2; j++) k += Math.abs(P[(i + j + n) % n].k); return k / 5; }), fits = (i, v) => (v <= GRID ? v : Math.max(GRID, Math.min(v, .66 / Math.max(bend[i], 1e-6))));
   const home = Q[0], first = Q[1], last = Q[m - 1], at = p => ((p.s - home.s0 + 1.5 * L) % L + L) % L - L / 2, wideStart = airfield && e.filter((_, i) => P[i].piece === 0).sort((a, b) => a - b)[Math.floor(own[0].length / 2)] > 10, pits = P.map(p => (wideStart ? p.piece === 0 : at(p) > -last.len - 70 && at(p) < home.len + first.len + 84));
-  let grid = airfield ? e.filter((_, i) => P[i].piece === 0).sort((a, b) => a - b)[Math.floor(own[0].length / 2)] : GRID; P.forEach((p, i) => { if (pits[i]) grid = Math.min(grid, fits(i, grid)); }); grid = Math.max(GRID, Math.min(grid, most)); c.grid = grid; c.wideStart = !!wideStart && grid > 10;
+  let grid = airfield ? e.filter((_, i) => P[i].piece === 0).sort((a, b) => a - b)[Math.floor(own[0].length / 2)] : start; P.forEach((p, i) => { if (pits[i]) grid = Math.min(grid, fits(i, grid)); }); grid = Math.max(GRID, Math.min(grid, most)); c.grid = grid; c.wideStart = !!wideStart && grid > 10;
   // It changes by a metre of width in twenty metres of road; where a runway ends the concrete is there already and it goes faster.
   const step = airfield ? .7 : .1, spread = (a, f) => { for (let i = 0; i < 2 * n; i++) a[i % n] = f(a[i % n], a[(i + n - 1) % n]); for (let i = 2 * n; i > 0; i--) a[i % n] = f(a[i % n], a[(i + 1) % n]); };
   const least = pits.map(v => (v && !c.wideStart ? grid : 0)); spread(least, (a, b) => Math.max(a, b - step)); for (let i = 0; i < n; i++) e[i] = pits[i] ? (c.wideStart ? fits(i, grid) : grid) : fits(i, Math.max(e[i], least[i]));

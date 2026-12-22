@@ -4,8 +4,9 @@ import { readFileSync } from 'node:fs';
 import { prepare, generate } from '../public/generator.js';
 import { buildWorld } from '../public/world.js';
 import { createDrive, autopilot, gridSlot } from '../public/drive.js';
-import { createRace, stopDue, LEVELS, NOSTOP } from '../public/race.js';
+import { createRace, stopDue, stopsFor, LEVELS, NOSTOP } from '../public/race.js';
 import { wake, jostle, overlap, follow } from '../public/traffic.js';
+import { HARM } from '../public/wear.js';
 import { createRecorder, createGhost, ghostShelf, pack, unpack } from '../public/ghost.js';
 const db = prepare(JSON.parse(readFileSync(new URL('../public/corners.json', import.meta.url)))), dt = 1 / 120, KEYS = Object.keys(LEVELS);
 const [N, shard, shards] = [+process.argv[2] || 25, +process.argv[3] || 0, +process.argv[4] || 1]; let bad = 0, done = 0, passes = 0, stops = 0, worst = 0, hard = 0; const pace = {};
@@ -15,12 +16,12 @@ const circuit = i => { const c = generate(db, { seed: `r${i}`, corners: i % 6 ==
 function run(c, name, o) {
   const race = createRace(c, o), P = c.points, wall = new Map(), touch = new Map(); let t = 0, last = null, swaps = 0, k = 0; const limit = c.lap * (o.laps + 1) * 1.6 + 60;
   while (race.state !== 'over' && t < limit) {
-    race.step(dt); wake(race.cars, dt); jostle(race.cars, dt); t += dt; if (++k % 6) continue;
+    race.step(dt); wake(race.cars, dt); jostle(race.cars, dt); t += dt; o.watch?.(race, k); if (++k % 6) continue;
     for (const q of race.cars) { const p = P[q.i], deep = p.pit ? 0 : Math.max(p.wl ? q.lat - p.wl + .8 : 0, p.wr ? -q.lat - p.wr + .8 : 0); if (deep > .15) wall.set(q.id, (wall.get(q.id) || 0) + 6 * dt); if (!Number.isFinite(q.x + q.y + q.v + q.h + q.yaw)) { fail(name, 'not a number', q.id); return race; } if (q.v > 105) fail(name, 'launched', q.id, q.v); }
-    for (let a = 0; a < race.cars.length; a++) for (let b = a + 1; b < race.cars.length; b++) { const v = overlap(race.cars[a], race.cars[b]); if (v && v.depth > .12) { const id = race.cars[a].id + '/' + race.cars[b].id; touch.set(id, (touch.get(id) || 0) + 6 * dt); } }
+    for (let a = 0; a < race.cars.length; a++) for (let b = a + 1; b < race.cars.length; b++) { const v = !race.cars[a].away && !race.cars[b].away && overlap(race.cars[a], race.cars[b]); if (v && v.depth > .12) { const id = race.cars[a].id + '/' + race.cars[b].id; touch.set(id, (touch.get(id) || 0) + 6 * dt); } }
     if (k % 60 === 0 && race.time > c.lap * .4) { const now = race.order().map(q => q.car.id); if (last) for (let a = 0; a < now.length; a++) for (let b = a + 1; b < now.length; b++) if (last.indexOf(now[a]) > last.indexOf(now[b])) swaps++; last = now; }
   }
-  const left = race.field.filter(q => !q.done); if (left.length) fail(name, 'not finished', left.map(q => q.car.id + ' at ' + (q.car.progress / c.length).toFixed(2)).join(' '));
+  const left = race.field.filter(q => !q.done && !q.out); if (left.length) fail(name, 'not finished', left.map(q => q.car.id + ' at ' + (q.car.progress / c.length).toFixed(2)).join(' '));
   for (const [m, what] of [[wall, 'inside a wall'], [touch, 'inside another car']]) for (const [id, s] of m) { worst = Math.max(worst, s); if (s > .5) fail(name, what, id, s.toFixed(1) + ' s'); }
   const jumped = race.field.filter(q => q.jump); if (jumped.length) fail(name, 'jump start by a computer driver'); const back = race.field.reduce((a, q) => a + q.pilot.resets, 0); if (back > 1) fail(name, 'put back on the road', back); hard += race.cars.filter(q => q.damage > .05).length; passes += swaps; done++;
   const order = race.order(); for (let i = 1; i < order.length; i++) if (order[i].laps.length === order[i - 1].laps.length && order[i].time + order[i].penalty < order[i - 1].time + order[i - 1].penalty) fail(name, 'result out of order'); return race;
@@ -32,6 +33,13 @@ for (let i = shard; i < N; i += shards) {
   if (i % 5 === 0) { const m = KEYS.map(k => { const q = createRace(c, { rivals: 1, laps: 2, level: k }); while (q.state !== 'over' && q.clock < 1500) q.step(dt); return q.field[0].best / c.lap; }); if (!m.every((v, j) => !j || v < m[j - 1] - .004)) fail(`r${i}`, 'levels', m.map(v => v.toFixed(3)).join(' ')); }
   // longer races with pit stops and a full grid
   if (i % 4 === 1) { const far = stopDue(c, 3), q = run(c, `r${i} ${c.world} long`, { rivals: 20, laps: far ? 3 : i % 8 === 1 ? 4 : 5, level: 'hard' }); if (far !== c.length * 3 > 25000) fail(`r${i}`, 'stop by distance'); stops += q.field.reduce((a, f) => a + f.stops, 0); for (const f of q.field) if (f.stops !== 1 || f.penalty) fail(`r${i}`, 'pit stops', f.car.id, f.stops, f.why); }
+  if (i % 8 === 3) { const q = run(c, `r${i} ${c.world} two stops`, { rivals: 20, laps: 5, level: 'normal', stops: 2 }); for (const f of q.field) if (f.stops !== 2 || f.penalty) fail(`r${i}`, 'two pit stops', f.car.id, f.stops, f.why); }
+  if (i % 3 === 1) { // a breakdown or a crash: flags in the right order, nobody passes behind the safety car, it goes in again, everybody else finishes
+    const L = c.length, seen = [], was = new Map(), near = (a, b) => { let d = (a - b) % L; if (d > L / 2) d -= L; if (d < -L / 2) d += L; return d; }; let since = 0, sly = 0, calls = 0; const kind = i % 2 ? 'crash' : 'engine', name = `r${i} ${c.world} ${kind}`;
+    const q = run(c, name, { rivals: 14, laps: 6, level: 'normal', trouble: [{ k: 5, at: .2, kind }], watch(race, k) { const K = race.control; since += dt; if (K.phase !== (seen.at(-1) || 'green')) { seen.push(K.phase); since = 0; was.clear(); } if (k % 12 || since < 3 || K.phase !== 'sc' && K.phase !== 'in') return;
+      const all = K.car ? [...race.field, { car: K.car }] : race.field; for (const a of all) for (const b of all) { if (a === b) continue; const id = a.car.id + b.car.id; if ([a, b].some(f => f.out || f.done || f.car.pit || f.pilot?.crew)) { was.delete(id); continue; } const d = near(a.car.progress, b.car.progress); if (was.get(id) && d < -3) { sly++; was.delete(id); } else if (d > 6 && d < 60 && a.car.v > 3) was.set(id, true); else if (a.car.v < 3) was.delete(id); else if (Math.abs(d) > 60) was.delete(id); } } });
+    const flags = seen.join(' '); if (!/^(yellow (green|vsc green|sc in green|sc in) ?)+$/.test(flags + ' ')) fail(name, 'flags', flags); if (sly > 0) fail(name, sly, 'passes behind the safety car'); if (q.field.filter(f => f.out).length !== 1 || !q.field[5 + (q.me ? 1 : 0)].out) fail(name, 'wrong cars out'); if (q.cars.length !== 14 || q.control.car) fail(name, 'the safety car is still there'); if (q.field.some(f => f.penalty && !f.out)) fail(name, 'penalty', q.field.find(f => f.penalty).why); calls += /sc/.test(flags); }
+  if (i % 6 === 5) { const q = run(c, `r${i} ${c.world} severe`, { rivals: 20, laps: 3, level: 'normal', harm: HARM.severe, trouble: true }), out = q.field.filter(f => f.out).length; if (out > 6) fail(`r${i}`, out, 'cars out at the severe level'); }
   if (i % 6 === 2) for (const when of [0, 20]) { // a player who never starts, or stops in the middle of the road: the others must find a way round
     const d = createDrive(c), race = createRace(c, { player: { drive: d }, rivals: 11, laps: 1, slot: 'front' }); while (race.field.some(q => q.pilot && !q.done) && race.clock < c.lap * 3 + 60) { d.step(race.state === 'lights' ? { steer: 0, gas: 0, brake: 0 } : race.time < when ? autopilot(c, d.car) : { steer: 0, gas: 0, brake: d.car.v > .5 ? 1 : 0 }, dt); race.step(dt); wake(race.cars, dt); jostle(race.cars, dt); }
     const left = race.field.filter(q => q.pilot && !q.done).length; if (left) fail(`r${i}`, left, 'cars held up by a stopped player', when); }
@@ -45,6 +53,16 @@ for (let i = shard; i < N; i += shards) {
 }
 if (shard === 0) {
   const c = circuit(3), D = () => { const d = createDrive(c); return d; };
+  for (const [laps, want, got] of [[2, 3, 0], [3, 3, 1], [5, 3, 2], [7, 3, 3], [10, 0, 0], [10, 2, 2], [6, 'auto', 1]]) if (stopsFor(c, laps, want) !== got) fail('stops for', laps, want, stopsFor(c, laps, want));
+  { // the same knocks at every damage level: none leaves the car whole, and each level hurts more than the one before
+    const a = Object.values(HARM).map(harm => { const d = createDrive(c); d.car.harm = harm; for (let t = 0; t < 14; t += dt) d.step({ steer: .35, gas: 1, brake: 0 }, dt); return d.car; }), k = a.map(q => q.damage); if (k[0] !== 0 || a[0].bent.some(Boolean) || !(k[1] > 0 && k[2] > k[1] && k[3] >= k[2])) fail('damage levels', k.join(' ')); if (!a[2].bent.some(q => q > .1)) fail('no part bent', a[2].bent.join(' ')); }
+  { // a big crash ends the race at the severe level only
+    for (const [name, harm] of Object.entries(HARM)) { const d = createDrive(c); d.car.harm = harm; for (let t = 0; t < 40 && !d.car.out; t += dt) d.step({ steer: Math.sin(t * .9) * .9, gas: 1, brake: 0 }, dt); if ((name === 'severe') !== !!d.car.out) fail('out at', name, d.car.out, d.car.damage); } }
+  { // a player who drives on as if nothing had happened is told off and pays; one who keeps to the limit is not
+    for (const good of [true, false]) { const d = D(), race = createRace(c, { player: { drive: d }, rivals: 11, laps: 6, slot: 'back', trouble: [{ k: 2, at: .1, kind: 'engine' }] }), said = new Set(); while (race.state !== 'over' && race.clock < c.lap * 5) { const I = race.state === 'lights' ? { steer: 0, gas: 0, brake: 0 } : autopilot(c, d.car, good || race.control.phase === 'green' ? true : q => (q.pit ? 0 : q.e - 1.2)), top = race.control.limit(d.car); if (good && d.car.v > top) Object.assign(I, { gas: 0, brake: Math.min(1, (d.car.v - top) / 4) }); d.step(I, dt); race.step(dt); wake(race.cars, dt); jostle(race.cars, dt); for (const q of race.news.splice(0)) said.add(q.kind); }
+      if (!said.has('sc') && !said.has('vsc')) fail('no safety car for the player', [...said].join(' ')); if (good ? said.has('fine') : !said.has('fine')) fail(good ? 'a careful player is fined' : 'a careless player is not fined', [...said].join(' '), race.me.why); } }
+  { // four tyres that together lose what the car has lost
+    const d = createDrive(c); d.car.use = 6; for (let t = 0; t < 60; t += dt) d.step(autopilot(c, d.car), dt); const q = d.car.tyres, m = q.reduce((x, y) => x + y) / 4; if (Math.abs(m - d.car.wear) > .004 || Math.max(...q) - Math.min(...q) < .002) fail('tyres', q.join(' '), d.car.wear); }
   { // a player who goes before the lights, and one who never stops for tyres
     const d = D(), race = createRace(c, { player: { drive: d }, rivals: 5, laps: 4 }); let jumped = false; while (race.state !== 'over' && race.clock < 1800) { const wait = race.state === 'lights'; d.step(wait ? { steer: 0, gas: race.clock > 3 ? 1 : 0, brake: 0 } : race.me.done ? { steer: 0, gas: 0, brake: 0 } : autopilot(c, d.car), dt); race.step(dt); wake(race.cars, dt); jostle(race.cars, dt); if (race.news.some(q => q.kind === 'jump' && q.who.self)) jumped = true; }
     if (!jumped || race.me.penalty !== 5 + NOSTOP) fail('penalties', jumped, race.me.penalty, race.me.why); }

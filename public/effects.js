@@ -7,7 +7,7 @@ import { feel } from './feel.js';
 
 const E = 7.5, EDGE = E + 1.6, MARKS = 6000, PUFFS = 2600, SPARKS = 1000, STONES = 900, WHEELS = [[1.85, .84, .32], [1.85, -.84, .32], [-1.72, .81, .42], [-1.72, -.81, .42]];       // along, left, width
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), rgb = h => { const c = new THREE.Color(h); return [c.r, c.g, c.b]; };
-const INK = { road: rgb(0x0b0c0c), grass: rgb(0x55462c), sand: rgb(0x93784a) }, DUST = { grass: rgb(0xcfc3a0), sand: rgb(0xf0dfb8), old: rgb(0xcfcabb) }, SMOKE = rgb(0xe9ebec), GRIT = [0xc9ae76, 0xb79a63, 0xa58a5a, 0xd8c08c].map(rgb), TURF = [0x4f3d26, 0x5f4a2e, 0x5f7d3a, 0x6f8d45].map(rgb), SHARD = [0x14191a, 0x23292b, 0xd92f0a].map(rgb);
+const INK = { road: rgb(0x0b0c0c), grass: rgb(0x55462c), sand: rgb(0x93784a) }, DUST = { grass: rgb(0xcfc3a0), sand: rgb(0xf0dfb8), old: rgb(0xcfcabb) }, SMOKE = rgb(0xe9ebec), DARK = rgb(0x6d7072), GRIT = [0xc9ae76, 0xb79a63, 0xa58a5a, 0xd8c08c].map(rgb), TURF = [0x4f3d26, 0x5f4a2e, 0x5f7d3a, 0x6f8d45].map(rgb), SHARD = [0x14191a, 0x23292b, 0xd92f0a].map(rgb);
 
 /** What falls on a white surface at a spot. Unlit materials ask this, so they follow the floodlights and street lamps like everything else. */
 const LIGHT = `uniform float uNight; uniform sampler2D uGlow; uniform vec4 uBox; uniform vec3 uSun;
@@ -144,6 +144,8 @@ export function createEffects(scene, { onRoad = null, circuit = null, random = M
     }
 
     if (lod <= 0) { s.hit = m.hit; return; } const flash = (n, make) => { for (; n > 0; n--) if (n >= 1 || random() < n) make(); };
+    // a car that is out: a blown engine smokes for a good while, a wreck steams a little
+    s.out = car.out ? (s.out || 0) + dt : 0; if (car.out) { const blown = car.out === 'engine', left = clamp(1 - s.out / (blown ? 20 : 9)); flash((blown ? 34 : 9) * left * lod * dt, () => { const [x, y] = at(R(-1.9, -.9), R(-.3, .3)); puff(x, y, ground + R(.5, .8), ground, vx * R(.15, .5) + R(-.4, .4), vy * R(.15, .5) + R(-.4, .4), R(.6, 1.8), R(1.8, 3.6), R(.4, .8), R(2.6, 5), (blown ? .62 : .3) * (.45 + .55 * left), blown && random() < .35 ? DARK : SMOKE, dim, R(.5, 1.3)); }); }
     // the plank meets the road: where the ground rises under a fast car, on a kerb, and now and then flat out
     const rise = ((car.slope || 0) - s.slope) * v; s.slope += ((car.slope || 0) - s.slope) * Math.min(1, dt * 5); if (!m.sand && !m.grass && v > 45) { if (rise > 1.5) s.floor = Math.max(s.floor, .12); if (random() < dt * (.55 * clamp((v - 68) / 14) + 1.4 * m.kerb * clamp((v - 45) / 25))) s.floor = Math.max(s.floor, R(.05, .28)); }
     if (s.floor > 0) { s.floor -= dt; flash(260 * dt * lod, () => { const [x, y] = at(R(-1.9, -.4) , R(-.38, .38)), b = random() * dt; spark(x - vx * b, y - vy * b, ground + .03, ground, vx * R(.5, .92) + R(-2.4, 2.4), vy * R(.5, .92) + R(-2.4, 2.4), R(.4, 4.2), R(.18, .75), R(.5, 1)); }); }
