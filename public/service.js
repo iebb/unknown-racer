@@ -101,8 +101,8 @@ function cityService(w, rnd) {
       if (l.u && v.off <= 0) for (let j = 0; j < K.cars; j++) { const u = v.s + v.way * (len / 2 - (j + .5) * K.car), i = idx(l, u), p = l.pts[i], c = v.cars[j]; c.e = p.e; c.d = (p.st & 1) ^ (v.way < 0 ? 1 : 0); c.u = l.u[i]; }
     }
   }
-  /** Is a tram standing or moving across this junction? Cars wait then. */
+  /** Is a tram standing on this junction, about to enter it or only just past it? Cars wait then. */
   const near = new Map(); for (const l of trams) for (const n of l.nodes) (near.get(n.id) || near.set(n.id, []).get(n.id)).push([l, n]);
-  const blocked = id => { for (const [l, n] of near.get(id) || []) for (const v of list) if (v.line === l && v.off <= 0) { const f = front(v), a = Math.min(f, f - v.way * lenOf(l)), b = Math.max(f, f - v.way * lenOf(l)); if (b > n.s - n.wide - 2 && a < n.s + n.wide + 2) return true; } return false; };
+  const blocked = id => { for (const [l, n] of near.get(id) || []) for (const v of list) if (v.line === l && v.off <= 0) { const f = front(v), a = Math.min(f, f - v.way * lenOf(l)), b = Math.max(f, f - v.way * lenOf(l)); if (b > n.s - n.wide - (v.way > 0 ? 2 : 9) && a < n.s + n.wide + (v.way > 0 ? 9 : 2)) return true; } return false; };
   return { list, tick, blocked };
 }

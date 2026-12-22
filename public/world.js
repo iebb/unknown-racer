@@ -174,11 +174,11 @@ export function buildWorld(c) {
   layKerbs(c, side); racingLine(c);
 
   // ---- railways and freeways, then the town around them
-  const waterEdge = river ? river.width / 2 : 0, network = layNetwork({ c, E, r: rngFrom('network' + c.seed + c.world), box, height, isCity, waterEdge, airfield: !!airfield }), overhead = (x, y) => Math.min(network.gap(x, y), town?.transit ? town.transit.beam(x, y) : 1e9), rail = network.rails[0] || null, freeway = network.roads[0] || null;
+  const waterEdge = river ? river.width / 2 : 0, network = layNetwork({ c, r: rngFrom('network' + c.seed + c.world), box, height, isCity, waterEdge, airfield: !!airfield }), overhead = (x, y) => Math.min(network.gap(x, y), town?.transit ? town.transit.beam(x, y) : 1e9), rail = network.rails[0] || null, freeway = network.roads[0] || null;
   let town = null;
   // the airfield was there before the race, so airfield.js planned it together with the lap
   const runways = airfield ? airfield.runways : []; if (airfield) for (const p of P) p.old = airfield.onRun(p.x, p.y, -4);
-  town = growTown({ c, airfield, r: rngFrom('town' + c.seed + c.world), E, box, near, height, isCity, rail: { gap: network.gap }, network, plan: t => layTransit({ c, E, r: rngFrom('transit' + c.seed + c.world), box, height, network, waterEdge, ...t }), waterEdge, river, isle, isles, beyond: shore ? beyond : null });
+  town = growTown({ c, airfield, r: rngFrom('town' + c.seed + c.world), E, box, near, height, isCity, rail: { gap: network.gap }, network, plan: t => layTransit({ c, r: rngFrom('transit' + c.seed + c.world), box, height, network, waterEdge, ...t }), waterEdge, river, isle, isles, beyond: shore ? beyond : null });
   const port2 = town.marks.find(b => b.kind === 'airport'); if (port2) runways.push({ x: port2.x + Math.sin(port2.rot) * -50, y: port2.y + Math.cos(port2.rot) * 50, h: port2.rot, len: 600, w: 34, z: port2.z + .3, own: true });
   const onRunway = (x, y, m) => runways.some(q => { const u = (x - q.x) * Math.cos(q.h) + (y - q.y) * Math.sin(q.h), v = -(x - q.x) * Math.sin(q.h) + (y - q.y) * Math.cos(q.h); return Math.abs(u) < q.len / 2 + m && Math.abs(v) < q.w / 2 + m; }), clear0 = town.clear, taken2 = []; town.clear = (x, y, m) => clear0(x, y, m) && !onRunway(x, y, m) && !(airfield && airfield.paved(x, y, m)) && !taken2.some(q => Math.abs(q.x - x) < q.r + m && Math.abs(q.y - y) < q.r + m);
   const free = (x, y, d) => { let ok = true; near(x, y, 2, p => { const u = (y - p.y) * Math.cos(p.h) - (x - p.x) * Math.sin(p.h); if (Math.hypot(p.x - x, p.y - y) < Math.max(d + (p.pit || p.place === 'highway' ? 12 : 0), pitSide(p, x, y) ? p.pit.edge + 7 : (u > 0 ? p.rl : p.rr) + 7)) ok = false; }); return ok && overhead(x, y) > 9; };
@@ -195,7 +195,7 @@ export function buildWorld(c) {
     const a0 = place() * TAU, mx = (box.x0 + box.x1) / 2, my = (box.y0 + box.y1) / 2, names = new Set([region.name]); for (let k = 0; k < 6; k++) { let nm; do nm = townName(place, c.tongue, !!shore); while (names.has(nm)); names.add(nm); const a = a0 + k * TAU / 6 + (place() - .5) * .5, d = 6000 + place() * 70000; away.push({ name: nm, x: mx + Math.cos(a) * d, y: my + Math.sin(a) * d, away: true }); }
   }
   network.piers = layPiers({ network, town, height });
-  const lines = nameStops({ transit: town.transit, network, region, city }, c, rngFrom('stops' + c.seed), streetName); for (const q of town.transit?.spots || []) taken2.push(q);
+  const lines = nameStops({ transit: town.transit, network, region, city }, c, rngFrom('stops' + c.seed), streetName); for (const q of town.transit?.spots || []) taken2.push(q); if (network.hub) { const q = network.hub; taken2.push({ x: q.x - Math.sin(q.h) * q.side * 47, y: q.y + Math.cos(q.h) * q.side * 47, r: 11 }); }
   const lane0 = (x, y) => P.some(p => Math.hypot(p.x - x, p.y - y) < 22);
   // ---- a promenade along the water's edge wherever the town reaches it: the 5 m contour, walked both ways from random starts
   const quays = []; if (hasTown && (shore || river)) {

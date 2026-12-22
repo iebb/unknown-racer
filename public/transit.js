@@ -2,7 +2,7 @@
 // It is laid when the streets are known and before any house is built. Lines follow the street network, so a tram turns where
 // a road turns; what a curve cuts off a corner is left unbuilt. No drawing here.
 import { Exact as Math, sq } from './exact.js';
-import { Grid, beside, along } from './network.js';
+import { Grid, beside, along, OVER } from './network.js';
 
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), clamp = (v, a, b) => Math.max(a, Math.min(b, v)), ease = v => { v = clamp(v, 0, 1); return v * v * (3 - 2 * v); };
 // off: each track's distance from the middle; R and min: wished and smallest radius of a curve; stop: half a platform; end: length of single track at a terminus, join: how long the two tracks take to become one
@@ -14,7 +14,7 @@ export function spread(line, s) {
   const k = line.sort, one = d => ease((d - k.end) / k.join); return k.off * Math.min(line.ends[0] === 'stop' ? one(s) : 1, line.ends[1] === 'stop' ? one(line.length - s) : 1);
 }
 
-export function layTransit({ c, E, r, box, height, network, waterEdge, net, decks, closures, street, onMark, spare }) {
+export function layTransit({ c, r, box, height, network, waterEdge, net, decks, closures, street, onMark, spare }) {
   const P = c.points, L = c.length, lines = [], stops = [], columns = [], poles = [], links = [], hub = network.hub, inBox = (x, y, m) => x > box.x0 + m && x < box.x1 - m && y > box.y0 + m && y < box.y1 - m;
   const size = p => { let s = 0; for (let i = 1; i < p.length; i++) s += Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]); return s; };
   // ---- the street network as a graph. A state is an edge and the way it is travelled: 2i from a to b, 2i + 1 back again
@@ -56,10 +56,12 @@ export function layTransit({ c, E, r, box, height, network, waterEdge, net, deck
   }
   const at = (p, o) => [p.x - Math.sin(p.h) * o, p.y + Math.cos(p.h) * o], used = new Map(), mainRoads = new Grid(40, net.nodes.filter(q => !q.exit).map(q => ({ x: q.x, y: q.y }))), crossing = (x, y, d) => { for (const q of mainRoads.around(x, y)) if (sq(q.x - x) + sq(q.y - y) < d * d) return true; return false; };
 
+  // a track that leaves a stop in a curve would cut through its platform
+  const cuts = (q, pts) => pts.find(p => { const dx = p.x - q.x, dy = p.y - q.y; if (dx * dx + dy * dy > 400) return false; const u = dx * Math.cos(q.h) + dy * Math.sin(q.h), v = -dx * Math.sin(q.h) + dy * Math.cos(q.h); return Math.abs(u) < 14.5 && Math.abs(v) < q.half + 3 && (Math.abs(v) > .3 || Math.abs(Math.sin(p.h - q.h)) > .05); });
   // ---- stops: mid-block, on a straight and level piece, with unbroken pavement beside the whole platform
   function berth(line, s, sort) {
     const q = line.pts, i = Math.round(s / line.length * (q.length - 1)), n = Math.ceil((sort.stop + 1) / sort.step), stairs = []; if (i - n < 0 || i + n >= q.length) return null; const mid = q[i]; for (let j = i - n; j <= i + n; j++) { const p = q[j]; if (Math.abs(p.k) > (sort === TRAM ? 1 / 110 : 1 / 170) || p.bend || p.lift || p.wet || p.half !== mid.half || Math.abs(wrap(p.h - mid.h)) > .13) return null; if (sort === TRAM && (j - i) % 3 === 0) for (const g of [1, -1]) { const [x, y] = at(p, g * (p.half + 1.4)); if (street(x, y) < .4 || onMark(x, y, .5) || spare(x, y) < (edges[p.e].closed ? -9 : -1)) return null; } }
-    if (sort === TRAM) return Math.abs(q[i + n].z - q[i - n].z) / (2 * n * sort.step) > .04 ? null : { i };
+    if (sort === TRAM && lines.some(l => l !== line && l.kind === 'tram' && cuts(mid, l.pts))) return null; if (sort === TRAM) return Math.abs(q[i + n].z - q[i - n].z) / (2 * n * sort.step) > .04 ? null : { i };
     // stairs come down to the pavement on both sides, along the street, from one end of the platform or the other
     if (spare(mid.x, mid.y) < 6) return null; const reach = mid.half > 6 ? mid.half + 1.45 : 5.75; for (const g of [1, -1]) { let found = 0; for (const w of [1, -1]) { let ok = true; for (let u = mid.half > 6 ? -5 : 14; u <= (mid.half > 6 ? 12 : 31) && ok; u += 2.5) { const x = mid.x + Math.cos(mid.h) * u * w - Math.sin(mid.h) * g * reach, y = mid.y + Math.sin(mid.h) * u * w + Math.cos(mid.h) * g * reach; if (street(x, y) < .25 || onMark(x, y, 1) || spare(x, y) < 0) ok = false; } if (ok) { found = w; break; } } if (!found) return null; stairs.push({ side: g, way: found, reach }); }
     return { i, stairs };
@@ -84,6 +86,7 @@ export function layTransit({ c, E, r, box, height, network, waterEdge, net, deck
     const states = [...pb.reverse().map(s => s ^ 1), ...pa.slice(1)], been = new Set(), again = states.slice(0, -1).find(s => { const k = goal(s); if (been.has(k)) return true; been.add(k); return false; }); if (again !== undefined) return { bad: again, from: states };      // a line never crosses itself
     const t = thread(states, TRAM, short(top.y.s), short(top.x.s)); if (!t) return null; if (t.bad !== undefined) return { bad: t.bad, from: states };
     const line = { kind: 'tram', sort: TRAM, pts: t.pts, length: t.length, loop: false, ends: [top.y, top.x].map(o => (edges[o.s >> 1].closed ? 'stop' : 'map')), at: [], states };
+    for (const q of stops) if (q.kind === 'tram') { const p = cuts(q, line.pts); if (p) return { bad: p.st, from: states }; }
     for (const p of line.pts) for (const g of [3, 0, -3]) { const [x, y] = at(p, g); if (onMark(x, y, .8) || !edges[p.e].closed && spare(x, y) < -2.4) return { bad: p.st, from: states }; } const s = finishTram(line); if (s >= 0) return { bad: s, from: states, edge: true };
     // both tracks must have become one inside the closed street, clear of the junction before it
     for (const [k, o] of [[0, top.y], [1, top.x]]) if (line.ends[k] === 'stop') { const own = line.pts.filter(p => p.e === o.s >> 1), room = k ? line.length - own[0].s : own.at(-1).s; if (room < TRAM.end + TRAM.join + (own.some(p => p.bend) ? 4 : -2)) return { bad: o.s, from: states, edge: true }; }
@@ -107,12 +110,14 @@ export function layTransit({ c, E, r, box, height, network, waterEdge, net, deck
 
   // ---- monorails: wide curves well above the street, over the closed track where a street would have crossed it
   const beams = () => lines.filter(l => l.kind === 'monorail'), edgeLines = new Map(), lineAt = i => { if (!edgeLines.has(i)) { let v = 0; for (const q of edges[i].pts) { for (const l of [...network.rails, ...network.roads]) for (const p of l.bins.around(q[0], q[1])) { const d = Math.hypot(p.x - q[0], p.y - q[1]); if (d < l.half + 5) v = Math.max(v, Math.abs(Math.sin(p.h - Math.atan2(edges[i].pts.at(-1)[1] - edges[i].pts[0][1], edges[i].pts.at(-1)[0] - edges[i].pts[0][0]))) > .7 ? 1 : 2); } for (const d of decks) if (d.ramp) for (const p of d.pts) if (sq(p[0] - q[0]) + sq(p[1] - q[1]) < 90) v = 2; } edgeLines.set(i, v); } return edgeLines.get(i); };
-  const monoPrice = (e, i) => (e.lifted || e.closed || e.wet || e.exit || e.pts.length < 2 || used.has(i) || banned.has(i) || lineAt(i) === 2 ? Infinity : (e.half > 6 ? .55 : 1.15) * (1 + e.steep * 4) + (e.hop ? 130 : 0) / e.len + (lineAt(i) ? 240 / e.len : 0));
+  // over the lap only while the map has a bridge to spare, and never beside another one
+  const hops = () => [...network.hops, ...beams().flatMap(l => l.hops)];
+  const monoPrice = (e, i) => (e.lifted || e.closed || e.wet || e.exit || e.hop && hops().length >= OVER || e.pts.length < 2 || used.has(i) || banned.has(i) || lineAt(i) === 2 ? Infinity : (e.half > 6 ? .55 : 1.15) * (1 + e.steep * 4) + (e.hop ? 130 : 0) / e.len + (lineAt(i) ? 240 / e.len : 0));
   /** Heights and clearances of a monorail. Returns the state that spoils it, or -1. */
   function lift(line) {
-    const q = line.pts, n = q.length, S = MONO; for (const p of q) {
+    const q = line.pts, n = q.length, S = MONO, old = hops(); line.hops = []; for (const p of q) {
       const g = height(p.x, p.y); p.g = g.z; p.low = g.z + S.up; p.lift = false; if (!inBox(p.x, p.y, 8) || g.water < waterEdge + 8) return p.st; for (const o of [4.6, 0, -4.6]) if (onMark(...at(p, o), .6)) return p.st;
-      let near = null, d0 = 1e9; for (const o of lap.around(p.x, p.y)) { const d = Math.hypot(o.x - p.x, o.y - p.y); if (d < d0) { d0 = d; near = o; } if (d < 27) p.low = Math.max(p.low, o.z + 9.4); } if (near && spare(p.x, p.y) < 1.5) { if (near.pit || near.piece === 0 || near.tunnel || near.bridge || Math.abs(Math.sin(near.h - p.h)) < .7) return p.st; p.over = true; } if (d0 < 27) p.lift = true;
+      let near = null, d0 = 1e9; for (const o of lap.around(p.x, p.y)) { const d = Math.hypot(o.x - p.x, o.y - p.y); if (d < d0) { d0 = d; near = o; } if (d < 27) p.low = Math.max(p.low, o.z + 9.4); } if (near && spare(p.x, p.y) < 1.5) { if (near.pit || near.piece === 0 || near.tunnel || near.bridge || Math.abs(Math.sin(near.h - p.h)) < .7) return p.st; p.over = true; if (!line.hops.some(o => Math.min(Math.abs(o.s - near.s), L - Math.abs(o.s - near.s)) < 60)) { if (old.length + line.hops.length >= OVER || old.some(o => sq(o.x - p.x) + sq(o.y - p.y) < 90000)) return p.st; line.hops.push({ s: near.s, x: near.x, y: near.y }); } } if (d0 < 27) p.lift = true;
       for (const l of [...network.rails, ...network.roads]) for (const o of l.bins.around(p.x, p.y)) if (Math.hypot(o.x - p.x, o.y - p.y) < l.half + 5.5) { if (Math.abs(Math.sin(o.h - p.h)) < .55 || l.stops.some(t => Math.abs(t.s - o.s) < 84)) return p.st; p.low = Math.max(p.low, o.z + (l.kind === 'rail' ? 9 : 7.2)); p.lift = true; }
       for (const d of decks) for (const o of d.pts) if (Math.abs(o[0] - p.x) < 14 && Math.abs(o[1] - p.y) < 14 && Math.hypot(o[0] - p.x, o[1] - p.y) < (d.w || 9) / 2 + 5) { if (o[2] - p.g > 1.5) p.lift = true; p.low = Math.max(p.low, o[2] + 7.3); }
       for (const l of beams()) for (const o of l.bins.around(p.x, p.y)) if (sq(o.x - p.x) + sq(o.y - p.y) < 144) return p.st;
@@ -137,20 +142,22 @@ export function layTransit({ c, E, r, box, height, network, waterEdge, net, deck
     else { const g = new Grid(30, line.pts), far = line.pts.find(p => { for (const o of g.around(p.x, p.y)) if (Math.abs(o.s - p.s) > 50 && sq(o.x - p.x) + sq(o.y - p.y) < 121) return true; return false; }); if (far) return { bad: far.st, from: states }; }
     const s = lift(line); if (s >= 0) return { bad: s, from: states, edge: true }; return line;
   }
-  const addMono = (root, loop) => {
+  const addMono = (root, loop, meet = null) => {
     const keep = new Set(banned); let line = attempt(no => monoLine(root, no, loop), 40); const undo = () => { banned.clear(); for (const i of keep) banned.add(i); return false; }; if (!line) return undo(); const fixed = [];
     // where the line passes the station it stops; a line with two ends is cut back to the last good place for a terminus
     const own = line.pts.filter(p => p.e === root), pick = list => { let top = null; for (const p of list) { const o = berth(line, p.s, MONO); if (o && (!top || Math.abs(p.s - list.want) < Math.abs(top.s - list.want))) top = { s: p.s, ...o }; } return top; };
     if (loop) { let top = null; for (const p of line.pts) { const d = Math.min(p.s, line.length - p.s); if (d > 26) continue; const s = p.s; if (s < 20 || s > line.length - 20) continue; const o = berth(line, s, MONO); if (o && (!top || d < top.d)) top = { d, s, ...o }; } if (!top) return undo(); fixed.push(top); }
     else { const cut = []; for (const k of [0, 1]) { const list = line.pts.filter(p => (k ? line.length - p.s : p.s) > 20 && (k ? line.length - p.s : p.s) < 260); list.want = k ? line.length : 0; const o = pick(list); if (!o) return undo(); cut.push(o); } const a = cut[0].i - Math.round(18 / MONO.step), b = cut[1].i + Math.round(18 / MONO.step), s0 = line.pts[a].s; line.pts = line.pts.slice(a, b + 1); for (const p of line.pts) p.s -= s0; line.length = line.pts.at(-1).s; if (line.length < 700 * small) return undo(); line.level([]); // heights are remembered per sample, so trim first and work them out again
-      const again = lift(line); if (again >= 0) return undo(); fixed.push({ ...cut[0], i: cut[0].i - a, s: cut[0].s - s0, single: true }, { ...cut[1], i: cut[1].i - a, s: cut[1].s - s0, single: true }); const list = own.filter(p => p.s > 90 && p.s < line.length - 90); list.want = list.length ? (list[0].s + list.at(-1).s) / 2 : 0; const o = pick(list); if (!o) return undo(); fixed.push(o); }
+      const again = lift(line); if (again >= 0) return undo(); fixed.push({ ...cut[0], i: cut[0].i - a, s: cut[0].s - s0, single: true }, { ...cut[1], i: cut[1].i - a, s: cut[1].s - s0, single: true }); const list = own.filter(p => p.s > 165 && p.s < line.length - 165 && (!meet || sq(p.x - meet.x) + sq(p.y - meet.y) < 34000)); list.want = list.length ? (list[0].s + list.at(-1).s) / 2 : 0; const o = pick(list); if (!o) return undo(); fixed.push(o); }
     line.color = HUES.monorail[beams().length % 2]; lines.push(line); line.root = root; plant(line, MONO, fixed); if (line.stops.length < 3) { lines.pop(); for (const q of line.stops) stops.splice(stops.indexOf(q), 1); return undo(); }
     line.level(line.at); line.stops.forEach((q, i) => { q.z = along(line.pts, line.at[i]).z; }); line.bins = new Grid(40, line.pts); for (const s of line.states) used.set(s >> 1, line); return true; };
   if (trams && !lines.length && km > 9) monos = true;
   const runMonos = () => {
-    const tramStop = stops[0], spot = hub ? { x: hub.door.x, y: hub.door.y } : tramStop || heart, list = edges.map((_, i) => i).filter(i => { const e = edges[i]; return i < streetsOnly && e.len > 50 && monoPrice(e, i) < 1e9; }), roots = nearHeart(list, spot, hub || tramStop ? 170 : 420).slice(0, 8), ring = wish[5] < (km > 18 ? .42 : .2); let done = false; for (const t of ring ? [true, false] : [false]) for (const i of roots) if (!done && addMono(i, t)) done = true;
+    const tramStop = stops[0], spot = hub ? { x: hub.door.x, y: hub.door.y } : tramStop || heart, list = edges.map((_, i) => i).filter(i => { const e = edges[i]; return i < streetsOnly && e.len > 50 && monoPrice(e, i) < 1e9; }), roots = nearHeart(list, spot, hub || tramStop ? 170 : 420).slice(0, 8), ring = wish[5] < (km > 18 ? .42 : .2); let done = false; for (const t of ring ? [true, false] : [false]) for (const i of roots) if (!done && addMono(i, t, hub || tramStop ? spot : null)) done = true;
+    // no way round from there: it may meet the trams at another of their stops
+    const tried = new Set(roots); if (!done && km > 18) for (const q of stops.filter(o => o.kind === 'tram' && !o.single).slice(0, 14)) { if (done) break; for (const i of nearHeart(list.filter(i => !tried.has(i)), q, 150).slice(0, 2)) { tried.add(i); if (!done && addMono(i, false, q)) done = true; } }
     // a second line starts where the first one can be reached on foot, and keeps out of its way
-    if (done && km > 26 && wish[4] > .4) { const first = beams()[0]; let ok = false; for (const q of first.stops.filter((_, i) => i % 2 === 0)) { if (ok) break; for (const i of nearHeart(list.filter(i => !used.has(i) && !banned.has(i)), q, 150).slice(0, 3)) if (addMono(i, false)) { ok = true; break; } } }
+    if (done && km > 26 && wish[4] > .4) { const first = beams()[0]; let ok = false; for (const q of first.stops.filter((_, i) => i % 2 === 0)) { if (ok) break; for (const i of nearHeart(list.filter(i => !used.has(i) && !banned.has(i)), q, 150).slice(0, 3)) if (addMono(i, false, q)) { ok = true; break; } } }
   }; if (monos) runMonos();
   if (!lines.length && !trams && km > 9) { banned.clear(); runTrams(); }
   // a big town without a central station may have its network in some other quarter
