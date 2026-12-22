@@ -48,9 +48,12 @@ node test/page.mjs      # tries the page itself, needs Chrome
 
 # a film of three laps with twelve cars, also with Chrome
 WHAT=whole node tools/film.mjs "seed=monza&corners=12&world=street" race.mp4
+
+# the showcase of the whole site in 104 seconds, with music, needs Chrome and ffmpeg
+node tools/showcase.mjs showcase.mp4
 ```
 
-`tools/` holds the scripts that build `public/corners.json`.
+`tools/` also holds the scripts that build `public/corners.json`.
 
 ## Seeds and versions
 
