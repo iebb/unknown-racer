@@ -5,6 +5,7 @@
 //      figure of eight, which crosses itself once on an overpass or through a tunnel), and
 //   2. the lengths of the straights between them are solved so the lap ends where it began.
 // The running order is then searched until no part of the road touches another.
+import { christen, townName, streetName } from './names.js';
 import { Exact as Math, sq } from './exact.js';
 import { airfieldLap, airfieldAround, shiftField } from './airfield.js';
 
@@ -76,6 +77,8 @@ function solveGaps(ux, uy, goal, lo, hi, Dx, Dy, L) {
 }
 
 const pick = (r, a) => a[Math.floor(r() * a.length)];
+/** In random order. Never sort by a random comparison: every browser's sort asks a different number of times, and a link would build another lap there. */
+const shuffle = (a, r) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)), t = a[i]; a[i] = a[j]; a[j] = t; } return a; };
 
 // What good circuits have in common, as counts of real corners to include before filling up at random.
 const KIND = {
@@ -134,7 +137,7 @@ function choosePieces(db, r, o, eight) {
     while (out.length < N - 1) { const a = blockTurn(r, r() < .5 + .5 * Math.max(-.8, Math.min(.8, (goal * (out.length + 2) / N - sum) / 2.2)) ? 1 : -1, loose); out.push(corner(a)); sum += a; }
     const need = goal - sum; if (Math.abs(need) < 38 * RAD || Math.abs(need) > 118 * RAD) continue; out.push(corner(need));
     // Real street races put the pits on the inside, so the corners at both ends of the pit straight turn with the lap and are open enough for a lane beside them.
-    const way = Math.sign(out.reduce((a, e) => a + Math.sign(e.ang), 0)) || 1, fit = out.map((e, i) => [e, i]).filter(([e]) => e.ang * way > 48 * RAD && e.ang * way < 122 * RAD).sort(() => r() - .5).slice(0, 3); for (const [e, i] of fit) { out[i] = streetCorner(e.ang, 23 + r() * 9, db.step); out[i].ends = way; }
+    const way = Math.sign(out.reduce((a, e) => a + Math.sign(e.ang), 0)) || 1, fit = shuffle(out.map((e, i) => [e, i]).filter(([e]) => e.ang * way > 48 * RAD && e.ang * way < 122 * RAD), r).slice(0, 3); for (const [e, i] of fit) { out[i] = streetCorner(e.ang, 23 + r() * 9, db.step); out[i].ends = way; }
     return { bends: out, sign, error: 0, eight, pits: fit.length > 1 && r() < .88 };
   }
   const byCat = new Map();
@@ -399,18 +402,7 @@ function simulate(P, length) {
   return { lap: t, top: Math.max(...v), slow: Math.min(...v) };
 }
 
-const FORM = ['Autodromo', 'Circuit de', 'Circuito de', 'Motorpark', 'Grand Prix of', 'Speedpark', 'Ring of', 'Raceway'];
-const TOWN = [['Port', 'San', 'Santa', 'Grand', 'New', 'Old', 'Upper', 'Bel'], ['Avela', 'Corvane', 'Marlow', 'Tessaro', 'Halden', 'Orsino', 'Kestrel', 'Lumière', 'Varga', 'Ondine', 'Belmar', 'Rocarno', 'Solene', 'Tamsin', 'Ostra', 'Quillon']];
-function christen(r, pieces) {
-  if (pieces.every(p => p.type !== 'bend' || p.src.plain)) return `${pick(r, ['Grand Prix of', 'Streets of', 'Circuit de', 'City of'])} ${pick(r, TOWN[0])} ${pick(r, TOWN[1])}`;
-  const words = pieces.filter(p => p.type === 'bend' && p.src.named && !/\b(Turn|Bend|Curva \d|Exit|Zakr)/.test(p.name)).map(p => p.name.replace(/\s*\(.*?\)|"/g, '').split(/ to | and /)[0]).filter(w => w.length < 17);
-  const a = words.length ? pick(r, words) : 'Nowhere', rest = words.filter(w => w !== a), b = rest.length ? pick(r, rest) : null;
-  return r() < .5 || !b ? `${pick(r, FORM)} ${a}` : `${a}\u2013${b}`;
-}
-
-/** An invented town name. */
-export const streetName = r => pick(r, TOWN[1]);
-export const townName = r => `${pick(r, TOWN[0])} ${pick(r, TOWN[1])}`;
+export { townName, streetName };
 
 /** Generate a circuit. Same seed and options always give the same lap. */
 export function generate(db, opts) {
@@ -438,7 +430,7 @@ export function generate(db, opts) {
     let water = null; if (bay) { water = strait(P, lap.length, lap.pieces, sea, bay, attempt < 60 ? 1 : 1.5) || (attempt > 160 ? strait(P, lap.length, lap.pieces, sea, bay === 'bay' ? 'islands' : 'bay', 1.6) : null); if (!water && (o.land !== 'any' || attempt < 90) && attempt < 330) continue; if (water) land.climb = Math.max(...P.map(p => p.z)) - Math.min(...P.map(p => p.z)); }
     if (airfield) for (const p of P) p.bank = 0;       // runways and taxiways are laid level
     const sim = simulate(P, lap.length), pieces = lap.pieces.map((p, i) => ({ ...p, id: i, s0: (p.s0 - off + lap.length) % lap.length }));
-    return { ...o, name: o.world === 'airport' ? `${townName(r)} Airfield` : christen(r, pieces), points: P, pieces, length: lap.length, closure: lap.closure, turn: lap.turn, ...check, ...land, ...sim, strait: water, airfield, attempts: attempt };
+    return { ...o, ...christen(rngFrom(`${o.seed}|${o.world}|${o.corners}|name`), { world: o.world, sea: !!water }), points: P, pieces, length: lap.length, closure: lap.closure, turn: lap.turn, ...check, ...land, ...sim, strait: water, airfield, attempts: attempt };
   }
   return null;
 }
