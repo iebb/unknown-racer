@@ -64,7 +64,7 @@ export function buildCircuit(c) {
   const noise = 'float hs(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); } float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(hs(i), hs(i + vec2(1, 0)), f.x), mix(hs(i + vec2(0, 1)), hs(i + 1.), f.x), f.y); }';
   const pal = { grass: 0x9ab475, verge: 0xa7bf80, high: 0xc2c18c, low: 0x82a578, rock: 0x9d9a8e, pave: 0xbdbab0, slab: 0xaeaca4, snow: 0xf3f5f4, sand: 0xe0d2a8 }; for (const k in pal) pal[k] = new THREE.Color(pal[k]);
   const shade = (t, x, y, h) => {
-    const rel = h.z / (c.climb || 1) - .5; t.copy(pal.grass).lerp(rel > 0 ? pal.high : pal.low, Math.min(.75, Math.abs(rel))).lerp(pal.verge, 1 - smooth(14, 46, h.d));
+    const rel = w.airfield ? h.z / 45 : h.z / (c.climb || 1) - .5; t.copy(pal.grass).lerp(rel > 0 ? pal.high : pal.low, Math.min(.75, Math.abs(rel))).lerp(pal.verge, 1 - smooth(14, 46, h.d));
     if (h.city) t.copy(pal.pave).lerp(pal.slab, .5 + .5 * Math.sin(x * .031) * Math.sin(y * .027));      // towns are paved from wall to wall
     return t; };
   for (let j = 0, m = 0; j <= ny; j++) for (let i = 0; i <= nx; i++, m++) {
@@ -148,13 +148,13 @@ export function buildCircuit(c) {
   const marked = p => p.place !== 'city' || p.pit; for (const s of [1, -1]) ribbon(p => marked(p) ? { a: s * (E - .42) + .18, b: s * (E - .42) - .18, up: .17 } : { a: s * (E - 1.9) + .08, b: s * (E - 1.9) - .08, up: .17 }, paint, none);
   ribbon((p, i) => (p.place === 'highway' || p.place === 'city') && !p.pit && i % 3 < 2 && Math.abs(p.k) < 1 / 60 ? { a: .1, b: -.1, up: .17 } : null, flat({ color: 0xf0d27a }), none);
   for (const [half, op] of [[2, .14], [1.2, .16]]) ribbon(p => ({ a: p.line + half, b: p.line - half, up: .15 + op * .05 }), new THREE.MeshStandardMaterial({ color: 0x0d1111, transparent: true, opacity: op, depthWrite: false, side: THREE.DoubleSide, roughness: .8 }), none);       // rubbered-in racing line
-  const OLD = new THREE.Color(0x92948a), TURF = new THREE.Color(0x86ab5e), MOWN = new THREE.Color(0x96b86c), PAVED = new THREE.Color(0xa9aaa3), SAND = new THREE.Color(0xd9bf86), stone = flat({ color: 0xaeb2ab }), yard = flat({ color: 0xb5b2a8 });
+  const TURF = new THREE.Color(0x86ab5e), MOWN = new THREE.Color(0x96b86c), PAVED = new THREE.Color(0xa9aaa3), SAND = new THREE.Color(0xd9bf86), stone = flat({ color: 0xaeb2ab }), yard = flat({ color: 0xb5b2a8 });
   for (const s of [1, -1]) {
     const out = p => p.pit && s === w.side ? p.pit.home ? p.pit.edge - .4 : p.pit.b + .8 : Math.max(E, wallAt(p, s) + (p.armco ? .8 : 1.1));
     const edge = (p, d) => ({ a: s > 0 ? out(p) + d : -out(p), b: s > 0 ? out(p) : -out(p) - d });
     const skirt = p => (p.k * s > 1e-4 ? Math.min(9, .8 / p.k * s - out(p)) : 9);          // the bank beside the road narrows inside a corner, where it would fold over itself
     for (const [mat, inTown] of [[grassy, false], [yard, true]]) ribbon(p => p.bridge || w.isCity(p.x, p.y) !== inTown || skirt(p) < 1.2 ? null : { ...edge(p, skirt(p)), [s > 0 ? 'ua' : 'ub']: -skirt(p) / 2, [s > 0 ? 'ub' : 'ua']: .1, color: inTown ? WHITE : pal.verge }, mat);
-    laid((p, i) => p.armco || (p.place === 'country' && !p.bridge && !p.tunnel) ? { a: s > 0 ? out(p) : -E, b: s > 0 ? E : -out(p), up: .06, color: p.old ? OLD : w.isCity(p.x, p.y) ? PAVED : i % 6 < 3 ? TURF : MOWN } : null, grassy, { raw: true });
+    laid((p, i) => p.armco || (p.place === 'country' && !p.bridge && !p.tunnel) ? { a: s > 0 ? out(p) : -E, b: s > 0 ? E : -out(p), up: w.airfield ? 0 : .06, color: w.isCity(p.x, p.y) ? PAVED : i % 6 < 3 ? TURF : MOWN } : null, grassy, { raw: true });
     ribbon(p => town(p) && !(p.pit && s === w.side) ? { a: s > 0 ? E + 9.2 : -out(p), b: s > 0 ? out(p) : -E - 9.2, up: .3 } : null, stone, { raw: true }); ribbon(p => town(p) && !(p.pit && s === w.side) ? { a: s * out(p), b: s * out(p), ua: .3, ub: .1 } : null, concrete, { raw: true });
     laid(p => p.trap?.s === s ? { a: s > 0 ? p.trap.to : -p.trap.from, b: s > 0 ? p.trap.from : -p.trap.to, up: .1, color: SAND } : null, sandy, { raw: true });
     ribbon(p => p.bridge ? { ...edge(p, 2.1), up: .14 } : null, concrete); ribbon(p => p.bridge ? { a: s * (E + 2.1), b: s * (E + 2.1), ua: .14, ub: -1.7 } : null, concrete, { raw: true, cast: true });
@@ -364,7 +364,7 @@ export function buildCircuit(c) {
 
   // ---- trees
   const spots = []; for (let k = 0; k < 11000 && spots.length < 1700; k++) {
-    const x = x0 + 14 + r() * (x1 - x0 - 28), y = y0 + 14 + r() * (y1 - y0 - 28); if (Math.sin(x * .011 + c.length) + Math.cos(y * .013) + Math.sin((x - y) * .006) < .3 + r() * .6 || (w.airfield && (w.airfield.paved(x, y, 6) || (w.airfield.inside(x, y) && r() > .12))) || !w.free(x, y, 31) || (paintMap.inField(x, y) && r() < .94) || stands.some(s => Math.hypot(s.x - x, s.y - y) < 30)) continue;
+    const x = x0 + 14 + r() * (x1 - x0 - 28), y = y0 + 14 + r() * (y1 - y0 - 28); if (Math.sin(x * .011 + c.length) + Math.cos(y * .013) + Math.sin((x - y) * .006) < .3 + r() * .6 || (w.airfield && (w.airfield.paved(x, y, 6) || w.airfield.inside(x, y))) || !w.free(x, y, 31) || (paintMap.inField(x, y) && r() < .94) || stands.some(s => Math.hypot(s.x - x, s.y - y) < 30)) continue;
     if (w.isCity(x, y) && r() > .1) continue; const g = w.height(x, y); if (!w.clear(x, y, 5) || g.water < (w.river ? w.river.width / 2 + 9 : 14) || (w.form === 'alpine' && g.z > c.climb + 40)) continue; spots.push({ x, y, z: g.z, s: .7 + r() * .9 });
   }
   const leafy = s => w.isCity(s.x, s.y) || Math.sin(s.x * .02 + 2) + Math.sin(s.y * .017) > (w.form === 'alpine' ? 1.3 : -.15), plantTrees = (kit, list, hues) => many(kit, vary, list, (m, s, i) => { put(m, i, V(s.x, s.y, s.z - .5), i, s.s * .95, s.s * (.8 + (i % 7) * .06), s.s * .95); m.setColorAt(i, tmp.setHex(hues[i % hues.length])); });
