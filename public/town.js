@@ -2,6 +2,7 @@
 // Streets follow a direction field set by the circuit, so blocks bend with the road; the circuit itself is one of the
 // streets, closed for the race. Everything here is plain geometry: the scene draws it.
 import { Exact as Math, sq } from './exact.js';
+import { growSights } from './sights.js';
 const heavy = x => x * Math.sqrt(x), soft = x => Math.sqrt(x) * Math.sqrt(Math.sqrt(x));
 const TAU = Math.PI * 2, wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 const STEP = 6, HALF = 4.5, WIDE = 8.4;                       // street sample spacing, half width of a street and of an avenue
@@ -255,6 +256,7 @@ export function growTown({ c, airfield, r, E, box, near, height, isCity, rail, w
     }
     var cellsOf = cells, heart = { x: core.x, y: core.y }, business = cbd;
   }
+  growSights({ c, box, marks, lots, cells: cellsOf, streets, decks, street, need, railGap, height, isCity, waterEdge, inBox, beyond, airfield, urbanLap, corners, apart });      // the big sights take their plots last, see sights.js
   const built = (x, y, m) => { if (onMark(x, y, m)) return true; if (cellsOf) for (const b of cellsOf.around(x, y)) if (within(b, x, y, m)) return true; return false; };
   return { lots, marks, streets, junctions, decks, closures, net, street, heart, business, clear: (x, y, m) => street(x, y) > m && !built(x, y, m) && railGap(x, y) > 7 + m };
 }

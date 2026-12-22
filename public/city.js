@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { KITS, GROUND, stationKit, trainKit, barrierKit, streetEndKit, mastKit, ferryKit, dockKit, cargoShipKit, monoKit, monoStopKit, cabinKit, cableStopKit, jetKit } from './landmarks.js';
 import { SIGHTS, PAVE, liven } from './attractions.js';
 import { CITY_SIGHTS, CITY_PAVE, NEON, livenCity } from './skyline.js';
+import { drawSights } from './sightstage.js';
 import { number } from './airfield.js';
 import { trafficLightKit, cityCarKit, boxVanKit, palmKit, oakKit, lampKit, benchKit } from './props.js';
 
@@ -72,7 +73,7 @@ export function drawCity({ offLap, pads = [], c, w, group, many, put, V, onLand,
   const kits = { ...KITS, ...SIGHTS, ...CITY_SIGHTS }, floorOf = { ...GROUND, ...PAVE, ...CITY_PAVE }, neon = vary.clone(); neon.userData = { neon: .62 }; for (const kind of Object.keys(kits)) { const own = w.marks.filter(b => b.kind === kind); if (!own.length) continue; const s = kind === 'castle' ? .1 : .3; many(new THREE.BoxGeometry(1, 1, 1), flat({ color: floorOf[kind] }), kind === 'castle' ? [] : own, (m, b, i) => { const z0 = b.base - 2; put(m, i, V(b.x, b.y, (z0 + b.z + s) / 2), b.rot, b.w, b.z + s - z0, b.d); }); many(kits[kind](), NEON.has(kind) ? neon : vary, own, (m, b, i) => put(m, i, V(b.x, b.y, b.z + (kind === 'castle' ? 3 : s)), b.rot)); }
 
   // ---- railway
-  const trains = []; { const tick = f => trains.push(f), b = w.box; liven({ marks: w.marks, group, mat: vary, neon, tick, at: V }); livenCity({ marks: w.marks, pads: pads.map(q => ({ ...q, z: q.z + .7 })), group, mat: vary, neon, tick, at: V, middle: { x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2, z: c.climb }, reach: Math.min(b.x1 - b.x0, b.y1 - b.y0) }); }
+  const trains = []; { const tick = f => trains.push(f), b = w.box; liven({ marks: w.marks, group, mat: vary, neon, tick, at: V }); livenCity({ marks: w.marks, pads: pads.map(q => ({ ...q, z: q.z + .7 })), group, mat: vary, neon, tick, at: V, middle: { x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2, z: c.climb }, reach: Math.min(b.x1 - b.x0, b.y1 - b.y0) }); drawSights({ marks: w.marks, many, put, V, onLand, vary, group, tick, isCity: w.isCity }); }
   // ---- promenade: quay wall, paving, railing, palms, lamps and benches facing the water (which lies to the right)
   for (const q of w.quays) { const s0 = 3.4, s1 = -3.4; solid.add(q, s0, s1, 0, 0, 0xd9cfb8); solid.add(q, .5, -.5, .02, .02, 0xb98f6a); solid.add(q, s1, s1, 0, -7, 0xa9a699); solid.add(q, s0, s0, 0, -2, 0xb9b5a6); solid.add(q, s1 + .25, s1 + .15, 1.05, 1.05, 0xf4f3ec); solid.add(q, s1 + .2, s1 + .2, 1.05, .98, 0xf4f3ec); solid.add(q, s1 + .2, s1 + .2, .6, .54, 0xf4f3ec); }
   { const all = w.quays.flatMap(q => q.map((p, i) => ({ p, i, h: at(q, i) }))), spot = (e, o) => { const [x, y] = side(e.p, e.h, o); return V(x, y, e.p[2]); }; many(palmKit(), vary, all.filter(e => e.i % 3 === 1), (m, e, i) => { put(m, i, spot(e, 2.4), i, .85, .85 + (i % 4) * .08, .85); m.setColorAt(i, tmp.setHex(i % 2 ? 0x7a9f57 : 0x6a9155)); }); many(lampKit(), vary, all.filter(e => e.i % 4 === 2), (m, e, i) => put(m, i, spot(e, 2.9), e.h + Math.PI, .6, .55, .6)); many(benchKit(), vary, all.filter(e => e.i % 4 === 0), (m, e, i) => put(m, i, spot(e, 1), e.h + Math.PI)); }
