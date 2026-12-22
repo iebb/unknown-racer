@@ -7,6 +7,7 @@
 // The running order is then searched until no part of the road touches another.
 import { christen, townName, streetName } from './names.js';
 import { Exact as Math, sq } from './exact.js';
+import { PLACES, anyNature, natureOf } from './settings.js';
 import { airfieldLap, airfieldAround, shiftField } from './airfield.js';
 
 export const WIDTH = 15;                 // road width, metres
@@ -408,8 +409,10 @@ export { townName, streetName };
 export function generate(db, opts) {
   const o = { seed: 'randomgp', corners: 14, cats: ['f1', 'gp', 'legend', 'us', 'game'], relief: 1, world: 'mixed', land: 'any', ...opts };
   if (!o.cats.length) o.cats = ['f1'];
-  o.layout = o.layout || 'any';
-  const r = rngFrom(`${o.seed}|${o.corners}|${[...o.cats].sort().join()}|${o.world}|${o.layout}`);
+  // `world` may name a place from settings.js: it stands for a layout, a terrain and a nature. A terrain chosen by hand still wins.
+  o.layout = o.layout || 'any'; const place = PLACES[o.world]; if (place) { o.setting = o.world; o.world = place.world; if (o.land === 'any') o.land = place.land; if (o.layout === 'any') o.layout = place.layout || 'any'; }
+  o.nature = place ? place.nature : anyNature(rngFrom(`${o.seed}|nature`), o); const rolling = o.relief * natureOf(o).relief * (place?.relief || 1) * (o.land === 'lake' || o.land === 'isle' ? .5 : 1);
+  const r = rngFrom(`${o.seed}|${o.corners}|${[...o.cats].sort().join()}|${o.world}|${o.layout}${o.setting ? '|' + o.setting : ''}`);
   o.style = o.world === 'street' ? 'street' : o.world === 'airport' ? 'airfield' : o.layout !== 'any' ? o.layout : ['tilke', 'classic', o.world === 'semi' ? 'street' : 'free', 'free'][Math.floor(r() * 4)];
   const sea = rngFrom(`${o.seed}|bay`), bay = o.world === 'airport' ? null : o.land === 'bay' || o.land === 'islands' ? o.land : o.land === 'any' && o.world !== 'airport' && sea() < .24 ? (sea() < .5 ? 'bay' : 'islands') : null;
   for (let attempt = 1; attempt <= 400; attempt++) {
@@ -424,13 +427,13 @@ export function generate(db, opts) {
     // Elevation needs samples in lay-out order (piece 0 first); speeds need them in lap order.
     const laid = P.map((_, i) => P[(i - line + n) % n]), lapS = laid.map(p => p.s);
     laid.forEach(p => { p.s = (p.s + off) % lap.length; });
-    const land = elevate(laid, lap.pieces, lap.length, r, o.relief * (o.world === 'street' ? .55 : airfield ? 0 : 1), check.cross);
+    const land = elevate(laid, lap.pieces, lap.length, r, rolling * (o.world === 'street' ? .55 : airfield ? 0 : 1), check.cross);
     for (const l of land.levels) for (const k of ['over', 'under']) l[k] = (l[k] - line + n) % n;
     laid.forEach((p, i) => { p.s = lapS[i]; });
     let water = null; if (bay) { water = strait(P, lap.length, lap.pieces, sea, bay, attempt < 60 ? 1 : 1.5) || (attempt > 160 ? strait(P, lap.length, lap.pieces, sea, bay === 'bay' ? 'islands' : 'bay', 1.6) : null); if (!water && (o.land !== 'any' || attempt < 90) && attempt < 330) continue; if (water) land.climb = Math.max(...P.map(p => p.z)) - Math.min(...P.map(p => p.z)); }
     if (airfield) for (const p of P) p.bank = 0;       // runways and taxiways are laid level
     const sim = simulate(P, lap.length), pieces = lap.pieces.map((p, i) => ({ ...p, id: i, s0: (p.s0 - off + lap.length) % lap.length }));
-    return { ...o, ...christen(rngFrom(`${o.seed}|${o.world}|${o.corners}|name`), { world: o.world, sea: !!water }), points: P, pieces, length: lap.length, closure: lap.closure, turn: lap.turn, ...check, ...land, ...sim, strait: water, airfield, attempts: attempt };
+    return { ...o, ...christen(rngFrom(`${o.seed}|${o.setting || o.world}|${o.corners}|name`), { world: o.world, sea: !!water, tongues: place?.tongues }), points: P, pieces, length: lap.length, closure: lap.closure, turn: lap.turn, ...check, ...land, ...sim, strait: water, airfield, attempts: attempt };
   }
   return null;
 }

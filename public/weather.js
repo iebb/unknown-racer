@@ -6,7 +6,7 @@ const LOOKS = {
   haze: { low: 0xe9ebe6, high: 0x9dbccf, cloud: 0xf6f6f2, hills: [0xd9e1e2, 0xced9db], flare: 0xffeccb, sun: 0xfff4e2, power: 2.05, white: 0xfafaf6, air: 0xf5f9ff, ground: 0xa6b3a4, fill: 2.05 },
 };
 /** The look of a seed, always the same one: { name, low, high, cloud, hills, flare, sun, power, white, air, ground, fill }. low is also the fog, white is how a white thing looks. */
-export function daylight(seed) { let h = 2166136261; for (const k of `light${seed}`) h = Math.imul(h ^ k.charCodeAt(0), 16777619) >>> 0; const f = ((h ^ h >>> 15) >>> 0) % 100, name = f < 58 ? 'noon' : f < 82 ? 'gold' : 'haze'; return { name, ...LOOKS[name] }; }
+export function daylight(seed, skies = null) { let h = 2166136261; for (const k of `light${seed}`) h = Math.imul(h ^ k.charCodeAt(0), 16777619) >>> 0; const f = ((h ^ h >>> 15) >>> 0) % 100, name = skies ? skies[f % skies.length] : f < 58 ? 'noon' : f < 82 ? 'gold' : 'haze'; return { name, ...LOOKS[name] }; }
 
 const part = h => [(h >> 16 & 255) / 255, (h >> 8 & 255) / 255, (h & 255) / 255], SWAP = [['vec3(.875, .906, .902)', 'uLow', q => q.low], ['vec3(.36, .58, .76)', 'uHigh', q => q.high], ['vec3(.98, .98, .96)', 'uPuff', q => q.cloud], ['vec3(.80, .86, .88)', 'uHill', q => q.hills[0]], ['vec3(.72, .81, .84)', 'uHill2', q => q.hills[1]], ['vec3(1., .85, .6)', 'uFlare', q => q.flare]];
 /** Put a look on the stage of main.js. Call it after the day's colours were set, not at night. Fixed colours in the sky's shader become settings the first time. */

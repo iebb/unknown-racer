@@ -1,7 +1,9 @@
 // Sound and effects without a browser: node test/effects.mjs [circuits]
 // Fake cars drive through the logic of feel.js, sound.js (on a stand-in for Web Audio that rejects bad numbers) and effects.js.
+import { PLACES } from '../public/settings.js';
 import { registerHooks } from 'node:module';
 import { readFileSync } from 'node:fs';
+const SPOTS = Object.keys(PLACES);   // every fourth circuit is one of the places modelled on a real one
 registerHooks({ resolve: (s, c, next) => (s === 'three' ? { url: new URL('../public/vendor/three.module.min.js', import.meta.url).href, shortCircuit: true } : next(s, c)) });
 const { feel, gearbox } = await import('../public/feel.js'), S = await import('../public/sound.js'), { createEffects } = await import('../public/effects.js'), { onRoad, groundAt } = await import('../public/scene.js');
 const T = await import('three'), { prepare, generate } = await import('../public/generator.js'), { buildWorld } = await import('../public/world.js'), { createDrive, robot } = await import('../public/drive.js');
@@ -30,7 +32,7 @@ for (const k of ['Gain', 'BiquadFilter', 'StereoPanner', 'WaveShaper', 'Dynamics
 
 const db = prepare(JSON.parse(readFileSync(new URL('../public/corners.json', import.meta.url)))), N = +process.argv[2] || 10; let worst = 0, cost = 0, frames = 0, most = 0;
 for (let i = 0; i < N; i++) { // twenty cars that slide, spin, lock, leave the road and hit things
-  const c = generate(db, { seed: `fx${i}`, corners: 9 + i % 12, world: ['mixed', 'street', 'semi', 'country', 'airport'][i % 5], land: 'any' }); c.scenery = buildWorld(c); const r = seeded(i + 9), P = c.points, n = P.length, group = { add() {}, remove() {} }, fx = createEffects(group, { onRoad, circuit: () => c, random: r }), eye = { position: new T.Vector3() };
+  const c = generate(db, { seed: `fx${i}`, corners: 9 + i % 12, world: i % 4 === 3 ? SPOTS[(i >> 2) % SPOTS.length] : ['mixed', 'street', 'semi', 'country', 'airport'][i % 5], land: 'any' }); c.scenery = buildWorld(c); const r = seeded(i + 9), P = c.points, n = P.length, group = { add() {}, remove() {} }, fx = createEffects(group, { onRoad, circuit: () => c, random: r }), eye = { position: new T.Vector3() };
   const drives = Array.from({ length: 20 }, (_, k) => { const D = createDrive(c); D.car.i = (n - 6 - k * 3) % n; D.recover(); return D; }), mark = fx.group.children[0].geometry.attributes;
   for (let f = 0; f < 60 * 14; f++) { drives.forEach((D, k) => { const q = robot(c, D.car, 1); if (k % 4 === 1 && f % 300 > 200) q.steer = k % 8 > 4 ? 1 : -1; for (let j = 0; j < 2; j++) D.step(q, 1 / 120); Object.assign(D.car, { slip: Math.max(0, Math.sin(f / 40 + k)), lock: f % 170 < 30 ? 1 : 0, spin: f < 60 ? .8 : 0, yaw: Math.sin(f / 25 + k) * .3 }); if (f % 400 === 399) D.recover(); }); const a = drives[0].car; eye.position.set(a.x - 9 * Math.cos(a.h), a.z + 3, -(a.y - 9 * Math.sin(a.h))); const t0 = performance.now(); fx.update(drives.map(D => D.car), 1 / 60, eye); cost += performance.now() - t0; frames++; }
   const st = fx.stats(); most = Math.max(most, st.puffs); check(st.marks > 200 && st.cars === 20, 'no marks', JSON.stringify(st)); const p = mark.position.array, col = mark.color.array;
