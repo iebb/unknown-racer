@@ -96,6 +96,8 @@
     <div class="row"><button id="resAgain" class="hot">Race again</button><button id="resMenu">Change race</button><button id="resExit">Exit</button></div>
   </div>
 </section>
+<script>/* a file that did not arrive, or an old one beside new ones just after an update, stops the page before it can say so */
+setTimeout(function () { var e = document.getElementById('name'); if (e.textContent === 'Loading corners…') e.textContent = 'Still loading. Reload the page if nothing happens.'; }, 15000);</script>
 <script type="module" src="main.js"></script>
 </body>
 </html>
