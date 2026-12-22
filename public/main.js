@@ -1,6 +1,7 @@
 import { NIGHT, nightify } from './night.js';
 import * as THREE from 'three';
 import { OrbitControls } from './vendor/OrbitControls.js';
+import { idealLap, createChase, createLook } from './chase.js';
 import { prepare, generate, alter, VERSION } from './generator.js';
 import { find, address, write, typed, suits, moves } from './link.js';
 import { createEditor } from './edit.js';
@@ -50,12 +51,13 @@ const camera = new THREE.PerspectiveCamera(38, 1, 1, 20000), controls = new Orbi
 controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.ROTATE, RIGHT: THREE.MOUSE.ROTATE }; controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE }; canvas.addEventListener('mousedown', e => { if (e.button === 1) e.preventDefault(); });      // drag moves the map, middle or right drag turns it
 Object.assign(controls, { screenSpacePanning: false, enableDamping: true, dampingFactor: .08, maxPolarAngle: 1.45, minDistance: 60 });
 controls.addEventListener('start', () => { fly = null; controls.autoRotate = false; });
+const chaser = createChase(camera, controls), shoulder = createLook(canvas, () => S.view === 'drive' && aids.cam === 'chase' && !race.halt, v => store.set('zoom', v), +store.get('zoom')); canvas.addEventListener('dblclick', () => { if (S.view === 'chase') chaser.home(); });
 const air = new THREE.HemisphereLight(0xffffff, 0x9fb09a, 1.9); scene.add(air);
 const sun = new THREE.DirectionalLight(0xfff1dc, 2.4); sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -.0006; sun.shadow.normalBias = 1.2; scene.add(sun, sun.target);
 const car = buildCar(); nightify(car); scene.add(car); const tail = brakeLight(); car.add(tail);
 const rivals = createRivals(scene), ghostCar = createGhostCar(), gantry = createStartLights(), pitwork = createPitwork(scene, car.userData.wheels), diagram = createDiagram($('wheels')), marshals = createMarshals(scene); nightify(gantry); scene.add(ghostCar, gantry);
 const sound = createSound(), effects = createEffects(scene, { onRoad, circuit: () => C }); let stands = [];
-const sky = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 20), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, depthTest: false, vertexShader: 'varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix * vec4(mat3(modelViewMatrix) * position, 1.); }',
+const sky = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 20), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, depthTest: false, vertexShader: 'varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix * vec4(mat3(modelViewMatrix) * position, 1.); gl_Position.z = gl_Position.w * .999; }',
   fragmentShader: `varying vec3 d; uniform float uNight; float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); } float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + 1.), f.x), f.y); }
   void main(){ vec3 v = normalize(d); vec3 c = mix(vec3(.875, .906, .902), vec3(.36, .58, .76), smoothstep(0., .55, v.y)); vec2 az = normalize(v.xz + 1e-5) + 20.; for (int k = 0; k < 2; k++) { float q = float(k), hl = .012 + .026 * n(az * (3. - q) + 9. * q) + .012 * n(az * 11. + q * 4.) + .004 * n(az * 40.) - q * .008; c = mix(c, mix(vec3(.80, .86, .88), vec3(.72, .81, .84), q), step(v.y, hl) * smoothstep(-.01, .012, v.y) * .8); } if (v.y > .02) { vec2 p = v.xz / (v.y + .12) * 1.6; float q = n(p) * .5 + n(p * 2.1) * .28 + n(p * 4.3) * .15 + n(p * 9.) * .07; c = mix(c, vec3(.98, .98, .96), smoothstep(.5, .74, q) * smoothstep(.02, .2, v.y) * .85); } float s = max(0., dot(v, normalize(vec3(-.75, .95, -.45)))); c += vec3(1., .85, .6) * (pow(s, 400.) + .12 * pow(s, 12.)); if (uNight > .5) { c = mix(vec3(.20, .17, .20), vec3(.02, .035, .075), smoothstep(-.02, .32, v.y)); vec2 g = vec2(atan(v.z, v.x) * 90., v.y * 120.), i = floor(g); float star = step(.985, h(i)) * smoothstep(.45, .0, length(fract(g) - .5)) * smoothstep(.1, .4, v.y); c += star * (.4 + .6 * h(i + 7.)); float m = dot(v, normalize(vec3(-.75, .95, -.45))); c += vec3(.95, .95, .88) * smoothstep(.99955, .9997, m) + vec3(.10, .12, .16) * pow(max(0., m), 60.); } gl_FragColor = vec4(c, 1.); }` })); sky.material.uniforms.uNight = NIGHT.uNight; sky.renderOrder = -10; sky.frustumCulled = false; sky.visible = false; scene.add(sky);
 /** Shadows cover the whole model from above, and only the surroundings of the car at road level, where they can be sharp. */
@@ -168,11 +170,7 @@ const strip = {};
 function drawHead(s) { if (!strip.bg) return; const { g } = strip; g.putImageData(strip.bg, 0, 0); g.fillStyle = '#14211d'; g.fillRect(s / C.length * strip.w - 1, 0, 2, strip.h); }
 
 // ---------------------------------------------------------------- frame loop
-function sample(t) {
-  const P = C.points, n = P.length; let a = 0, b = n - 1; while (a < b) { const m = (a + b + 1) >> 1; P[m].t <= t ? a = m : b = m - 1; }
-  const p = P[a], q = P[(a + 1) % n], t1 = a === n - 1 ? C.lap : q.t, s1 = a === n - 1 ? C.length : q.s, f = Math.min(1, (t - p.t) / (t1 - p.t)), L = (x, y) => x + (y - x) * f, dh = Math.atan2(Math.sin(q.h - p.h), Math.cos(q.h - p.h));
-  return { x: L(p.x, q.x), y: L(p.y, q.y), z: L(p.z, q.z), h: p.h + dh * f, bank: L(p.bank, q.bank), k: L(p.k, q.k), v: L(p.v, q.v), s: L(p.s, s1), piece: p.piece, slope: Math.atan2(q.z - p.z, s1 - p.s), i: a };
-}
+let lapOf = null; const sample = t => { if (lapOf?.c !== C) lapOf = { c: C, run: idealLap(C) }; return lapOf.run.at(t); };          // the lap on the racing line
 /** Stand the car on its four wheels: tilt it to fit the ground under them, then lift until none is below the surface. */
 function settleCar(i, x, y, h, lift = 0, lean = 0) {
   const co = Math.cos(h), si = Math.sin(h), feet = [[1.85, .95], [1.85, -.95], [-1.72, .95], [-1.72, -.95]].map(([u, l]) => [u, l, groundAt(C, i, x + co * u - si * l, y + si * u + co * l)]);
@@ -184,28 +182,26 @@ globalThis.gp.scene = scene;
 Object.assign(globalThis.gp, { rivals, go: (mode, o) => { if (S.view !== 'drive') enter(); begin(mode, o); } }); Object.defineProperties(globalThis.gp, { drive: { get: () => drive }, contest: { get: () => contest } });      // gp.go('race', { laps: 3, rivals: 11, level: 'hard', slot: 'back' }) skips the menu
 const eye = new THREE.Vector3(), look = new THREE.Vector3(), v3 = new THREE.Vector3(); let last = performance.now(), snap = true, slow = 0;
 function frame(now) {
-  requestAnimationFrame(frame); const dt = Math.min(.1, (now - last) / 1000); last = now; if (!C) return; const low = S.view === 'chase' || S.view === 'drive', D0 = low ? 0 : camera.position.distanceTo(controls.target), ground = low || S.view === 'orbit' && D0 < 1100 && camera.position.y - controls.target.y < D0 * .66; sky.visible = model.userData.far.visible = model.userData.fine.visible = ground; for (const m of model.userData.route) m.visible = (aids.route || editor.on) && D0 > 420; scene.fog.near = low ? 500 : ground ? 900 : 1e5; scene.fog.far = low ? 3200 : ground ? 3700 : 2e5; if (S.view === 'drive' ? !race.halt : S.playing) model.userData.drive(dt); aimSun(low);
+  requestAnimationFrame(frame); const dt = Math.min(.1, (now - last) / 1000); last = now; if (!C) return; const low = S.view === 'drive' || S.view === 'chase' && chaser.far < 240, D0 = low ? 0 : camera.position.distanceTo(controls.target), ground = low || S.view !== 'top' && D0 < 1100 && camera.position.y - controls.target.y < D0 * .66; sky.visible = model.userData.far.visible = model.userData.fine.visible = ground; for (const m of model.userData.route) m.visible = (aids.route || editor.on) && D0 > 420; scene.fog.near = low ? 500 : ground ? 900 : 1e5; scene.fog.far = low ? 3200 : ground ? 3700 : 2e5; if (S.view === 'drive' ? !race.halt : S.playing) model.userData.drive(dt); aimSun(low);
   // slower machines get a lower resolution instead of a slideshow
   if (low && document.hasFocus()) { slow = dt > .026 ? slow + dt : Math.max(0, slow - dt * 2); if (slow > 1.5 && detail > .55) { detail *= .8; slow = 0; effects.quality(detail); resize(); } }
   if (S.view === 'drive') { padPause(); if (!race.halt || race.peek) { race.peek = false; driveFrame(race.halt ? 0 : dt); if (!race.halt) feedback(dt); } renderer.render(scene, camera); return; }
   if (S.playing) S.t = (S.t + dt) % C.lap;
   const p = sample(S.t); settleCar(p.i, p.x, p.y, p.h); for (const w of car.userData.wheels) w.rotation.z -= p.v * dt / .36 * (S.playing ? 1 : 0); tail.set(S.playing && sample((S.t + .1) % C.lap).v < p.v - .8 ? 1 : 0);
-  const chase = S.view === 'chase'; beacon.visible = !chase; car.visible = true;
+  const chase = S.view === 'chase'; beacon.visible = !chase; car.visible = true; let settled = null;
   if (chase) {
-    const back = 13, ex = p.x - Math.cos(p.h) * back, ey = p.y - Math.sin(p.h) * back, ahead = sample((S.t + .55) % C.lap);
-    const e = v3.set(ex, onRoad(p, 0).y + 4.2 - Math.sin(p.slope) * back, -ey), k = snap ? 1 : 1 - Math.exp(-dt * 9); eye.lerp(e, k); look.lerp(onRoad(ahead, 0, 1.4), snap ? 1 : 1 - Math.exp(-dt * 7)); snap = false;
-    if (eye.distanceTo(e) > 30) eye.copy(e); camera.position.copy(eye); camera.lookAt(look); camera.rotateZ(p.bank * .45);
+    if (snap) { chaser.cut(); snap = false; } settled = chaser.frame(car.position, p, dt, (x, z) => (p.tunnel ? null : C.scenery.height(x, -z).z + 1.2)); const near = Math.max(.5, chaser.far * .04); if (Math.abs(camera.near - near) > near * .1) { camera.near = near; camera.updateProjectionMatrix(); }
   } else {
     if (fly) { const f = Math.min(1, (now - fly.at) / fly.ms), e = 1 - (1 - f) ** 3; camera.position.lerpVectors(fly.p0, fly.pos, e); controls.target.lerpVectors(fly.t0, fly.target, e); if (f === 1) fly = null; }
     controls.update(dt); const D = camera.position.distanceTo(controls.target); camera.near = Math.max(4, D * .12); camera.far = D * 5 + 4000; camera.updateProjectionMatrix(); const d = camera.position.distanceTo(car.position); beacon.position.copy(car.position).y += 1; beacon.scale.setScalar(d * .0062); beacon.visible = d > 170;
   }
   if (p.piece !== S.piece) { S.piece = p.piece; for (const li of $('order').children) li.setAttribute('aria-current', li.dataset.ids.split(',').includes(String(p.piece))); }
   figures($('speed'), Math.round(p.v * 3.6)); figures($('clock'), mmss(S.t)); if (document.activeElement !== $('scrub') || S.playing) $('scrub').value = p.s / C.length * 1000; drawHead(p.s);
-  $('mini').hidden = !chase || !$('card').hidden || aids.map === 'off'; if (chase) drawMini(p); showLine(chase ? { i: p.i, v: p.v } : null);
-  placeLabels(chase); renderer.render(scene, camera); editor.frame();
+  $('mini').hidden = !chase || !$('card').hidden || aids.map === 'off'; if (chase) drawMini(p); showLine(chase && chaser.far < 240 ? { i: p.i, v: p.v } : null);
+  placeLabels(chase); renderer.render(scene, camera); settled?.(); editor.frame();
 }
 function placeLabels(chase) {
-  camera.updateMatrixWorld(); const boxes = [$('views'), $('card')].filter(e => !e.hidden).map(e => e.getBoundingClientRect()).map(b => [b.left, b.right, b.top, b.bottom]), w = innerWidth, h = innerHeight, a = clearArea(), far = chase ? 420 : 1e9;
+  camera.updateMatrixWorld(); const boxes = [$('views'), $('card')].filter(e => !e.hidden).map(e => e.getBoundingClientRect()).map(b => [b.left, b.right, b.top, b.bottom]), w = innerWidth, h = innerHeight, a = clearArea(), far = chase && chaser.far < 240 ? 420 : 1e9;
   if (!aids.names && S.picked < 0) { for (const l of labels) l.el.style.visibility = 'hidden'; return; }
   const list = !aids.names ? labels.filter(l => { const on = l.p.id === S.picked; if (!on) l.el.style.visibility = 'hidden'; return on; }) : S.picked >= 0 ? [...labels].sort((x, y) => (y.p.id === S.picked) - (x.p.id === S.picked)) : labels;
   for (const l of list) {
@@ -222,7 +218,7 @@ $('edit').onclick = () => edit(); $('done').onclick = () => edit(false);
 
 // ---------------------------------------------------------------- controls
 function setView(v) {
-  if (v === 'chase' && editor.on) edit(false); S.view = v; for (const b of $('views').querySelectorAll('[data-view]')) b.setAttribute('aria-pressed', b.dataset.view === v); controls.enabled = v !== 'chase'; controls.enableRotate = v !== 'top'; snap = true; camera.fov = v === 'chase' ? 62 : 38; camera.near = .5; camera.far = 20000; resize();
+  if (v === 'chase' && editor.on) edit(false); S.view = v; for (const b of $('views').querySelectorAll('[data-view]')) b.setAttribute('aria-pressed', b.dataset.view === v); controls.enabled = true; controls.enableRotate = v !== 'top'; chaser.set(v === 'chase'); if (v === 'chase') chaser.home(false); snap = true; camera.fov = v === 'chase' ? 62 : 38; camera.near = .5; camera.far = 20000; resize();
   if (v === 'chase') { fly = null; setPlay(true); } else goTo(homeView(v === 'top'), 0);
 }
 function setPlay(on) { S.playing = on; $('play').innerHTML = on ? '<svg viewBox="0 0 16 16"><path d="M3 2h3.6v12H3zM9.4 2H13v12H9.4z"/></svg>' : '<svg viewBox="0 0 16 16"><path d="M4 1.8v12.4L14 8z"/></svg>'; $('play').ariaLabel = on ? 'Pause the lap' : 'Play the lap'; }
@@ -244,7 +240,7 @@ $('views').onclick = e => { if (e.target.dataset.view) setView(e.target.dataset.
 $('names').onclick = () => { aids.names = !aids.names; $('names').setAttribute('aria-pressed', aids.names); store.set('names', aids.names ? 'on' : 'off'); }; $('names').setAttribute('aria-pressed', aids.names);
 const setRoute = on => { aids.route = on; $('route').setAttribute('aria-pressed', on); store.set('route', on ? 'on' : 'off'); }; setRoute(aids.route); $('route').onclick = () => setRoute(!aids.route);
 $('order').onclick = e => { const li = e.target.closest('li'); if (li) select(+li.dataset.id); };
-$('scrub').oninput = e => { const s = e.target.value / 1000 * C.length, P = C.points; let i = P.findIndex(p => p.s > s); if (i < 0) i = P.length; S.t = P[Math.max(0, i - 1)].t; snap = true; };
+$('scrub').oninput = e => { const s = e.target.value / 1000 * C.length; S.t = (sample(S.t), lapOf.run.when(s)); snap = true; };
 addEventListener('keydown', e => { if (S.view === 'drive' || e.target.closest?.('input,button,select') || e.metaKey || e.ctrlKey || e.altKey) return; if (e.code === 'Space') { e.preventDefault(); setPlay(!S.playing); } else if (e.key === 'n') fresh(); else if (e.key === 'h') setRoute(!aids.route); else if (e.key === 'e') edit(); else if (e.key === 'Escape' && C) S.picked >= 0 ? select(-1) : edit(false); });
 addEventListener('resize', resize); addEventListener('popstate', () => { readUrl(); if (S.seed) make(null); });
 
@@ -337,9 +333,9 @@ function driveFrame(dt) {
   if (near) {      // fixed to the car: above the driver, or low on the nose
     const nose = aids.cam === 'nose'; car.updateMatrixWorld(); camera.position.set(...(nose ? [1.62, .78, 0] : [-.21, 1.24, 0])).applyMatrix4(car.matrixWorld); eye.copy(camera.position); const to = v3.set(12, nose ? .55 : .35, 0).applyMatrix4(car.matrixWorld); look.lerp(to, k(26)); camera.position.x += rnd() * .4; camera.position.y += rnd() * .5; camera.up.set(0, 1, 0).applyQuaternion(car.quaternion); camera.lookAt(look); camera.up.set(0, 1, 0);
   } else {
-    const back = 8.6 + d.v * .03, e = v3.set(0, y + 3 - Math.sin(sl) * back, 0); race.h += Math.atan2(Math.sin(d.h - race.h), Math.cos(d.h - race.h)) * k(7); e.set(d.x - Math.cos(race.h) * back, e.y, -(d.y - Math.sin(race.h) * back)); eye.set(e.x, eye.y + (e.y - eye.y) * k(8), e.z); if (snap) eye.y = e.y;
-    if (p.wl || p.wr) { const c0 = -(eye.x - p.x) * Math.sin(p.h) + (-eye.z - p.y) * Math.cos(p.h), hi = p.wl ? p.wl - .5 : 99, lo = p.wr ? .5 - p.wr : -99, m = Math.max(lo, Math.min(hi, c0)) - c0; if (Math.abs(p.k) < 1 / 90) { eye.x -= Math.sin(p.h) * m; eye.z -= Math.cos(p.h) * m; } }
-    camera.position.set(eye.x + rnd(), eye.y + rnd(), eye.z); look.set(d.x + Math.cos(d.h) * 9, y + 1.3 + Math.sin(sl) * 9, -(d.y + Math.sin(d.h) * 9)); camera.lookAt(look); camera.rotateZ(d.bank * .45 * Math.cos(rel));
+    shoulder.update(dt, d.v); const away = (8.6 + d.v * .03) * shoulder.zoom, back = away * Math.cos(shoulder.pitch), e = v3.set(0, y + 3 * shoulder.zoom ** .9 + Math.sin(shoulder.pitch) * away - Math.sin(sl) * back * Math.cos(shoulder.yaw), 0); race.h += Math.atan2(Math.sin(d.h - race.h), Math.cos(d.h - race.h)) * k(7); const way = race.h + shoulder.yaw; e.set(d.x - Math.cos(way) * back, e.y, -(d.y - Math.sin(way) * back)); eye.set(e.x, eye.y + (e.y - eye.y) * k(8), e.z); if (snap) eye.y = e.y;
+    if ((p.wl || p.wr) && shoulder.zoom < 1.6 && !shoulder.yaw) { const c0 = -(eye.x - p.x) * Math.sin(p.h) + (-eye.z - p.y) * Math.cos(p.h), hi = p.wl ? p.wl - .5 : 99, lo = p.wr ? .5 - p.wr : -99, m = Math.max(lo, Math.min(hi, c0)) - c0; if (Math.abs(p.k) < 1 / 90) { eye.x -= Math.sin(p.h) * m; eye.z -= Math.cos(p.h) * m; } }
+    camera.position.set(eye.x + rnd(), eye.y + rnd(), eye.z); { const f = 9 * Math.max(0, Math.cos(shoulder.yaw)); look.set(d.x + Math.cos(d.h) * f, y + 1.3 + Math.sin(sl) * f, -(d.y + Math.sin(d.h) * f)); } camera.lookAt(look); camera.rotateZ(d.bank * .45 * Math.cos(rel));
   }
   const fov = near ? 68 + d.v * .1 : 64 + d.v * .16; if (Math.abs(camera.fov - fov) > .1) { camera.fov += (fov - camera.fov) * k(4); camera.updateProjectionMatrix(); } snap = false;
   figures($('rTime'), contest ? (contest.time ? mmss(over ? contest.me.time : contest.time - contest.me.from) : '0:00.0') : d.started ? mmss(d.time) : '0:00.0'); const best = contest ? contest.me.best : d.best; figures($('rBest'), best ? clock(best, 2) : 'none'); figures($('rSpeed'), Math.round(Math.abs(d.v) * 3.6)); figures($('gear'), d.v < -.2 ? 'R' : d.v < .5 ? 'N' : d.gear); revs(d.rpm); board(d);

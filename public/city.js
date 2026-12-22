@@ -26,7 +26,7 @@ class Strips {
 }
 const finer = (pts, step) => { const out = [pts[0]]; for (let i = 1; i < pts.length; i++) { const a = pts[i - 1], b = pts[i], m = Math.max(1, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) / step)); for (let k = 1; k <= m; k++) out.push([a[0] + (b[0] - a[0]) * k / m, a[1] + (b[1] - a[1]) * k / m, (a[2] || 0) + ((b[2] || 0) - (a[2] || 0)) * k / m]); } return out; };
 
-export function drawCity({ offLap, pads = [], c, w, group, many, put, V, onLand, flat, asphalt, vary, r }) {
+export function drawCity({ ads, offLap, pads = [], c, w, group, many, put, V, onLand, flat, asphalt, vary, r }) {
   const O2 = new THREE.Object3D(), tmp = new THREE.Color(), P = c.points, solid = new Strips(), tar = new Strips(), mark = new Strips(), H = 4.5;
   const at = (q, i) => { const a = q[Math.max(0, i - 1)], b = q[Math.min(q.length - 1, i + 1)]; return Math.atan2(b[1] - a[1], b[0] - a[0]); };
   const side = (p, h, o) => [p[0] - Math.sin(h) * o, p[1] + Math.cos(h) * o];
@@ -84,7 +84,7 @@ export function drawCity({ offLap, pads = [], c, w, group, many, put, V, onLand,
   for (const q of w.quays) { const s0 = 3.4, s1 = -3.4; solid.add(q, s0, s1, 0, 0, 0xd9cfb8); solid.add(q, .5, -.5, .02, .02, 0xb98f6a); solid.add(q, s1, s1, 0, -7, 0xa9a699); solid.add(q, s0, s0, 0, -2, 0xb9b5a6); solid.add(q, s1 + .25, s1 + .15, 1.05, 1.05, 0xf4f3ec); solid.add(q, s1 + .2, s1 + .2, 1.05, .98, 0xf4f3ec); solid.add(q, s1 + .2, s1 + .2, .6, .54, 0xf4f3ec); }
   { const all = w.quays.flatMap(q => q.map((p, i) => ({ p, i, h: at(q, i) }))), spot = (e, o) => { const [x, y] = side(e.p, e.h, o); return V(x, y, e.p[2]); }; many(palmKit(), vary, all.filter(e => e.i % 3 === 1), (m, e, i) => { put(m, i, spot(e, 2.4), i, .85, .85 + (i % 4) * .08, .85); m.setColorAt(i, tmp.setHex(i % 2 ? 0x7a9f57 : 0x6a9155)); }); many(lampKit(), vary, all.filter(e => e.i % 4 === 2), (m, e, i) => put(m, i, spot(e, 2.9), e.h + Math.PI, .6, .55, .6)); many(benchKit(), vary, all.filter(e => e.i % 4 === 0), (m, e, i) => put(m, i, spot(e, 1), e.h + Math.PI)); }
   // ---- railways, freeways, trams and monorails with everything that runs on them
-  const lines = drawLines({ w, group, many, put, V, onLand, flat, vary, neon, solid, tar, mark, r, rnd: rngFrom('service' + c.seed), crossing });
+  const lines = drawLines({ ads, w, group, many, put, V, onLand, flat, vary, neon, solid, tar, mark, r, rnd: rngFrom('service' + c.seed), crossing });
   many(cargoShipKit(), vary, w.marks.filter(b => b.kind === 'port'), (m, b, i) => put(m, i, V(b.x + Math.cos(b.sea) * 37, b.y + Math.sin(b.sea) * 37, w.sea), b.rot));
   // ---- runways; every so often something lands or takes off on the ones still in use
   const SLAB = [0x8f9187, 0x989a90, 0x86897f, 0x93948c, 0x9c9d92], ghost = text => { const el = document.createElement('canvas'); el.width = 84; el.height = 128; const g = el.getContext('2d'); g.fillStyle = 'rgba(196,197,187,.75)'; g.font = '900 78px Overpass, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.save(); g.translate(42, 70); g.scale(.88, 1.5); g.fillText(text, 0, 0); g.restore(); g.globalCompositeOperation = 'destination-out'; for (let i = 0; i < 90; i++) { g.globalAlpha = r(); g.fillRect(r() * 84, r() * 128, 2 + r() * 7, 1 + r() * 3); } const t = new THREE.CanvasTexture(el); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return flat({ map: t, transparent: true, depthWrite: false }); };

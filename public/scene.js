@@ -11,6 +11,7 @@ import { palaceKit } from './landmarks.js';
 import { nightify, lightMap } from './night.js';
 import { buildHorizon } from './horizon.js';
 import { buildRoadside } from './roadside.js';
+import { createAds } from './ads.js';
 import { fillPockets } from './pockets.js';
 import { drawCountry, paintCountry, bedRoads } from './village.js';
 import { helipadKit } from './skyline.js';
@@ -287,7 +288,7 @@ export function buildCircuit(c) {
   }
   const pads = w.lots.filter(b => b.pad).map(b => ({ x: b.x, y: b.y, z: b.top + b.h + .3, rot: b.rot }));
   drawCountry({ c, w, group, many, put, V, onLand, flat, vary, asphalt });
-  const drive = drawCity({ offLap, pads, c, w, group, many, put, V, onLand, flat, asphalt, vary, r });
+  const plates = createAds({ w, P, r: rngFrom('ads' + c.seed), V, onLand, flat }), drive = drawCity({ ads: plates, offLap, pads, c, w, group, many, put, V, onLand, flat, asphalt, vary, r });
 
   // ---- start/finish straight and pit lane
   const line = document.createElement('canvas'); line.width = 128; line.height = 32; const g2 = line.getContext('2d'); for (let i = 0; i < 16; i++) for (let j = 0; j < 4; j++) { g2.fillStyle = (i + j) % 2 ? '#14211d' : '#fff'; g2.fillRect(i * 8, j * 8, 8, 8); }
@@ -356,7 +357,7 @@ export function buildCircuit(c) {
   const look = styleOf(c), neonBars = [], bodies = [], needles = [], caps = [], plant = [], hips = [], slabs = [], shift = (b, u, v) => [b.x + Math.cos(b.rot) * u - Math.sin(b.rot) * v, b.y + Math.sin(b.rot) * u + Math.cos(b.rot) * v];
   for (const b of w.lots) {
     const g = b.z, tint2 = look.walls[b.tone], total = b.top - b.z + b.h, style = total > 34 ? (b.tone % 2 ? 1 : 2) : b.tone % 3 === 2 ? 2 : 0;
-    const add = (z0, h, wd, dp, st) => { bodies.push({ b, z0, h, wd, dp, st, tint2 }); caps.push({ b, z: z0 + h, wd: wd + .7, dp: dp + .7 }); }; let z = g - 2, roof; if (b.hotel !== undefined) { hotel(b, { bodies, caps, plant, bars: neonBars, shift }); continue; }
+    const add = (z0, h, wd, dp, st) => { bodies.push({ b, z0, h, wd, dp, st, tint2 }); caps.push({ b, z: z0 + h, wd: wd + .7, dp: dp + .7 }); }; let z = g - 2, roof; if (b.hotel !== undefined) { hotel(b, { bodies, caps, plant, bars: neonBars, shift, ads: plates }); continue; }
     if (b.shape !== undefined) {                          // business district: each tower has a silhouette of its own
       const glassT = [0x8fb0bd, 0xa9c0c4, 0x7f9aa8, 0xc2b8a0, 0x9fb8b0, 0x88a0b8][b.tone], part = (u, v, turn, z0, h, wd, dp, st = 1) => { const [x, y] = shift(b, u, v), q = { ...b, x, y, rot: b.rot + turn }; bodies.push({ b: q, z0, h, wd, dp, st, tint2: glassT }); return q; }, top = (q, z0, wd, dp) => caps.push({ b: q, z: z0, wd, dp }), W2 = b.w, D2 = b.d, z9 = g + total; add(z, 12, W2, D2, 2);
       if (b.shape === 1) { const m = 15, h = (total - 10) / m; for (let k = 0; k < m; k++) { const s = .74 - k * .008, q = part(0, 0, k * .062, g + 10 + k * h, h + .02, W2 * s, W2 * s); if (k % 3 === 2 || k === m - 1) top(q, g + 10 + (k + 1) * h, W2 * s + .5, W2 * s + .5); } }
@@ -383,13 +384,14 @@ export function buildCircuit(c) {
   many(new THREE.BoxGeometry(1, .55, 1), flat({ color: look.deck }), caps, (m, q, i) => put(m, i, V(q.b.x, q.b.y, q.z + .1), q.b.rot, q.wd, 1, q.dp)); many(roofPlantKit(), vary, plant, (m, q, i) => { const [x, y] = shift(q.b, -1.5, 1); put(m, i, V(x, y, q.z), q.b.rot, .8 + q.roof * .4, 1, .8 + q.roof * .4); });
   many(new THREE.BoxGeometry(1, 1, 1), flat({}), slabs, (m, q, i) => { put(m, i, V(q.b.x, q.b.y, q.z), q.b.rot, q.b.w * .82, .24, q.b.d + 2.6); m.setColorAt(i, tmp.setHex(0xf4f2ea)); }); many(new THREE.BoxGeometry(1, 1, 1), flat({ color: 0x55676b, transparent: true, opacity: .5 }), slabs, (m, q, i) => put(m, i, V(q.b.x, q.b.y, q.z + .55), q.b.rot, q.b.w * .82, .9, q.b.d + 2.55), false);
   const hip = new THREE.ConeGeometry(Math.SQRT1_2, 1, 4, 1).rotateY(Math.PI / 4).toNonIndexed(); hip.computeVertexNormals(); many(hip, flat({}), hips, (m, q, i) => { put(m, i, V(q.b.x, q.b.y, q.z + 2.1), q.b.rot, q.b.w + 1.6, 4.2, q.b.d + 1.6); m.setColorAt(i, tmp.setHex(look.roofs[q.b.tone % 3])); });
-  drawQuarters({ w, group, many, put, V, flat, vary, bars: neonBars, tmp });
+  drawQuarters({ w, group, many, put, V, flat, vary, bars: neonBars, tmp }); plates.hoardings(stands); plates.draw({ many, put, vary, group, tmp });
 
   // ---- trees
   const spots = []; for (let k = 0; k < 11000 * Math.min(1.6, N.many) && spots.length < 1700 * N.many; k++) {
     const x = x0 + 14 + r() * (x1 - x0 - 28), y = y0 + 14 + r() * (y1 - y0 - 28); if (Math.sin(x * .011 + c.length) + Math.cos(y * .013) + Math.sin((x - y) * .006) < N.thin + r() * .6 || (w.airfield && (w.airfield.paved(x, y, 6) || w.airfield.inside(x, y))) || !w.free(x, y, N.near) || (paintMap.inField(x, y) && r() < .94) || stands.some(s => Math.hypot(s.x - x, s.y - y) < 30)) continue;
     if (w.isCity(x, y) && r() > .1) continue; const g = w.height(x, y); if (!w.clear(x, y, 5) || g.water < (w.river ? w.river.width / 2 + 9 : 14) || (w.form === 'alpine' && g.z > c.climb + 40)) continue; spots.push({ x, y, z: g.z, s: .7 + r() * .9 });
   }
+  for (let i = spots.length - 1; i >= 0; i--) if (plates.hides(spots[i].x, spots[i].y)) spots.splice(i, 1);
   const leafy = s => w.isCity(s.x, s.y) || Math.sin(s.x * .02 + 2) + Math.sin(s.y * .017) > (w.form === 'alpine' ? 1.3 : -.15), plantTrees = (kit, list, hues) => many(kit, vary, list, (m, s, i) => { put(m, i, V(s.x, s.y, s.z - .5), i, s.s * .95, s.s * (.8 + (i % 7) * .06), s.s * .95); m.setColorAt(i, tmp.setHex(hues[i % hues.length])); });
   // a plantation: trees in straight rows where other places have their crops
   if (N.rows) for (const [X, Y, a, mu, mv] of paintMap.fields) { const co = Math.cos(a), si = Math.sin(a); for (let u = -mu; u <= mu; u += 9.5) for (let v = -mv; v <= mv; v += 9.5) { const x = X + co * u - si * v, y = Y + si * u + co * v; if (spots.length < 5200 && x > x0 + 8 && x < x1 - 8 && y > y0 + 8 && y < y1 - 8 && w.free(x, y, 24) && w.clear(x, y, 4)) spots.push({ x, y, z: onLand(x, y), s: .85 + r() * .25, row: true }); } }

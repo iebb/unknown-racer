@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { join, normalize, extname } from 'node:path';
 
-const TYPE = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html; charset=utf-8', '.json': 'application/json', '.woff2': 'font/woff2' };
+const TYPE = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html; charset=utf-8', '.json': 'application/json', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.png': 'image/png' };
 /** A server for the public folder; listen() is up to the caller. */
 export const site = root => createServer(async (q, a) => {
   let p = '/'; try { p = normalize(decodeURIComponent(new URL(q.url, 'http://x').pathname)); } catch { /* an address that is no address gets the page */ }

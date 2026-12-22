@@ -5,7 +5,7 @@ import * as THREE from 'three';
 const NEON = [0xff3fa4, 0x35d6ff, 0xffc23d, 0x9a5bff, 0xff4a35, 0x3df0b0], SKIN = [0xc9a566, 0xa47a58, 0xf1e6d0, 0xd9a893, 0x86a9ab, 0xe3cfa2];
 
 /** One hotel, as boxes for the scene's own façade: a podium along the street and one of four towers. The road lies on the -v side. */
-export function hotel(b, { bodies, caps, plant, bars, shift }) {
+export function hotel(b, { bodies, caps, plant, bars, shift, ads }) {
   const g = b.z, H = b.top - b.z + b.h, W = b.w, D = b.d, tint2 = SKIN[b.tone], face = b.hotel === 2 ? 1 : 2, glow = NEON[b.tone], other = NEON[(b.tone + 2 + Math.floor(b.seed * 3)) % 6];
   const part = (u, v, turn, z0, z1, wd, dp, st = face) => { const [x, y] = shift(b, u, v), q = { ...b, x, y, rot: b.rot + turn }; bodies.push({ b: q, z0: g + z0, h: z1 - z0, wd, dp, st, tint2 }); caps.push({ b: q, z: g + z1, wd: wd + .7, dp: dp + .7 }); return q; };
   const bar = (u, v, z0, z1, wd, dp, color, turn = 0) => { const [x, y] = shift(b, u, v); bars.push({ x, y, rot: b.rot + turn, z0: g + z0, z1: g + z1, wd, dp, color }); };
@@ -17,7 +17,7 @@ export function hotel(b, { bodies, caps, plant, bars, shift }) {
   else { let lo = 9; [.9, .7, .46].forEach((s, k) => { const hi = [.5, .8, 1][k] * H; part(0, 1, 0, lo, hi, W * s, D * (.72 - k * .14)); bar(0, 1 - D * (.36 - k * .07) - .3, hi - .9, hi, W * s, .4, k % 2 ? other : glow); lo = hi; }); front = 1 - D * .22; half = W * .23; }
   bar(0, front - .5, top - 1.1, top, half * 2, .5, glow); bar(0, front - .6, top - 7, top - 2.4, half * 1.1, .4, other); plant.push({ b, z: g + top + .3, roof: .7 });
   // the sign by the forecourt: a pole, two lit panels and a crown
-  const u = (b.seed < .5 ? -1 : 1) * (W / 2 - 4), v = -D / 2 - 2.6, h = 15 + b.seed * 9; bar(u, v, -1, h - 9, .9, .9, 0xd9d4c8); bar(u, v, h - 9, h - 3.6, 6.4, 1, glow); bar(u, v, h - 3.2, h, 5, 1.1, other); bar(u, v, h + .2, h + .8, 6.6, 1.2, NEON[(b.tone + 1) % 6]);
+  const u = (b.seed < .5 ? -1 : 1) * (W / 2 - 4), v = -D / 2 - 2.6, h = 15 + b.seed * 9; bar(u, v, -1, h - 9, .9, .9, 0xd9d4c8); bar(u, v, h - 9, h - 3.6, 6.4, 1, glow); bar(u, v, h - 3.2, h, 5, 1.1, other); bar(u, v, h + .2, h + .8, 6.6, 1.2, NEON[(b.tone + 1) % 6]); { const [x, y] = shift(b, u, v); ads.hotel({ x, y, rot: b.rot, panel: g + h - 6.3, crown: g + h - 1.6, glow, other, seed: b.seed }); }
 }
 
 export function drawQuarters({ w, group, many, put, V, flat, vary, bars, tmp }) {

@@ -12,7 +12,7 @@ const HUES = [0xf2f3ef, 0x23292b, 0x8f989a, 0xb3261a, 0x2b4f86, 0xd9d2bd, 0x3958
 const place = (p, h, u, v) => [p.x + Math.cos(h) * u - Math.sin(h) * v, p.y + Math.sin(h) * u + Math.cos(h) * v];
 
 /** solid, tar, mark: the strips the city is made of. crossing(x, y, d): is there a street corner within d? Returns the running service and tick(dt, hooks). */
-export function drawLines({ w, group, many, put, V, onLand, flat, vary, neon, solid, tar, mark, r, rnd, crossing }) {
+export function drawLines({ ads, w, group, many, put, V, onLand, flat, vary, neon, solid, tar, mark, r, rnd, crossing }) {
   const N = w.network, T = w.transit, Q = new THREE.Object3D(), tmp = new THREE.Color(), boxes = [], panes = [], lights = [], boards = [], ticks = [], trams = T.lines.filter(l => l.kind === 'tram'), beams = T.lines.filter(l => l.kind === 'monorail');
   // windows that stay dark by day and are lit from inside at night
   const pane = vary.clone(); pane.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\nglowAdd = vec3(1., .83, .55) * .72;'); }; pane.customProgramCacheKey = () => 'pane';
@@ -100,6 +100,7 @@ export function drawLines({ w, group, many, put, V, onLand, flat, vary, neon, so
     for (const g of [1, -1]) { const strip = (a, b, z, color, S = solid) => S.add(P, Math.max(a * g, b * g), Math.min(a * g, b * g), z, z, color); strip(inner, outer, .27, 0xcfcabb); strip(inner + .12, inner + .42, .285, 0xf0d27a, mark); solid.add(P, g * inner, g * inner, .27, -.2, 0xaaa798); solid.add(P, g * outer, g * outer, .27, -.2, 0xaaa798); for (const k of [0, P.length - 1]) { const p = along(l.pts, s0 + (k ? 13 : -13)), [x, y] = place(p, p.h, 0, g * (inner + outer) / 2); box(boxes, x, y, p.z + .06, p.h, .14, .4, outer - inner, 0xaaa798); }
       const p = along(l.pts, s0), o = broad ? 4.02 : q.half + 1.42, [x, y] = place(p, p.h, broad ? 0 : 1, g * o), z = broad ? p.z + .27 : Math.max(onLand(x, y) + .3, p.z + .13); shelters.push({ x, y, z, h: p.h + (g > 0 ? Math.PI : 0), k: broad ? .82 : 1 }); board(...place(p, p.h, broad ? 0 : 1, g * (o - (broad ? .68 : .84))), z + 2.78, p.h - g * Math.PI / 2, .42, q.name, l.color); }
   }
+  for (const q of shelters) ads.shelter(q.x + Math.cos(q.h) * 2.95 + Math.sin(q.h) * .12 * q.k, q.y + Math.sin(q.h) * 2.95 - Math.cos(q.h) * .12 * q.k, q.z + 1.3, q.h, .96 * q.k, 1.6);
   many(shelterKit(), vary, shelters, (m, q, i) => put(m, i, V(q.x, q.y, q.z), q.h, 1, 1, q.k)); many(shelterGlass(), pane, shelters, (m, q, i) => put(m, i, V(q.x, q.y, q.z), q.h, 1, 1, q.k), false); many(shelterLight(), neon, shelters, (m, q, i) => put(m, i, V(q.x, q.y, q.z), q.h, 1, 1, q.k), false);
 
   // ---- monorails: a beam for each direction, which come together at the ends of the line
