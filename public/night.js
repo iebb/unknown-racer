@@ -1,0 +1,23 @@
+// Night racing. One low-resolution map says how much floodlight or street light falls on each spot of the ground; every lit
+// material reads it, so a floodlit lap through a lit city costs no more lamps than the day does.
+import * as THREE from 'three';
+
+export const NIGHT = { uNight: { value: 0 }, uGlow: { value: null }, uBox: { value: new THREE.Vector4(0, 0, 1, 1) } };
+/** Red: circuit floodlights. Green: street lamps. */
+export function lightMap(c, w) {
+  const { x0, x1, y0, y1 } = w.box, W = x1 - x0, H = y1 - y0, S = 1024, el = document.createElement('canvas'); el.width = el.height = S; const g = el.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, S, S); g.globalCompositeOperation = 'lighter'; g.lineJoin = g.lineCap = 'round'; const X = x => (x - x0) / W * S, Y = y => (y - y0) / H * S, k = S / Math.max(W, H);
+  const line = (pts, width, color, close) => { g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y)))); if (close) g.closePath(); g.lineWidth = Math.max(1, width * k); g.strokeStyle = color; g.stroke(); };
+  const lap = c.points.filter((_, i) => i % 2 === 0).map(p => [p.x, p.y]); for (const [wd, a] of [[190, 16], [140, 24], [100, 40], [70, 62], [46, 113]]) line(lap, wd, `rgb(${a},0,0)`, true);
+  for (const [wd, a] of [[40, 34], [22, 80]]) { g.beginPath(); for (const s of w.streets) s.pts.forEach(([x, y], i) => (i ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y)))); g.lineWidth = Math.max(1, wd * k); g.strokeStyle = `rgb(0,${a},0)`; g.stroke(); } for (const q of w.quays) line(q, 16, 'rgb(0,110,0)'); for (const b of w.marks) line([[b.x, b.y], [b.x + 1, b.y]], b.d * 1.2, 'rgb(0,120,0)');
+  const t = new THREE.CanvasTexture(el); t.flipY = false; t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; NIGHT.uGlow.value?.dispose(); NIGHT.uGlow.value = t; NIGHT.uBox.value.set(x0, y0, 1 / W, 1 / H);
+}
+/** Teach every standard material under `root` to read the map. material.userData: neon = shines by itself, lit = share of the floodlight it takes. */
+export function nightify(root) {
+  const seen = new Set(); root.traverse(o => { for (const m of [o.material].flat()) { if (!m?.isMeshStandardMaterial || m.userData.nightly || seen.has(m)) continue; seen.add(m); m.userData.nightly = true;
+    const first = m.onBeforeCompile, key = m.customProgramCacheKey.bind(m), own = key(), neon = { value: m.userData.neon || 0 }, lit = { value: m.userData.lit ?? 1 }; m.customProgramCacheKey = () => own + '|night';
+    m.onBeforeCompile = function (s, r) { first?.call(m, s, r); Object.assign(s.uniforms, NIGHT, { uNeon: neon, uLit: lit });
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vNW;').replace('#include <project_vertex>', '#include <project_vertex>\nvec4 nw = vec4(transformed, 1.);\n#ifdef USE_INSTANCING\nnw = instanceMatrix * nw;\n#endif\nvNW = (modelMatrix * nw).xyz;');
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vNW; uniform float uNight, uNeon, uLit; uniform sampler2D uGlow; uniform vec4 uBox; vec3 glowAdd = vec3(0.);')
+        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\nif (uNight > 0.) { vec4 fl = texture2D(uGlow, vec2(vNW.x - uBox.x, -vNW.z - uBox.y) * uBox.zw); totalEmissiveRadiance += uNight * (diffuseColor.rgb * (uLit * (vec3(1., .97, .90) * fl.r * .95 + vec3(1., .74, .44) * fl.g * .42) + uNeon) + glowAdd); }'); };
+    m.needsUpdate = true; } });
+}

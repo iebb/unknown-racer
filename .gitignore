@@ -1,0 +1,7 @@
+node_modules/
+.wrangler/
+.claude/
+.DS_Store
+__pycache__/
+.env*
+.dev.vars

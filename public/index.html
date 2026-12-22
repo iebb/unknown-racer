@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Random GP: circuits made of famous corners</title>
+<meta name="description" content="Builds a closed racing circuit from real corners, lost legends and video-game bends, in 3D.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2314211d'/%3E%3Cpath d='M8 22V13a5 5 0 0 1 10 0v6a3.5 3.5 0 0 0 7 0V9' fill='none' stroke='%23ff4a1c' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
+</head>
+<body>
+<canvas id="view" aria-label="3D view of the circuit. Drag to move, middle-drag to turn, scroll to zoom."></canvas>
+<div id="labels" aria-hidden="true"></div>
+
+<aside id="panel">
+  <header>
+    <p class="mark">Random GP</p>
+    <h1 id="name">Loading corners…</h1>
+    <dl id="stats"></dl>
+  </header>
+  <ol id="order" aria-label="Running order"></ol>
+  <section id="setup" aria-label="Circuit settings">
+    <div class="picks">
+      <label>Setting <select id="world"><option value="mixed">Mixed</option><option value="street">Street circuit</option><option value="semi">Semi-street</option><option value="country">Countryside</option><option value="airport">Airport</option></select></label>
+      <label>Terrain <select id="land"><option value="any">Surprise me</option><option value="river">River valley</option><option value="coast">Coast</option><option value="bay">Bay</option><option value="islands">Islands</option><option value="alpine">Mountains</option></select></label>
+      <label>Time <select id="time"><option value="any">Surprise me</option><option value="day">Day</option><option value="night">Night</option></select></label>
+    </div>
+    <label class="range">Corners <input id="count" type="range" min="8" max="24" value="14"><output id="countOut">14</output></label>
+    <div class="go">
+      <button id="drive" class="hot">Drive this circuit</button>
+      <button id="new" class="primary">New circuit</button>
+      <button id="copy">Copy link</button>
+    </div>
+    <p id="credit">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>, <a href="https://github.com/bacinger/f1-circuits" target="_blank" rel="noopener">f1-circuits</a>. <a href="https://github.com/iebb/unknown-racer" target="_blank" rel="noopener">Source on GitHub</a></p>
+  </section>
+</aside>
+
+<div id="views" role="group" aria-label="Camera">
+  <button data-view="orbit" aria-pressed="true">Orbit</button>
+  <button data-view="chase" aria-pressed="false">Chase</button>
+  <button data-view="top" aria-pressed="false">Map</button>
+  <button id="names" aria-pressed="false">Names</button>
+</div>
+
+<section id="card" hidden aria-live="polite"></section>
+
+<section id="deck" aria-label="Lap">
+  <button id="play" aria-label="Pause the lap"></button>
+  <div id="read"><b id="speed">0</b><span>km/h</span><i id="clock">0:00.0</i></div>
+  <div id="profile"><canvas id="strip"></canvas><input id="scrub" type="range" min="0" max="1000" value="0" aria-label="Position on the lap"></div>
+</section>
+<canvas id="mini" width="300" height="300" hidden aria-hidden="true"></canvas>
+<section id="race" hidden aria-label="Driving">
+  <div class="top"><div class="times"><b id="rTime">0:00.0</b><dl><dt>Best</dt><dd id="rBest">none</dd><dt>Target</dt><dd id="rGoal"></dd></dl></div></div>
+  <p id="next"></p><p id="say" role="status"></p>
+  <div class="dash"><b id="rSpeed">0</b><span>km/h</span><i id="gear">N</i></div>
+  <div class="exit"><button id="auto" aria-pressed="false">Auto-drive</button><button id="box" aria-pressed="false">Pit stop</button><button id="again">Restart</button><button id="sound" aria-pressed="false">Sound on</button><button id="cog" aria-label="Driving settings" aria-expanded="false" aria-controls="aids"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M10.2 2.5h3.6l.6 2.8 1.9 1.1 2.7-.9 1.8 3.1-2.1 1.9v2.9l2.1 1.9-1.8 3.1-2.7-.9-1.9 1.1-.6 2.9h-3.6l-.6-2.9-1.9-1.1-2.7.9-1.8-3.1 2.1-1.9v-2.9L3.2 8.6 5 5.5l2.7.9 1.9-1.1z"/></svg></button><button id="quit">Exit</button></div>
+  <div class="keys" id="aids" hidden>
+    <label>Racing line <select id="aid-line"><option value="full">Full</option><option value="corners">Braking only</option><option value="off">Off</option></select></label>
+    <label>Braking assist <select id="aid-brake"><option value="on">On</option><option value="off">Off</option></select></label>
+    <label class="kb">Keys <select id="aid-keys"><option value="wasd">Arrows or WASD</option><option value="azdots">A Z and , .</option><option value="azarrows">A Z and ← →</option></select></label>
+    <p id="hint" class="kb"></p>
+  </div>
+  <div class="pads"><button data-pad="left" aria-label="Steer left">◀</button><button data-pad="right" aria-label="Steer right">▶</button><i></i><button data-pad="brake">Brake</button><button data-pad="gas">Go</button></div>
+</section>
+<script type="module" src="main.js"></script>
+</body>
+</html>

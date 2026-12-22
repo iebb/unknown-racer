@@ -1,0 +1,1 @@
+{"type":"module","private":true,"name":"unknown-racer","scripts":{"start":"python3 -m http.server 4173 --directory public","test":"node test/loops.mjs && node test/drive.mjs"}}
