@@ -20,34 +20,37 @@ Random closed-loop race circuits, stitched together from famous real corners and
 - A tyre display that shows wear, warmth and damage part by part, with damage from none to severe, where a big crash ends the race
 - Tyre grip, warmth and wear, gears, engine sound, smoke, skid marks and sparks, by day or by night
 - Racing line that uses the kerbs, braking assist in three strengths, auto-drive and automatic pit stops
-- A turning minimap with water, streets and hills, and a sign for the next turn
-- Every circuit has a link: the same seed and settings build the same one, in any browser and in every later version
+- A turning minimap with water, streets and hills in four sizes, and a sign for the next turn
+- Drag any corner on the map to propose another route: the road follows, the rest of the place stays, and the link remembers it
+- A chase view that follows the racing line round the lap; zoom, turn and move it like the map, double-click to go back behind the car
+- Every circuit has a link of its own, like [/street/12/monza](https://unknown.ieb.app/street/12/monza): the same seed and settings build the same one, in any browser and in every later version
 - Save circuits in your browser or to a file, start from presets, or drive the circuit of the day, the same for everybody
 - Export to Assetto Corsa, rFactor, F1 Challenge, TORCS, Speed Dreams or glTF
 
 ## Driving
 
-| | WASD / arrows | AZERTY / other |
-|---|---|---|
-| Throttle, brake | `W` `S` or `↑` `↓` | `A` `Z` |
-| Steer | `A` `D` or `←` `→` | `,` `.` or `←` `→` |
+| | WASD | AZ | Arrow keys |
+|---|---|---|---|
+| Throttle, brake | `W` `S` | `A` `Z` | `↑` `↓` |
+| Steer | `A` `D` | `,` `.` or `←` `→` | `←` `→` |
 
-`P` toggles auto-drive, `B` calls a pit stop and `C` changes the camera. Key layout, assists and the ghost are behind the cog.
+`P` requests a pit stop, `T` toggles auto-drive, `C` changes the camera, `M` the size of the map and `Esc` pauses. The wheel sets how far behind the car the camera is and a drag looks round. The page asks for the key layout before the first drive; it is behind the cog afterwards, with the assists and the ghost. A gamepad works too.
 
 ## Running it
 
 It is a static site with no build step.
 
 ```bash
-npm start     # http://localhost:4173, needs Python 3
-npm test      # generates circuits and has robots drive them, needs Node
+npm start               # http://localhost:4173, needs Node
+npm test                # generates circuits and has robots drive them
+node test/page.mjs      # tries the page itself, needs Chrome
 ```
 
 `tools/` holds the scripts that build `public/corners.json`.
 
 ## Seeds and versions
 
-A lap follows from the seed, the number of corners, the kind of circuit, the terrain and the version of the generator, and from nothing else. A link without a version, like `?seed=monza&corners=16&world=street`, belongs to version 1. A link without a seed makes a new circuit with its settings every time.
+A lap follows from the seed, the number of corners, the kind of circuit, the terrain and the version of the generator, and from nothing else. An address reads `/kind/corners/seed`, then what is not left to the generator: the terrain, `day` or `night`, corners that have been moved and by how many metres, and the version unless it is 2. `/country/14/monza/river/3.60.40` has its third corner 60 m east and 40 m north of where the generator put it. Older links with a question mark, like `?seed=monza&corners=16&world=street`, still work; without a version they belong to version 1. A link without a seed makes a new circuit with its settings every time.
 
 `public/gen/` keeps a copy of the generator and its corner database for every version, and the page builds old links with those. What stays the same is the lap: its corners, shape, heights, length and name. The width of the road and the scenery may still get better.
 
