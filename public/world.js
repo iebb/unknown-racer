@@ -60,7 +60,10 @@ export function buildWorld(c) {
 
   // ---- where the town ends: at the river or the strait when there is one, otherwise where the country roads begin
   let bank = null; const cityPts = P.filter((p, i) => i % 3 === 0 && p.place === 'city'), openPts = P.filter((p, i) => i % 3 === 0 && p.place === 'country');
-  const isCity = (x, y) => { if (!hasTown) return false; if (!partTown) return true; if (bank) return bank(x, y) > 0; let a = 1e18, b = 1e18; for (const p of cityPts) a = Math.min(a, sq(p.x - x) + sq(p.y - y)); for (const p of openPts) b = Math.min(b, sq(p.x - x) + sq(p.y - y)); return a < b; };
+  // Squared distance to the closest of many points: looks ring by ring through square bins and stops when no closer one can follow.
+  const BIN = 120, gather = l => { const m = new Map(); for (const p of l) { const k = Math.floor(p.x / BIN) * 65536 + Math.floor(p.y / BIN); m.has(k) ? m.get(k).push(p) : m.set(k, [p]); } return { m, l }; }; let cityBins = null, openBins = null;
+  const nearest = (g, x, y) => { let d = 1e18; if (g.l.length < 60) { for (const p of g.l) d = Math.min(d, sq(p.x - x) + sq(p.y - y)); return d; } const a = Math.floor(x / BIN), b = Math.floor(y / BIN); for (let k = 0; k < 60; k++) { if (k > 1 && d <= sq((k - 1) * BIN)) return d; for (let i = -k; i <= k; i++) for (let j = -k; j <= k; j += Math.abs(i) === k ? 1 : 2 * k || 1) for (const p of g.m.get((a + i) * 65536 + b + j) || []) d = Math.min(d, sq(p.x - x) + sq(p.y - y)); } return d; };
+  const isCity = (x, y) => { if (!hasTown) return false; if (!partTown) return true; if (bank) return bank(x, y) > 0; return nearest(cityBins ||= gather(cityPts), x, y) < nearest(openBins ||= gather(openPts), x, y); };
   // The town keeps to one bank: street pieces on it stay streets, everything over the water is countryside.
   const settleBank = f => { let k = 0; for (const p of cityPts) k += Math.sign(f(p.x, p.y)); const sg = k < 0 ? -1 : 1; bank = (x, y) => sg * f(x, y); for (const p of P) { const q = c.pieces[p.piece]; if (q.start || p.place === 'oval' || p.place === 'highway') continue; const m = P[Math.floor(((q.s0 + q.len / 2) % L) / L * n) % n]; p.place = bank(m.x, m.y) > 0 ? 'city' : 'country'; } };
   if (partTown && isles > 1) {                            // whole islands are town or country
@@ -94,7 +97,7 @@ export function buildWorld(c) {
     if (partTown) { let l = 0, t = 0; for (const p of cityPts) sideOf(p.x, p.y) > 0 ? l++ : t++; bad += 90 * Math.min(l, t) / cityPts.length; l = Math.max(l, 1) > t; let w = 0; for (const p of openPts) w += sideOf(p.x, p.y) > 0 === l; bad += 40 * w / (openPts.length || 1) - 60; }
     pts.forEach((q, i) => {
       const e = land(q.x, q.y); q.h = e.z; if (e.d < 52) bad += .7; if (Math.hypot(q.x - start.x, q.y - start.y) < 260) bad += 3; for (const w of lvl) if (Math.hypot(q.x - w.x, q.y - w.y) < 130) bad += 9;
-      const b = pts[i + 1]; if (b) near(q.x, q.y, 1, p => { if (cross(q, b, p, P[(p.i + 1) % n])) { bridges++; if (Math.abs(p.k) > 1 / 90) bad += 7; if (p.pit) bad += 60; } });
+      const b = pts[i + 1]; if (b) near(q.x, q.y, 1, p => { if (cross(q, b, p, P[(p.i + 1) % n])) { bridges++; if (Math.abs(p.k) > 1 / 90) bad += 7; if ([-14, 0, 14].some(j => P[(p.i + j + n) % n].pit)) bad += 1e3; } });
     });
     if (bridges < 1 || bridges > 4) continue; bad -= bridges * 5.5;
     if (pts[0].h < pts.at(-1).h) pts.reverse(); let run = 1e9; for (const q of pts) { run = Math.min(run, q.h - 5.2); q.z = run; }

@@ -8,6 +8,7 @@
 import { Exact as Math, sq } from './exact.js';
 
 export const WIDTH = 15;                 // road width, metres
+export const CORNERS = [2, 50];          // fewest and most corners on offer: from two hairpins to a small Nordschleife
 const CLEAR = 50, CELL = 52, COARSE = 6; // spacing goal, spatial hash cell, coarse stride (samples)
 const TAU = Math.PI * 2, RAD = Math.PI / 180;
 
@@ -100,6 +101,30 @@ function streetCorner(ang, R, step) {
 /** A street corner's angle. Planned grids are nearly square, most cities are a little off, old towns are anything but. */
 const blockTurn = (r, sg, loose) => { const q = r(), off = (r() + r() - 1) * loose; return sg * (q < .74 ? 90 + off : q < .94 ? 48 + off * .7 : 112 + Math.abs(off) * .6) * RAD; };
 
+/**
+ * Laps of two to four corners. With so few there is no luck in the angles: they are drawn first, adding up to a full turn, and a
+ * real corner close to each is looked for. Two corners means two hairpins joined by two long straights, as at AVUS.
+ */
+function chooseFew(db, r, o) {
+  const N = o.corners, sign = r() < .6 ? -1 : 1, spread = N === 2 ? .12 : N === 3 ? .5 : .42, w = Array.from({ length: N }, () => 1 + (r() - .5) * spread), t = w.reduce((a, b) => a + b, 0), want = w.map(v => sign * TAU * v / t);
+  const town = o.world === 'street' ? N : o.world === 'semi' ? N >> 1 : o.world === 'mixed' && r() < .5 ? 1 : 0, wide = e => N > 2 || Math.hypot(e.dx, e.dy) > 88 && Math.hypot(e.dx, e.dy) < 300;
+  const pool = db.bends.filter(e => e.usable && !e.chicane && o.cats.includes(e.cat) && e.ang * sign > 45 * RAD && wide(e)), out = [];
+  for (let i = 0; i < N; i++) {
+    if (i < town) { const e = streetCorner(want[i], N === 2 ? 48 + r() * 22 : 22 + r() * 14, db.step); e.ends = sign; out.push(e); continue; }
+    const near = pool.filter(e => Math.abs(e.ang - want[i]) < (N === 2 ? .2 : .14) && !out.some(q => q.name === e.name && q.track === e.track)), named = near.filter(e => e.named); if (!near.length) return null; out.push(pick(r, named.length && r() < .85 ? named : near));
+  }
+  return { bends: out, sign, error: sign * TAU - out.reduce((a, e) => a + e.ang, 0), eight: false, pits: town === N };
+}
+/** Two corners leave one straight free, which cannot close the lap alone. The angles give way by a few degrees instead: one hairpin opens a little, the other closes. */
+function settleTwo(db, r, chosen, o) {
+  const main = pickNamed(r, db.straights.filter(s => s.len >= (o.world === 'street' ? 700 : 1000) && s.len <= 2200)), sign = chosen.sign, bend = (e, ang) => { const f = ang / e.ang, dk = e.dk.map(v => v * f), q = trace(dk, db.step); return { src: e, dk, ang: dk.reduce((a, b) => a + b, 0), dx: q.x[q.n], dy: q.y[q.n], shape: q }; };
+  const lay2 = d => { const a = bend(chosen.bends[0], sign * (Math.PI + d)), b = bend(chosen.bends[1], sign * TAU - a.ang), c = Math.cos(a.ang), s = Math.sin(a.ang), x = main.len + a.dx + c * b.dx - s * b.dy, y = a.dy + s * b.dx + c * b.dy; return { bends: [a, b], off: (c * y - s * x) * sign, back: -(c * x + s * y) }; };
+  let lo = -.24, hi = .24; const at = lay2(lo).off, to = lay2(hi).off; if (at * to > 0) return null;
+  for (let i = 0; i < 60; i++) { const m = (lo + hi) / 2; if (lay2(m).off * at > 0) lo = m; else hi = m; }
+  const q = lay2((lo + hi) / 2); if (q.back < 300 || q.bends.some(b => Math.abs(b.ang / b.src.ang - 1) > .16)) return null;
+  return { bends: q.bends, order: [0, 1], at: new Map([[0, main]]), L: [main.len, q.back], step: db.step };
+}
+
 function choosePieces(db, r, o, eight) {
   // Towns are made of street corners only, in one unbroken stretch; everywhere else the corners are real ones.
   const loose = [5, 18, 18, 30, 38][Math.floor(r() * 5)], N = o.corners, town = o.world === 'street' ? N : o.world === 'semi' ? Math.round(N * (.42 + .14 * r())) : o.world === 'mixed' && r() < .6 ? Math.max(3, Math.round(N * (.26 + .16 * r()))) : 0, corner = a => streetCorner(a, 14 + r() * 11, db.step);
@@ -116,12 +141,13 @@ function choosePieces(db, r, o, eight) {
     if (!byCat.has(e.cat)) byCat.set(e.cat, new Map());
     const m = byCat.get(e.cat); m.has(e.track) ? m.get(e.track).push(e) : m.set(e.track, [e]);
   }
-  const cats = [...byCat.keys()], pool = [...byCat.values()].flatMap(m => [...m.values()].flat());
+  // The longer the lap, the closer it has to keep to one big round, or it ties itself in knots.
+  const long = N > 24, sway = N > 36 ? 1.6 : long ? 1.9 : 3.6; const cats = [...byCat.keys()], pool = [...byCat.values()].flatMap(m => [...m.values()].flat());
   const lists = new Map(cats.map(c => [c, [...byCat.get(c).values()]]));
   const famous = e => e.named ? 1 : .22;
   for (let tries = 0; tries < 4000; tries++) {
     const sign = r() < .6 ? -1 : 1, goal = eight ? 0 : sign * TAU, out = [], used = new Map(); let sum = 0;
-    for (let i = 1; i < town; i++) { const a = blockTurn(r, r() < .5 + .18 * sign ? 1 : -1, loose); out.push(corner(a)); sum += a; }
+    for (let i = 1; i < town; i++) { const a = blockTurn(r, r() < (long ? .5 + .5 * Math.max(-.8, Math.min(.8, (goal * (i + 1) / N - sum) / 2)) : .5 + .18 * sign) ? 1 : -1, loose); out.push(corner(a)); sum += a; }
     const ok = (e, cap) => (used.get(e.track) || 0) < cap && !out.some(p => p.name === e.name && p.track === e.track);
     let guard = 0;
     for (const [kind, count] of Object.entries(RECIPE[o.style](N - town))) {
@@ -129,13 +155,13 @@ function choosePieces(db, r, o, eight) {
       let k = Math.floor(count) + (r() < count % 1 ? 1 : 0); const l = pool.filter(KIND[kind]);
       for (let g = 0; k > 0 && g < 60 && out.length < o.corners - 2; g++) { const e = pick(r, l); if (!ok(e, 1) || (!e.named && r() < .7) || Math.abs(sum + e.ang - goal * (out.length + 1) / o.corners) > 3.4) continue; out.push(e); used.set(e.track, 1); sum += e.ang; k--; }
     }
-    while (out.length < o.corners - 1 && guard++ < 600) {
+    while (out.length < o.corners - 1 && guard++ < (long ? 40 * N : 600)) {
       const e = pick(r, pick(r, lists.get(pick(r, cats))));
       if (r() > famous(e) || !ok(e, guard < 200 ? 1 : 3)) continue;
       if (e.chicane || Math.abs(e.ang) < 40 * RAD && r() < .5) continue;
       if (e.kind === 'sequence' && r() < .45) continue;
       const want = goal * (out.length + 1) / o.corners;       // keep the running heading near an even lap
-      if (Math.abs(sum + e.ang - want) > 3.6 && r() < .9) continue;
+      if (Math.abs(sum + e.ang - want) > sway && r() < .9) continue;
       out.push(e); used.set(e.track, (used.get(e.track) || 0) + 1); sum += e.ang;
     }
     if (out.length < o.corners - 1) continue;
@@ -198,7 +224,7 @@ function evaluate(S, order, full) {
 }
 
 function settle(db, r, chosen, o) {
-  const n = chosen.bends.length;
+  const n = chosen.bends.length, few = n < 5, long = n > 24; if (n === 2) return settleTwo(db, r, chosen, o);
   // Heading remainder (under 1.6 degrees for the whole lap) is spread over all corners.
   const abs = chosen.bends.reduce((a, e) => a + Math.abs(e.ang), 0);
   const bends = chosen.bends.map(e => {
@@ -210,10 +236,10 @@ function settle(db, r, chosen, o) {
   const span = o.world !== 'street' ? [480, 1250] : [[420, 640], [480, 1250], [480, 1250], [1150, 2100]][Math.floor(r() * 4)];
   const grid = all.filter(s => s.len >= span[0] && s.len <= span[1]), others = all.filter(s => s.len >= 260 && s.len <= 900);
   const main = pickNamed(r, grid.length ? grid : db.straights.filter(s => s.len >= 480 && s.len <= 1250));
-  const extra = []; const want = n >= 10 ? 1 + Math.floor(r() * 3) : 1;
+  const extra = []; const want = few ? 0 : n >= 10 ? 1 + Math.floor(r() * 3) : 1;
   while (extra.length < want && others.length) { const s = pickNamed(r, others); if (s === main || extra.includes(s)) break; extra.push(s); }
   const at = new Map([[0, main]]); let slam = -1;
-  if (o.style === 'tilke') {               // the signature: a long back straight that ends at a hairpin
+  if (o.style === 'tilke' && !few) {               // the signature: a long back straight that ends at a hairpin
     const back = all.filter(s => s.len >= 620 && s.len <= 1150 && s !== main); if (back.length) { extra.length = Math.min(extra.length, 1); slam = 2 + Math.floor(r() * (n - 3)); at.set(slam, pickNamed(r, back)); }
   }
   for (const s of extra) { let g; do g = 1 + Math.floor(r() * (n - 1)); while (at.has(g)); at.set(g, s); }
@@ -221,16 +247,16 @@ function settle(db, r, chosen, o) {
   for (let i = 0; i < n; i++) {
     const s = at.get(i);
     if (s) { goal.push(s.len); lo.push(s.len); hi.push(s.len); }
-    else { goal.push(o.world === 'street' ? 60 + r() * 150 : 45 + r() * 90); lo.push(24); hi.push(620); }
+    else { goal.push(few ? 500 + r() * 700 : o.world === 'street' ? 60 + r() * 150 : 45 + r() * 90); lo.push(few ? 90 : 24); hi.push(few ? 2400 : 620); }
   }
-  const samples = 4000, S = { bends, partTown: bends.some(b => b.src.plain) && !bends.every(b => b.src.plain), slam, tilke: o.style === 'tilke', eight: chosen.eight, pits: chosen.pits, step: db.step, gaps: { goal, lo, hi }, px: new Float64Array(samples), py: new Float64Array(samples), own: new Int32Array(samples),
+  const samples = 4000, S = { bends, partTown: bends.some(b => b.src.plain) && !bends.every(b => b.src.plain), slam, tilke: o.style === 'tilke' && !few, eight: chosen.eight, pits: chosen.pits, step: db.step, gaps: { goal, lo, hi }, px: new Float64Array(samples), py: new Float64Array(samples), own: new Int32Array(samples),
     buf: { ux: new Float64Array(n), uy: new Float64Array(n), L: new Float64Array(n), hx: new Float64Array(n) } };
   // Moves keep the town in one piece: corners trade places within their own kind, or the whole pattern turns by one.
   const plain = i => !!bends[i].src.plain; let order = [...Array(n).keys()].sort((a, b) => plain(a) - plain(b)), cost = evaluate(S, order), best = cost, stale = 0;
   for (let it = 0; it < 2600 && cost > 0; it++) {
-    const T = 7 * (1 - it / 2600) + .25, next = order.slice();
+    const T = (long ? 3 : 7) * (1 - it / 2600) + .25, next = order.slice();
     if (S.partTown && r() < .15) { const k = 1 + Math.floor(r() * (n - 1)); next.push(...next.splice(0, k)); }
-    else { const kind = plain(order[Math.floor(r() * n)]), at = [...order.keys()].filter(i => plain(order[i]) === kind), v = at.map(i => order[i]), a = Math.floor(r() * v.length), b = Math.floor(r() * v.length); if (a === b) continue;
+    else { const kind = plain(order[Math.floor(r() * n)]), at = [...order.keys()].filter(i => plain(order[i]) === kind), v = at.map(i => order[i]), a = Math.floor(r() * v.length), b = long ? Math.max(0, Math.min(v.length - 1, a + Math.floor(r() * 15) - 7)) : Math.floor(r() * v.length); if (a === b) continue;
       if (r() < .55) [v[a], v[b]] = [v[b], v[a]]; else v.splice(b, 0, ...v.splice(a, 1)); at.forEach((i, q) => { next[i] = v[q]; }); }
     const c = evaluate(S, next);
     if (c < cost || r() < Math.exp((cost - c) / T)) { order = next; cost = c; }
@@ -259,8 +285,8 @@ function lay(sol, r, o) {
   sol.order.forEach((id, i) => {
     const src = sol.at.get(i), L = sol.L[i], id0 = pieces.length, s0 = s, before = place((i + n - 1) % n), after = place(i);
     const urban = (before === 'city') + (after === 'city'), motor = i > 0 && L > 240 && o.world !== 'country' && r() < [.4, .6, .12][urban];
-    // Bow: limited to 13 m sideways and to a radius a driver would still call a straight.
-    const snake = L > 200 && r() < .35 && !(i === 0 && o.world === 'street'), swing = i === 0 && o.world === 'street' && L < 900 && r() < .4, tight = swing ? 1 / 400 : i === 0 ? 1 / 900 : 1 / 480, amp = (r() < .5 ? -1 : 1) * (.45 + .55 * r()) * Math.min(swing ? 24 : i === 0 ? 7 : 13, tight * L * L / (snake ? 62 : 19.8));
+    // Bow: up to 30 m sideways, on a radius that is still flat out and gets no kerbs.
+    const snake = L > 200 && r() < .42 && !(i === 0 && o.world === 'street'), swing = i === 0 && o.world === 'street' && L < 900 && r() < .4, tight = swing ? 1 / 400 : i === 0 ? 1 / 900 : 1 / 430, amp = (r() < .5 ? -1 : 1) * (.45 + .55 * r()) * Math.min(swing ? 24 : i === 0 ? 13 : n === 2 ? 16 : o.world === 'street' ? 20 : 30, tight * L * L / (snake ? 62 : 19.8));
     const q = bowed(L, L > 70 ? amp : 0, snake), c = Math.cos(h), z = Math.sin(h), x0 = x, y0 = y, m = q.length - 1;
     const W = q.map(([u, v]) => [x0 + c * u - z * v, y0 + z * u + c * v]), dir = W.slice(1).map((w, j) => Math.atan2(w[1] - W[j][1], w[0] - W[j][0])), turn = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
     for (let j = 0; j < m; j++) {
@@ -394,7 +420,7 @@ export function generate(db, opts) {
   o.style = o.world === 'street' ? 'street' : o.world === 'airport' ? 'airfield' : o.layout !== 'any' ? o.layout : ['tilke', 'classic', o.world === 'semi' ? 'street' : 'free', 'free'][Math.floor(r() * 4)];
   const sea = rngFrom(`${o.seed}|bay`), bay = o.land === 'bay' || o.land === 'islands' ? o.land : o.land === 'any' && o.world !== 'airport' && sea() < .24 ? (sea() < .5 ? 'bay' : 'islands') : null;
   for (let attempt = 1; attempt <= 400; attempt++) {
-    const eight = o.world !== 'airport' && o.corners > 8 && r() < .34 && !bay, chosen = choosePieces(db, r, o, eight); if (!chosen) continue;
+    const eight = o.world !== 'airport' && o.corners > 8 && r() < .34 && !bay, chosen = o.corners < 5 ? chooseFew(db, r, o) : choosePieces(db, r, o, eight); if (!chosen) continue;
     const sol = settle(db, r, chosen, o); if (!sol) continue;
     const lap = lay(sol, r, o), check = inspect(lap.P, lap.length);
     if (lap.closure > .01 || check.crossings !== (eight ? 1 : 0) || check.gap < WIDTH + 3) continue;

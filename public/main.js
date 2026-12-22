@@ -1,9 +1,10 @@
 import { NIGHT, nightify } from './night.js';
 import * as THREE from 'three';
 import { OrbitControls } from './vendor/OrbitControls.js';
-import { prepare, generate } from './generator.js';
+import { prepare, generate, CORNERS } from './generator.js';
 import { buildWorld } from './world.js';
 import { createMinimap } from './minimap.js';
+import { figures, turnArrow } from './figures.js';
 import { createDrive, autopilot, pitCrew } from './drive.js';
 import { brakeAssist } from './line.js';
 import { buildCar } from './props.js';
@@ -74,7 +75,7 @@ const newSeed = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), b =>
 function readUrl() {
   const q = new URLSearchParams(location.search), n = parseInt(q.get('corners'), 10);
   for (const k of ['world', 'land', 'time']) { const v = q.get(k), el = $(k); S[k] = [...el.options].some(o => o.value === v) ? v : el.options[0].value; el.value = S[k]; }
-  S.seed = (q.get('seed') || '').slice(0, 40); S.corners = n >= 8 && n <= 24 ? n : 14; $('count').value = S.corners; $('countOut').value = S.corners;
+  S.seed = (q.get('seed') || '').slice(0, 40); S.corners = n >= CORNERS[0] && n <= CORNERS[1] ? n : 14; $('count').value = S.corners; $('countOut').value = S.corners;
 }
 const link = () => { const q = new URLSearchParams({ seed: S.seed, corners: S.corners }); if (S.world !== 'mixed') q.set('world', S.world); if (S.land !== 'any') q.set('land', S.land); if (S.time !== 'any') q.set('time', S.time); return `${location.pathname}?${q}`; };
 
@@ -168,7 +169,7 @@ function frame(now) {
     controls.update(dt); const D = camera.position.distanceTo(controls.target); camera.near = Math.max(4, D * .12); camera.far = D * 5 + 4000; camera.updateProjectionMatrix(); const d = camera.position.distanceTo(car.position); beacon.position.copy(car.position).y += 1; beacon.scale.setScalar(d * .0062); beacon.visible = d > 170;
   }
   if (p.piece !== S.piece) { S.piece = p.piece; for (const li of $('order').children) li.setAttribute('aria-current', li.dataset.ids.split(',').includes(String(p.piece))); }
-  $('speed').textContent = Math.round(p.v * 3.6); $('clock').textContent = mmss(S.t); if (document.activeElement !== $('scrub') || S.playing) $('scrub').value = p.s / C.length * 1000; drawHead(p.s);
+  figures($('speed'), Math.round(p.v * 3.6)); figures($('clock'), mmss(S.t)); if (document.activeElement !== $('scrub') || S.playing) $('scrub').value = p.s / C.length * 1000; drawHead(p.s);
   $('mini').hidden = !chase || !$('card').hidden; if (chase) drawMini(p); showLine(chase ? { i: p.i, v: p.v } : null);
   placeLabels(chase); renderer.render(scene, camera);
 }
@@ -230,7 +231,7 @@ function showLine(at) {
 const bestKey = () => `randomgp:${link()}`;
 function enter() {
   if (!C) return; select(-1); setView('orbit'); S.view = 'drive'; fly = null; controls.enabled = false; controls.autoRotate = false; drive = createDrive(C); drive.car.best = +store.get(bestKey()) || 0; keys.clear(); pads.clear();
-  document.body.classList.add('driving'); $('race').hidden = false; $('mini').hidden = false; $('rGoal').textContent = mmss(C.lap * 1.07); beacon.visible = false; snap = true; setAuto(false, false); race.pit = null; $('box').setAttribute('aria-pressed', false); race.helped = false; race.acc = 0; race.go = performance.now() + 2600; race.say = 0; for (const l of labels) l.el.style.visibility = 'hidden';
+  document.body.classList.add('driving'); $('race').hidden = false; $('mini').hidden = false; figures($('rGoal'), mmss(C.lap * 1.07)); race.next = null; beacon.visible = false; snap = true; setAuto(false, false); race.pit = null; $('box').setAttribute('aria-pressed', false); race.helped = false; race.acc = 0; race.go = performance.now() + 2600; race.say = 0; for (const l of labels) l.el.style.visibility = 'hidden';
   camera.fov = 66; camera.near = .3; camera.far = 9000; camera.clearViewOffset(); camera.updateProjectionMatrix(); document.activeElement?.blur(); tell('');
 }
 function leave() { showAids(false); $('mini').hidden = true; showLine(null); document.body.classList.remove('driving'); $('race').hidden = true; car.rotation.set(0, 0, 0); hush(); setView('orbit'); }
@@ -257,14 +258,13 @@ function driveFrame(dt) {
   if (snap) { race.h = d.h; } race.h += Math.atan2(Math.sin(d.h - race.h), Math.cos(d.h - race.h)) * k(7); e.set(d.x - Math.cos(race.h) * back, e.y, -(d.y - Math.sin(race.h) * back)); eye.set(e.x, eye.y + (e.y - eye.y) * k(8), e.z); if (snap) eye.y = e.y;
   if (p.wl || p.wr) { const c0 = -(eye.x - p.x) * Math.sin(p.h) + (-eye.z - p.y) * Math.cos(p.h), hi = p.wl ? p.wl - .5 : 99, lo = p.wr ? .5 - p.wr : -99, m = Math.max(lo, Math.min(hi, c0)) - c0; if (Math.abs(p.k) < 1 / 90) { eye.x -= Math.sin(p.h) * m; eye.z -= Math.cos(p.h) * m; } }
   const shake = d.hit * .16; camera.position.set(eye.x + (Math.random() - .5) * shake, eye.y + (Math.random() - .5) * shake, eye.z); look.set(d.x + Math.cos(d.h) * 9, y + 1.3 + Math.sin(sl) * 9, -(d.y + Math.sin(d.h) * 9)); camera.lookAt(look); camera.rotateZ(d.bank * .45 * Math.cos(rel)); const fov = 64 + d.v * .16; if (Math.abs(camera.fov - fov) > .1) { camera.fov += (fov - camera.fov) * k(4); camera.updateProjectionMatrix(); } snap = false;
-  $('rTime').textContent = d.started ? mmss(d.time) : '0:00.0'; $('rBest').textContent = d.best ? mmss(d.best) : 'none'; $('rSpeed').textContent = Math.round(Math.abs(d.v) * 3.6); const g = d.v < -.2 ? 'R' : d.v < 1 ? 'N' : Math.min(8, 1 + Math.floor(d.v / 11)); $('gear').textContent = g;
+  figures($('rTime'), d.started ? mmss(d.time) : '0:00.0'); figures($('rBest'), d.best ? mmss(d.best) : 'none'); figures($('rSpeed'), Math.round(Math.abs(d.v) * 3.6)); const g = d.v < -.2 ? 'R' : d.v < 1 ? 'N' : Math.min(8, 1 + Math.floor(d.v / 11)); figures($('gear'), g);
   // corner ahead, with a warning when the entry speed is too high to make it
-  let i = d.i, q = C.pieces[p.piece], hop = 0; const here = p.piece; while (hop++ < C.points.length && (C.points[i].piece === here || C.pieces[C.points[i].piece].type !== 'bend')) i = (i + 1) % C.points.length; q = C.pieces[C.points[i].piece]; const along = p.s + (d.x - p.x) * Math.cos(p.h) + (d.y - p.y) * Math.sin(p.h), gap = Math.max(0, ((C.points[i].s - along) + C.length * 1.5) % C.length - C.length / 2), soon = C.points[(d.i + 2) % C.points.length].v;
-  const text = d.pit ? 'Pit lane|Limited to 80 km/h' : spoken(q), far = d.pit ? '' : `${Math.round(gap)}`; if (text !== race.text) { race.text = text; const [a, b] = text.split('|'); $('next').innerHTML = `${esc(a)}<small>${b}<span class="far"></span>${d.pit ? '' : ' m'}</small>`; race.far = $('next').querySelector('.far'); } if (race.far.textContent !== far) race.far.textContent = far;
+  let i = d.i, q = C.pieces[p.piece], hop = 0; const here = p.piece; while (hop++ < C.points.length && (C.points[i].piece === here || C.pieces[C.points[i].piece].type !== 'bend')) i = (i + 1) % C.points.length; q = C.pieces[C.points[i].piece]; const along = p.s + (d.x - p.x) * Math.cos(p.h) + (d.y - p.y) * Math.sin(p.h), left = (C.points[i].s - along + C.length * 2) % C.length, gap = left > C.length - 40 ? 0 : left, soon = C.points[(d.i + 2) % C.points.length].v;
+  const key = d.pit ? 'pit' : q.id; if (key !== race.next) { race.next = key; $('next').innerHTML = d.pit ? '<em class="limit">80</em><span>Pit lane</span>' : `${turnArrow(q.ang, q.src.chicane ? Math.sign(C.points[i].k || q.src.dk?.find(v => v) || 1) : 0)}<b></b><small></small>`; if (!d.pit) figures($('next').querySelector('small'), q.src.chicane ? '' : `${Math.round(Math.abs(q.ang) * 57.2958)}°`); }
+  if (!d.pit) figures($('next').querySelector('b'), `${Math.round(gap)}m`);
   $('next').classList.toggle('slow', d.v > soon * 1.06 && d.v > 12); finish(d, I);
 }
-/** Title and small line for a corner. One known only by its number is named after its circuit: "Bend 2" alone means nothing on another lap. */
-const spoken = q => (/^\D+ \d+\w?$/.test(q.name) && q.src?.origin?.name && !q.src.plain ? `${q.src.origin.name}|${q.name}, ${turnText(q).toLowerCase()}, ` : `${q.name}|${turnText(q)}, `);
 function finish(d, I) {
   drawMini(d); showLine(d.v < -.5 ? null : { i: d.i, v: d.v }); hum(d, I);
 }
