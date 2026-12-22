@@ -118,18 +118,18 @@
       <label class="pick">Incidents <select id="m-trouble"><option value="on">Breakdowns and safety car</option><option value="off">None</option></select></label>
     </div>
     <p id="m-note"></p>
-    <div class="row"><button id="go" class="hot">Start</button><button id="m-exit">Exit</button></div>
+    <div class="row"><button id="go" class="hot">Start</button><button id="m-film">Race film</button><button id="m-exit">Exit</button></div>
   </div>
   <div id="pause" hidden role="dialog" aria-modal="true" aria-labelledby="pauseHead">
     <div class="list"><h2 id="pauseHead">Paused</h2><p id="pauseInfo"></p>
-      <nav><button id="p-go">Resume</button><button id="p-again">Restart</button><button id="p-set" aria-expanded="false" aria-controls="aids">Settings</button><button id="p-menu">Race menu</button><button id="p-exit">Exit to the map</button></nav>
+      <nav><button id="p-go">Resume</button><button id="p-again">Restart</button><button id="p-set" aria-expanded="false" aria-controls="aids">Settings</button><button id="p-film">Replay</button><button id="p-menu">Race menu</button><button id="p-exit">Exit to the map</button></nav>
       <p class="kb"><kbd>↑</kbd><kbd>↓</kbd> Choose <kbd>Enter</kbd> Select <kbd>Esc</kbd> Resume</p></div>
     <div id="p-side"></div>
   </div>
   <div id="result" class="sheet" hidden role="dialog" aria-labelledby="resHead">
     <h2 id="resHead"></h2><p id="resSub"></p>
     <div class="scroll"><table><thead><tr><th></th><th>Driver</th><th>Time</th><th>Best lap</th><th class="wide">Stops</th></tr></thead><tbody id="resRows"></tbody></table></div>
-    <div class="row"><button id="resAgain" class="hot">Race again</button><button id="resMenu">Change race</button><button id="resExit">Exit</button></div>
+    <div class="row"><button id="resAgain" class="hot">Race again</button><button id="resFilm">Replay</button><button id="resMenu">Change race</button><button id="resExit">Exit</button></div>
   </div>
 </section>
 <script>/* a file that did not arrive, or an old one beside new ones just after an update, stops the page before it can say so */
