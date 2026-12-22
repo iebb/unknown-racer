@@ -86,9 +86,12 @@ function setTime() {
 }
 // ---------------------------------------------------------------- circuit lifecycle
 const newSeed = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), b => 'abcdefghjkmnpqrstuvwxyz23456789'[b % 31]).join('');
+/** Old towns, neon strips and the like are on offer only where the circuit has a town in it. */
+const cities = $('cities'); function terrains() { const land = $('land'), was = land.value; if (S.world === 'country' || S.world === 'airport') cities.remove(); else if (!cities.isConnected) land.append(cities); if (land.value !== was) { land.value = S.land = 'any'; } }
 function readUrl() {
   const q = new URLSearchParams(location.search), n = parseInt(q.get('corners'), 10);
-  for (const k of ['world', 'land', 'time']) { const v = q.get(k), el = $(k); S[k] = [...el.options].some(o => o.value === v) ? v : el.options[0].value; el.value = S[k]; }
+  { const w = q.get('world') === 'mountain' ? 'alpine' : q.get('world'); if (PLACES[w]) { q.set('world', PLACES[w].world); q.set('land', w); } }       // links from the days when landscapes were in the first menu
+  for (const k of ['world', 'land', 'time']) { if (k === 'land') terrains(); const v = q.get(k), el = $(k); S[k] = [...el.options].some(o => o.value === v) ? v : el.options[0].value; el.value = S[k]; }
   S.seed = (q.get('seed') || '').slice(0, 40); S.corners = n >= CORNERS[0] && n <= CORNERS[1] ? n : 14; $('count').value = S.corners; $('countOut').value = S.corners;
 }
 const link = () => { const q = new URLSearchParams({ seed: S.seed, corners: S.corners }); if (S.world !== 'mixed') q.set('world', S.world); if (S.land !== 'any') q.set('land', S.land); if (S.time !== 'any') q.set('time', S.time); return `${location.pathname}?${q}`; };
@@ -207,7 +210,7 @@ function setView(v) {
 function setPlay(on) { S.playing = on; $('play').innerHTML = on ? '<svg viewBox="0 0 16 16"><path d="M3 2h3.6v12H3zM9.4 2H13v12H9.4z"/></svg>' : '<svg viewBox="0 0 16 16"><path d="M4 1.8v12.4L14 8z"/></svg>'; $('play').ariaLabel = on ? 'Pause the lap' : 'Play the lap'; }
 const fresh = () => { S.seed = newSeed(); make(true); };
 $('new').onclick = fresh; $('play').onclick = () => setPlay(!S.playing);
-for (const k of ['world', 'land']) $(k).onchange = e => { S[k] = e.target.value; make(true); };
+for (const k of ['world', 'land']) $(k).onchange = e => { S[k] = e.target.value; terrains(); make(true); };
 $('time').onchange = e => { S.time = e.target.value; if (C) { setTime(); history.replaceState(null, '', link()); } };
 $('count').oninput = e => { $('countOut').value = e.target.value; }; $('count').onchange = e => { S.corners = +e.target.value; make(true); };
 $('export').onclick = () => import('./export-menu.js').then(m => m.openExport(C, model));
