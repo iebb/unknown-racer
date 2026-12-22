@@ -14,6 +14,7 @@ export function createMinimap(c) {
   for (const q of w.runways || []) way([[q.x - Math.cos(q.h) * q.len / 2, q.y - Math.sin(q.h) * q.len / 2], [q.x + Math.cos(q.h) * q.len / 2, q.y + Math.sin(q.h) * q.len / 2]], q.w, '#c9ccc4', 0);
   for (const st of [...(w.streets || []), ...(w.roads || [])]) { way(st.pts, (st.w || 9) + 4, '#cfcbbd', 1); way(st.pts, st.w || 9, '#ffffff', 2); }
   for (const d of w.decks || []) way(d.pts, d.ramp ? 7 : d.w || 9, '#ffffff', 4);
+  for (const v of w.villages || []) for (const b of v.lots) block(b, '#c6c1b2');
   for (const b of w.lots || []) block(b, '#c6c1b2'); for (const b of w.marks || []) block(b, '#b9b39f');
   const net = w.network || { rails: [], roads: [], decks: [] }, hue = n => '#' + n.toString(16).padStart(6, '0'); for (const l of net.roads) way(l.pts, 15, '#f0d08a', 5); for (const d of net.decks) way(d.pts, 6, '#f0d08a', 5); for (const l of net.rails) way(l.pts, 4.5, '#6f7b78', 6, [9, 6]);
   for (const l of w.transit?.lines || []) if (l.pts) way(l.pts, l.kind === 'tram' ? 2.6 : 3.4, hue(l.color), l.kind === 'tram' ? 3 : 7);

@@ -10,6 +10,8 @@ import { layTransit, nameStops } from './transit.js';
 import { PIT, planPits, smooth } from './pits.js';
 import { settleField } from './airfield.js';
 import { layWidth } from './width.js';
+import { layCountry } from './country.js';
+import { layLanes, nameLanes } from './lanes.js';
 import { planRivers } from './rivers.js';
 import { planLake } from './lakes.js';
 import { natureOf, styleOf } from './settings.js';
@@ -118,7 +120,8 @@ export function buildWorld(c) {
   if (river?.sideOf && partTown) settleBank(river.sideOf);
   const wet = river && hashPoints(river.arms.flat(), 60), edge = river ? river.width / 2 : 0;
   const foot = d => (d <= 0 ? 0 : d < 36 ? d * d / 72 : d - 18);
-  const height = (x, y, raw) => {
+  let tilt = null; const height = (x, y, raw) => { const e = height0(x, y, raw); if (tilt && !raw) e.z = tilt(x, y, e); return e; };       // country roads shape the ground they lie on
+  const height0 = (x, y, raw) => {
     const e = land(x, y, raw); e.water = 200;
     if (shore) { const b = beyond(x, y), g = lobe ? swellAt(x, y) : 0, soft = softAt(x, y), in2 = Math.max(0, -b), t = Math.min(1, g / 45); e.water = edge + in2; if (g > 1) e.z = Math.min(e.z, sea + 1.5 + .5 * Math.sin(x * .05) * Math.sin(y * .043) + foot(in2 - g) * (2.1 - 1.3 * t));
       // a wild shore slopes gently into the water; in towns, bays and harbours it drops off at once
@@ -189,6 +192,9 @@ export function buildWorld(c) {
   const port2 = town.marks.find(b => b.kind === 'airport'); if (port2) runways.push({ x: port2.x + Math.sin(port2.rot) * -50, y: port2.y + Math.cos(port2.rot) * 50, h: port2.rot, len: 600, w: 34, z: port2.z + .3, own: true });
   const onRunway = (x, y, m) => runways.some(q => { const u = (x - q.x) * Math.cos(q.h) + (y - q.y) * Math.sin(q.h), v = -(x - q.x) * Math.sin(q.h) + (y - q.y) * Math.cos(q.h); return Math.abs(u) < q.len / 2 + m && Math.abs(v) < q.w / 2 + m; }), clear0 = town.clear, taken2 = []; town.clear = (x, y, m) => clear0(x, y, m) && !onRunway(x, y, m) && !(airfield && airfield.paved(x, y, m)) && !taken2.some(q => Math.abs(q.x - x) < q.r + m && Math.abs(q.y - y) < q.r + m);
   const free = (x, y, d) => { let ok = true; near(x, y, 2, p => { if (!ok) return; const u = (y - p.y) * CO[p.i] - (x - p.x) * SI[p.i]; if (Math.hypot(p.x - x, p.y - y) < Math.max(d + (p.pit || p.place === 'highway' ? 12 : 0), pitSide(p, x, y) ? p.pit.edge + 7 : (u > 0 ? p.rl : p.rr) + 7)) ok = false; }); return ok && overhead(x, y) > 9; };
+  // ---- villages and country roads, wherever there is open land outside the city
+  const country = layCountry({ c, E, box, height, isCity, town, rail, freeway, network: typeof network === 'object' ? network : null, waterEdge, river, isle, isles, side, airfield, runways, form, sea: shore ? sea : null });
+  const lanes = layLanes(country, { c, box, height: height0, town, rail, freeway, waterEdge, sea: shore ? sea : null, river, airfield, isCity }); tilt = lanes.tilt;
   // ---- the city's name, and the places its road signs point to
   const place = rngFrom('name' + c.seed), local = [], away = [], region = { name: c.town, local, away }, city = hasTown ? region : null;
   {
@@ -201,7 +207,8 @@ export function buildWorld(c) {
     for (const q of c.pieces) if (q.type === 'bend' && q.src.plain && !airfield) { const own = P.filter(p => p.piece === q.id), m = own[own.length >> 1], mark = local.filter(o => o.isle === undefined && o.name !== 'City centre').map(o => [Math.hypot(o.x - m.x, o.y - m.y), o.name.replace(/^Central station$/, 'Station').replace(/ [a-z]/g, l => l.toUpperCase())]).sort((a, b) => a[0] - b[0])[0]; let nm = mark && mark[0] < 170 ? call(`${mark[1]} Corner`) : ''; if (!nm && shore && beyond(m.x, m.y) > -75) nm = call(`${streetName(place)} Quay`); while (!nm) nm = call(`${streetName(place)} ${kinds[Math.floor(place() * kinds.length)]}`); q.name = nm; }
     const a0 = place() * TAU, mx = (box.x0 + box.x1) / 2, my = (box.y0 + box.y1) / 2, names = new Set([region.name]); for (let k = 0; k < 6; k++) { let nm; do nm = townName(place, c.tongue, !!shore); while (names.has(nm)); names.add(nm); const a = a0 + k * TAU / 6 + (place() - .5) * .5, d = 6000 + place() * 70000; away.push({ name: nm, x: mx + Math.cos(a) * d, y: my + Math.sin(a) * d, away: true }); }
   }
-  network.piers = layPiers({ network, town, height });
+  nameLanes(country, { c, region, shore: !!shore });
+  network.piers = layPiers({ network, town: { ...town, street: (x, y) => Math.min(town.street(x, y), lanes.gap(x, y)) }, height });
   const lines = nameStops({ transit: town.transit, network, region, city }, c, rngFrom('stops' + c.seed), streetName); for (const q of town.transit?.spots || []) taken2.push(q); if (network.hub) { const q = network.hub; taken2.push({ x: q.x - Math.sin(q.h) * q.side * 47, y: q.y + Math.cos(q.h) * q.side * 47, r: 11 }); }
   const lane0 = (x, y) => P.some(p => Math.hypot(p.x - x, p.y - y) < 22);
   // ---- a promenade along the water's edge wherever the town reaches it: the 5 m contour, walked both ways from random starts
@@ -224,9 +231,11 @@ export function buildWorld(c) {
     const ways = []; for (const a of docks) for (const b of docks) { if (a === b || a.x > b.x || (isles > 1 && a.k === b.k)) continue; const d = Math.hypot(b.x - a.x, b.y - a.y); if (d < 170 || d > 1000) continue; const h = Math.atan2(b.y - a.y, b.x - a.x), co = Math.cos(h), si = Math.sin(h); let ok = true; for (let u = 26; u <= d - 26 && ok; u += 12) { const x = a.x + co * u, y = a.y + si * u; if (beyond(x, y) < (u < 50 || u > d - 50 ? 5 : 18)) ok = false; else near(x, y, 1, p => { if (!(p.sub && p.tunnel) && Math.hypot(p.x - x, p.y - y) < 34) ok = false; }); } if (ok) ways.push({ a, b, h, d, v: Math.abs(d - 420) + pr() * 160 }); }
     const hits = (p, q) => { for (let u = 0; u <= 1; u += .04) for (let v = 0; v <= 1; v += .04) if (Math.hypot(p.a.x + (p.b.x - p.a.x) * u - q.a.x - (q.b.x - q.a.x) * v, p.a.y + (p.b.y - p.a.y) * u - q.a.y - (q.b.y - q.a.y) * v) < 46) return true; return false; }; ways.sort((a, b) => a.v - b.v); for (const q of ways) { if (ferries.length === 3) break; if (!ferries.some(f => hits(f, q))) ferries.push(q); }
   }
+  for (const f of [...ferries]) if (country.crossed(f.a, f.b, 40)) ferries.splice(ferries.indexOf(f), 1);       // a road bridge is in the way
   for (const f of ferries) for (const q of [f.a, f.b]) taken2.push({ ...q, r: 12 });
   const lane = (x, y) => ferries.some(f => { const u = Math.max(0, Math.min(f.d, (x - f.a.x) * Math.cos(f.h) + (y - f.a.y) * Math.sin(f.h))); return Math.hypot(f.a.x + Math.cos(f.h) * u - x, f.a.y + Math.sin(f.h) * u - y) < 22; });
   const boats = []; if (shore) for (let k = 0; k < 900 && boats.length < (form === 'lake' ? 14 : 46); k++) { const x = box.x0 + 12 + r() * (box.x1 - box.x0 - 24), y = box.y0 + 12 + r() * (box.y1 - box.y0 - 24), b = beyond(x, y); if (b > 24 && b < 170 && free(x, y, 34) && !lane(x, y) && boats.every(q => Math.hypot(q.x - x, q.y - y) > 24)) boats.push({ x, y, rot: r() * TAU, s: .7 + r() * r() * 2 }); }
+  for (const q of [...boats]) if (country.crossed(q, q, 30)) boats.splice(boats.indexOf(q), 1);
   // ---- a harbour full of yachts: piers out from the promenade with boats on both sides, and more boats stern-first along the quay itself
   const piers = []; if (shore && styleOf(c).berths) { const br = rngFrom('berth' + c.seed), wet = (x, y, d) => x > box.x0 + 6 && x < box.x1 - 6 && y > box.y0 + 6 && y < box.y1 - 6 && beyond(x, y) > d && free(x, y, 22) && !lane(x, y) && overhead(x, y) > 9 && !town.decks.some(q => q.pts.some(o => Math.abs(o[0] - x) < 15 && Math.abs(o[1] - y) < 15)) && !ferries.some(f => [f.a, f.b].some(o => Math.hypot(o.x - x, o.y - y) < 34)) && !town.marks.some(m => m.kind === 'port' && Math.hypot(m.x - x, m.y - y) < 96), spot = (x, y, rot, s) => { if (boats.length < 420 && !boats.some(q => Math.hypot(q.x - x, q.y - y) < (q.moored ? 2.1 * (q.s + s) : 24))) boats.push({ x, y, rot, s, moored: true }); };
     // three marinas of up to seven piers each rather than a pier every so often along the whole shore
@@ -235,7 +244,7 @@ export function buildWorld(c) {
       let len = 0; for (let u = 9; u < 96 && wet(...at(u), Math.min(5, u - 8)) && (u < 20 || [-18, 18].every(v => wet(q[i][0] + co * u - si * v, q[i][1] + si * u + co * v, 2))); u += 6) len = u; if (len < 40) continue; home.n++; piers.push({ x: q[i][0], y: q[i][1], h, len }); for (let u = 20; u < len - 2;) { const s = .75 + br() * br() * .9; for (const sd of [1, -1]) if (br() < .9) { const v = sd * (1.5 + 5.6 * s); spot(q[i][0] + co * u - si * v, q[i][1] + si * u + co * v, h + sd * Math.PI / 2, s); } u += 4.4 * s + 1.6; } }
     for (const q of quays) for (let i = 2; i < q.length - 2; i += 2) { const h = Math.atan2(q[i + 1][1] - q[i - 1][1], q[i + 1][0] - q[i - 1][0]) - Math.PI / 2, s = 1 + br() * 1.1, u = 6 + 5.4 * s, x = q[i][0] + Math.cos(h) * u, y = q[i][1] + Math.sin(h) * u; if (br() < .82 && wet(x, y, 4) && wet(x + Math.cos(h) * 6 * s, y + Math.sin(h) * 6 * s, 8) && !piers.some(p => { const a = (x - p.x) * Math.cos(p.h) + (y - p.y) * Math.sin(p.h), b = Math.abs(-(x - p.x) * Math.sin(p.h) + (y - p.y) * Math.cos(p.h)); return a > -4 && a < p.len + 8 && b < 14; })) spot(x, y, h, s); }
   }
-  return { form, piers, isle, isles, sea: shore ? sea : null, boats, ferries, cable, runways, airfield, quays, box, height, river, rail, freeway, network, stations: network.stations.map(q => ({ ...q.door, name: q.name, kind: q.kind })), overhead, city, region, isCity, beyond: shore && beyond, softAt, ...town, transit: { ...town.transit, lines }, side, pitStyle, free, rad };
+  return { form, piers, isle, isles, sea: shore ? sea : null, boats, ferries, cable, runways, airfield, quays, box, height, river, rail, freeway, network, stations: network.stations.map(q => ({ ...q.door, name: q.name, kind: q.kind })), overhead, city, region, isCity, beyond: shore && beyond, softAt, ...town, transit: { ...town.transit, lines }, side, pitStyle, free, rad, ...lanes.world(overhead) };
 }
 
 /** What a road sign says to someone at x, y heading h: up to three places, ahead first, then left and right. Nothing behind them. */
