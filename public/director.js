@@ -104,7 +104,7 @@ export function createFilmPlan(tape, look, { what = 'short', seconds = 60, mount
   /** From a to b, about one car or two; `w` decides which one stays when two of them are at the same time. */
   const pins = [], pin = (a, b, q, w) => pins.push({ a: Math.max(from, a), b: Math.min(to, b), q, w }), swaps = passes.filter(p => !p.start), pack = racing ? order(go + 1).filter(q => !q.out).map(q => q.k) : [];
   if (racing) {
-    for (const p of swaps) pin(p.t - 4, p.t + 2.4, { a: p.a, b: p.b, t: p.t, about: p }, (p.slow ? .5 : 1.2) * front(p.place - 1) + (p.a === mine || p.b === mine ? .7 : 0));
+    for (const p of swaps) pin(p.t - 4, p.t + 2.4, { a: p.a, b: p.b, t: p.t, about: p }, (p.slow ? .5 : 1.2) * front(p.place - 1) * (.8 + .5 * (p.t - go) / Math.max(1, (flag ?? to) - go)) + (p.a === mine || p.b === mine ? .7 : 0));
     for (const e of crashes) { const near = pack.find(k => k !== e.a && Math.abs(table[k].p[at(e.t)] - table[e.a].p[at(e.t)]) < 14) ?? -1; pin(e.t - 2.6, e.t + 3.4, { a: e.a, b: near, t: e.t, about: e, crash: true }, (e.out ? 1.5 : .7) + (e.a === mine ? .6 : 0)); }
     for (const e of stops) pin(e.t - 2.2, Math.min(e.to + 1.2, e.t + 7), { a: e.a, b: -1, t: e.t, about: e, stop: true }, .45 * front(order(e.t).findIndex(q => q.k === e.a)) + (e.a === mine ? .9 : 0));
     if (flag !== null) { const home = done.map((t, k) => [t, k]).filter(q => q[0] !== null).sort((x, y) => x[0] - y[0]), [t, k] = home[0], next = home[1] && home[1][0] - t < 1.2 ? home[1][1] : -1; pin(t - 5.2, t + 2.4, { a: k, b: next, t, line: true, about: { kind: 'flag', t, a: k, b: next } }, 9); }
@@ -132,7 +132,7 @@ export function createFilmPlan(tape, look, { what = 'short', seconds = 60, mount
   /** From a to b with nothing in particular to show: as long as a camera sees the car, and never a rest too short for a shot of its own. */
   function fill(a, b) {
     while (b - a > .01) {
-      const room = b - a, lens = room < 2 * SHORTEST ? [room] : [...new Set([4.2, 5.6, 7, LONGEST].map(d => (d >= room - .01 ? room <= LONGEST + .5 ? room : 0 : room - d < SHORTEST ? room - SHORTEST : d)).filter(d => d >= SHORTEST))]; let best = null;
+      const room = b - a, lens = room < 2 * SHORTEST ? [room] : [...new Set([3.3, 4.2, 5.6, 7, LONGEST].map(d => (d >= room - .01 ? room <= LONGEST + .5 ? room : 0 : room - d < SHORTEST ? room - SHORTEST : d)).filter(d => d >= SHORTEST))]; let best = null;
       for (const d of lens) { const q = story(a, d), o = options(q, a, a + d, prev, 2)[0] || fallback(q, a, a + d), v = o.v + q.v * .4 - Math.abs(d - 5.6 - (r() - .5) * 2) * .05; if (!best || v > best.v) best = { v, o, q }; } a = add(best.o, best.q);
     } }
   /** The grid, the lights and the way to the first corner. */

@@ -18,10 +18,10 @@ const KNOWN = new Set('x y z h v steer i lat off slide slope bank yaw swing load
 const track = () => ({ n: [], v: [] });
 function note(q, n, v) { const last = q.v.length - 1; if (last >= 0 && q.v[last] === v || last < 0 && v === undefined) return; if (q.n[last] === n) q.v[last] = v; else { q.n.push(n); q.v.push(v); } }
 function read(q, n) { if (!q || !q.n.length || q.n[0] > n) return undefined; let a = 0, b = q.n.length - 1; while (a < b) { const m = (a + b + 1) >> 1; q.n[m] <= n ? a = m : b = m - 1; } return q.v[a]; }
-const isThing = v => v !== null && typeof v === 'object';
+const isThing = v => v !== null && typeof v === 'object', same = (a, b) => { for (const k in b) if (typeof b[k] !== 'function' && a[k] !== b[k]) return false; for (const k in a) if (!(k in b)) return false; return true; };      // a copy made anew at every step is still the same thing
 function noteAny(map, key, n, v) {
   if (typeof v === 'function') return; let q = map.get(key); if (!q) { if (v === undefined || v === null) return; map.set(key, q = { ...track(), of: null, copy: null, parts: null }); }
-  if (!isThing(v)) { q.of = null; return note(q, n, v); } if (q.of !== v) { q.of = v; q.parts = new Map(); q.copy = { thing: Array.isArray(v) ? [] : {}, parts: q.parts }; note(q, n, q.copy); }
+  if (!isThing(v)) { q.of = null; return note(q, n, v); } if (q.of !== v && q.of && !Array.isArray(v) && same(q.of, v)) q.of = v; if (q.of !== v) { q.of = v; q.parts = new Map(); q.copy = { thing: Array.isArray(v) ? [] : {}, parts: q.parts }; note(q, n, q.copy); }
   for (const k in v) if (typeof v[k] !== 'function') { let p = q.parts.get(k); if (!p) q.parts.set(k, p = track()); note(p, n, v[k]); }
 }
 function readAny(q, n) { const v = read(q, n); if (!v?.parts) return v; for (const [k, p] of v.parts) { const u = read(p, n); if (u !== undefined) v.thing[k] = u; } return v.thing; }
