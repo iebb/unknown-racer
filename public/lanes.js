@@ -91,14 +91,15 @@ export function layLanes(k, { c, box, height, town, waterEdge, sea, river, airfi
 
 /** Where a road crosses a footpath of the theme park the path ends at the kerb on both sides, with a zebra crossing between and two
  *  lamps over it. Whatever stood beside the path makes way. `k.clip` gives the pieces of a path that are left to pave. */
-function crossings(k, park, lines, blocks) {
-  for (const [what, m] of [['lamps', .5], ['benches', .9], ['flags', .6], ['beds', 1.9], ['trees', 1.7]]) park[what] = park[what].filter(o => lines.gap(o.x, o.y) > m - 1 && !blocks(o.x, o.y, m));
+function crossings(k, park, over, blocks) {
+  const lines = new Lines(48, 48); for (const q of [...k.roads, ...k.stubs]) if (!q.deck) lines.line(q.pts, q.half + 1);          // roads on the ground: under a ramp the path simply goes on
+  for (const [what, m] of [['lamps', .5], ['benches', .9], ['flags', .6], ['beds', 1.9], ['trees', 1.7]]) park[what] = park[what].filter(o => (what === 'trees' || what === 'flags' ? over : lines).gap(o.x, o.y) > m - 1 && !blocks(o.x, o.y, m));
   const zebras = k.zebras = [], runs = q => { const out = []; let run = [q[0]], cut = []; for (let i = 1; i < q.length; i++) { const a = q[i - 1], b = q[i], m = Math.max(1, Math.ceil(far(a, b) / .3)); for (let j = 1; j <= m; j++) { const p = [a[0] + (b[0] - a[0]) * j / m, a[1] + (b[1] - a[1]) * j / m]; if (lines.gap(p[0], p[1]) > -.95) { if (cut.length) { out.push({ run, cut }); run = [p]; cut = []; } else if (j === m) run.push(j === m ? b : p); else run.last = p; } else { if (!cut.length && run.last) run.push(run.last); cut.push(p); } if (j === m) run.last = null; } } out.push({ run, cut }); return out; };
   k.clip = q => runs(q).map(o => o.run).filter(l => l.length > 1);
   for (const q of park.paths) for (const { cut } of runs(q)) {
     if (cut.length < 3) continue; const [x, y] = cut[cut.length >> 1]; let best = null; for (const o of k.roads) { if (o.deck) continue; let s = 0; for (let i = 1; i < o.pts.length; i++) { const a = o.pts[i - 1], b = o.pts[i], l = far(a, b) || 1, t = Math.max(0, Math.min(1, ((x - a[0]) * (b[0] - a[0]) + (y - a[1]) * (b[1] - a[1])) / (l * l))), px = a[0] + (b[0] - a[0]) * t, py = a[1] + (b[1] - a[1]) * t, d = Math.hypot(px - x, py - y); if (d < o.half && (!best || d < best.d)) best = { d, x: px, y: py, h: Math.atan2(b[1] - a[1], b[0] - a[0]), s: s + l * t, road: o.id, half: o.half }; s += l; } }
     if (!best) continue; best.path = Math.atan2(cut.at(-1)[1] - cut[0][1], cut.at(-1)[0] - cut[0][0]); best.wide = cut.length * .3; zebras.push(best);
-    for (const s of [1, -1]) { const u = s * 3.1, o = -s * (best.half + 1.3), lx = best.x + Math.cos(best.h) * u - Math.sin(best.h) * o, ly = best.y + Math.sin(best.h) * u + Math.cos(best.h) * o; if (park.pathGap(lx, ly) > 2.4 && lines.gap(lx, ly) > -.4) k.lamps.push({ x: lx, y: ly, h: best.h + (o > 0 ? Math.PI : 0), s: .8 }); } }
+    for (const s of [1, -1]) for (const u of [3.1, -3.1, 4.4, -4.4]) { const o = -s * (best.half + 1.3), lx = best.x + Math.cos(best.h) * u - Math.sin(best.h) * o, ly = best.y + Math.sin(best.h) * u + Math.cos(best.h) * o; if (park.pathGap(lx, ly) < 2.5 || lines.gap(lx, ly) < -.4) continue; k.lamps.push({ x: lx, y: ly, h: best.h + (o > 0 ? Math.PI : 0), s: .8 }); break; } }
 }
 
 /** Everything beside the roads. A thing only stands where nothing else does. */

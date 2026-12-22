@@ -12,7 +12,7 @@ import { nightify, lightMap } from './night.js';
 import { buildHorizon } from './horizon.js';
 import { buildRoadside } from './roadside.js';
 import { fillPockets } from './pockets.js';
-import { drawCountry, paintCountry } from './village.js';
+import { drawCountry, paintCountry, bedRoads } from './village.js';
 import { helipadKit } from './skyline.js';
 import { natureOf, styleOf } from './settings.js';
 import { hotel, drawQuarters } from './quarters.js';
@@ -83,6 +83,7 @@ export function buildCircuit(c) {
     const bank = w.river ? w.river.width / 2 : 0; if (h.water < 199) tmp.lerp(pal.sand, 1 - smooth(bank + 3, bank + 15, h.water));
     col.set([tmp.r, tmp.g, tmp.b], m * 3); if (i < nx && j < ny) { const a = m, b = m + 1, d = m + nx + 1, e = d + 1; idx.push(a, b, e, a, e, d); }
   }
+  bedRoads(w, { pos, nx, ny });
   // No piece of ground may pass through a tunnel: between "cut away" and "closed over" the coarse mesh would slope across the bore.
   { const gone = new Set(), zAt = m => pos[m * 3 + 1]; for (const p of P) if (p.tunnel && !p.palace) { const q = P[(p.i + 1) % n]; for (const t of [0, .5]) for (let o = -p.wr - 2.4; o <= p.wl + 2.4; o += 1.6) {
       const h = p.h, x = p.x + (q.x - p.x) * t - Math.sin(h) * o, y = p.y + (q.y - p.y) * t + Math.cos(h) * o, u = (x - x0) / (x1 - x0) * nx, v = (y - y0) / (y1 - y0) * ny, i = Math.floor(u), j = Math.floor(v); if (i < 0 || j < 0 || i >= nx || j >= ny) continue; const f = u - i, g = v - j, a = j * (nx + 1) + i, A = zAt(a), B = zAt(a + 1), D = zAt(a + nx + 1), K = zAt(a + nx + 2), z = f > g ? A + (B - A) * f + (K - B) * g : A + (D - A) * g + (K - D) * f; if (z > p.z - .3 && z < p.z + 7.4) gone.add((j * nx + i) * 2 + (f > g ? 0 : 1)); } }
