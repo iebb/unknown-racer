@@ -1,7 +1,6 @@
 // The fast way round: the path of least curvature between the white lines and over the kerbs worth using, and the speed it allows.
 import { Exact as Math, sq } from './exact.js';
-import { WIDTH } from './generator.js';
-const E = WIDTH / 2, CAR = 1;                             // half the road, half the car
+const CAR = 1;                                            // half a car
 
 /**
  * How far from the middle the car may go on side s at every sample. The inner wheels take the kerb at the apex, the outer ones the
@@ -10,7 +9,7 @@ const E = WIDTH / 2, CAR = 1;                             // half the road, half
  */
 function room(c, s) {
   const P = c.points, n = P.length, { w, outer, exit } = c.kerbs[s];
-  const r = P.map((p, i) => { if (p.pit && s * p.pit.off > 0) return E - 2.3; const wall = s > 0 ? p.wl : p.wr, use = outer[i] && !exit[i] ? 0 : (outer[i] ? .8 : 1) * Math.min(1, Math.max(.45, 1.3 - p.v / 75)), on = w[i] / 1.5; return Math.max(1, Math.min(wall ? wall - 1.75 : 99, E - CAR - .6 + (.6 + use) * on * (use ? 1 : .5))); });
+  const r = P.map((p, i) => { if (p.pit && s * p.pit.off > 0) return p.e - 2.3; const wall = s > 0 ? p.wl : p.wr, use = outer[i] && !exit[i] ? 0 : (outer[i] ? .8 : 1) * Math.min(1, Math.max(.45, 1.3 - p.v / 75)), on = w[i] / 1.5; return Math.max(1, Math.min(wall ? wall - 1.75 : 99, p.e - CAR - .6 + (.6 + use) * on * (use ? 1 : .5))); });
   for (let i = 0; i < 2 * n; i++) r[i % n] = Math.min(r[i % n], r[(i + n - 1) % n] + .4); for (let i = 2 * n; i > 0; i--) r[i % n] = Math.min(r[i % n], r[(i + 1) % n] + .4);      // no sudden steps
   return r;
 }

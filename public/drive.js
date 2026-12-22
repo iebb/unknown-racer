@@ -8,10 +8,9 @@
 // dust on the tyres), damage; sand is true in a gravel trap, hard when a car off the road is on old runway concrete. Tyres: heat (1 is ideal) and wear 0..1. tow and dirty, also 0..1,
 // come from the cars ahead: traffic.js sets them. use is how fast the tyres wear (1 normal), grip the cornering grip now over
 // that of a clean car on fresh tyres, help the stability help 0..1.
-import { WIDTH } from './generator.js';
 import { PIT } from './world.js';
 
-const G = 9.81, E = WIDTH / 2, EDGE = E + 1.6, HALF = 1.05, LIMIT = 80 / 3.6, TOP = [16, 25, 35, 46, 57, 69, 81, 99];      // top speed of each gear, m/s
+const G = 9.81, HALF = 1.05, LIMIT = 80 / 3.6, TOP = [16, 25, 35, 46, 57, 69, 81, 99];      // top speed of each gear, m/s
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), clamp = (a, lo, hi) => Math.max(lo, Math.min(hi, a));
 const FRESH = { heat: .84, wear: 0 };
 
@@ -68,7 +67,7 @@ export function createDrive(c) {
     const p0 = P[car.i], v = car.v, off = car.off, trap = p0.trap, sand = off && !!trap && car.lat * trap.s > trap.from && car.lat * trap.s < trap.to, hard = off && !sand && !!field?.paved(car.x, car.y), soil = off && !hard, rel = car.h - p0.h, help = car.help, gas = clamp(input.gas, 0, 1), brake = clamp(input.brake, 0, 1), fast = Math.max(v * v, 1);
     car.gas = gas; car.brake = brake; gears(v, gas, dt);
     // a wheel on the kerb: a buzz, and a little less rubber on the road
-    const out = Math.abs(car.lat), onKerb = out > E - .85 && out < E + 2.2 && K && K[car.lat > 0 ? 1 : -1].w[car.i] > .3 && !car.pit ? Math.min(1, Math.abs(v) / 22) : 0; car.kerb += (onKerb - car.kerb) * Math.min(1, dt * 20);
+    const out = Math.abs(car.lat), onKerb = out > p0.e - .85 && out < p0.e + 2.2 && K && K[car.lat > 0 ? 1 : -1].w[car.i] > .3 && !car.pit ? Math.min(1, Math.abs(v) / 22) : 0; car.kerb += (onKerb - car.kerb) * Math.min(1, dt * 20);
     car.dirt = soil ? Math.min(1, car.dirt + dt * 1.5) : Math.max(0, car.dirt - dt * Math.abs(v) / 90);
     const rubber = 1.05 * (1 - .05 * Math.max(0, 1 - car.heat) - .05 * Math.max(0, car.heat - 1.12) - .06 * car.wear) * (1 - .05 * car.dirt - .03 * car.kerb), hold = (sand ? .32 : hard ? .9 : off ? .44 : 1) * rubber, mass = 1 / (1 + .025 * car.fuel);
 
@@ -111,7 +110,7 @@ export function createDrive(c) {
 
     const wasOff = car.off, side0 = car.lat, s0 = car.progress; let s = locate(); collide(side0); s = locate(); let ds = s - (((s0 % L) + L) % L); if (ds > L / 2) ds -= L; if (ds < -L / 2) ds += L;
     car.progress += ds; const pit = P[car.i].pit;
-    car.pit = !!pit && Math.abs(car.lat - pit.off) < PIT.half + .6 && Math.abs(car.lat) > E - .5; car.off = Math.abs(car.lat) > EDGE + Math.max(0, P[car.i].pave && P[car.i].pave.s * car.lat > 0 ? P[car.i].pave.to - EDGE : 0) && !car.pit;
+    car.pit = !!pit && Math.abs(car.lat - pit.off) < PIT.half + .6 && Math.abs(car.lat) > P[car.i].e - .5; car.off = Math.abs(car.lat) > Math.max(P[car.i].e + 1.6, P[car.i].pave && P[car.i].pave.s * car.lat > 0 ? P[car.i].pave.to : 0) && !car.pit;
     if (car.pit && pit.home && car.v > LIMIT) car.v = Math.max(LIMIT, car.v - 34 * dt);        // speed limiter
     if (wasOff && ds > 14) { car.valid = false; car.event = 'cut'; }
     if (car.off && hard && car.valid && car.started) { car.valid = false; car.event = 'wide'; }      // grass costs time by itself, a runway would be a short cut
@@ -154,7 +153,7 @@ export function pitCrew(c, hold = 2.6, where = .5) {      // where: which box al
     const p = P[car.i], at = { s: p.s + (car.x - p.x) * Math.cos(p.h) + (car.y - p.y) * Math.sin(p.h) }, toEntry = ahead(entry, at), toBox = ahead(box.s, at), top = 21.5;
     if (me.state === 'called') { if (car.pit && toBox < L / 2) me.state = 'in'; else if (toEntry < 60 + Math.max(0, car.v * car.v - top * top) / 24) me.state = 'in'; else return null; }
     const stall = q => { if (me.state === 'out') return 0; const d = Math.abs(((q.s - box.s) % L + L * 1.5) % L - L / 2); return side * (box.pit.island ? -2.4 : 2.4) * Math.max(0, 1 - Math.max(0, d - 5) / 16); };
-    me.aim ??= car.lat; if (p.pit) me.aim = side * 3.7; else { let bend = 0; for (let j = 0; j < 14; j++) bend = Math.max(bend, Math.abs(P[(car.i + j) % n].k)); me.aim += clamp((bend > 1 / 400 ? clamp(P[(car.i + 5) % n].line, -2.5, 2.5) : side * 3.7) - me.aim, -4 * dt, 4 * dt); }      // over to the pit side in good time, but not in the middle of a bend
+    me.aim ??= car.lat; const near = side * Math.min(3.7, P[(car.i + 5) % n].e - 1.6); if (p.pit) me.aim = near; else { let bend = 0; for (let j = 0; j < 14; j++) bend = Math.max(bend, Math.abs(P[(car.i + j) % n].k)); me.aim += clamp((bend > 1 / 400 ? clamp(P[(car.i + 5) % n].line, -2.5, 2.5) : near) - me.aim, -4 * dt, 4 * dt); }      // over to the pit side in good time, but not in the middle of a bend
     const I = autopilot(c, car, q => (q.pit ? q.pit.off + (q.pit.home ? stall(q) : 0) : me.aim));
     const hold2 = t => { if (car.v > t) { I.gas = 0; I.brake = Math.max(I.brake, Math.min(1, (car.v - t) / 3)); } else if (car.v > t - .6) I.gas = Math.min(I.gas, .25); };
     if (me.state !== 'called' && p.pit) hold2(slow(car));
