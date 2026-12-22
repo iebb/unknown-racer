@@ -3,7 +3,7 @@
 import { WIDTH } from './generator.js';
 import { PIT } from './world.js';
 
-const G = 9.81, E = WIDTH / 2, EDGE = E + 1.6, HALF = 1.05, LIMIT = 80 / 3.6;
+const G = 9.81, HALF = 1.05, LIMIT = 80 / 3.6;
 
 export function createDrive(c) {
   const P = c.points, n = P.length, L = c.length;
@@ -55,7 +55,7 @@ export function createDrive(c) {
 
     const wasOff = car.off, side0 = car.lat, s0 = car.progress; let s = locate(); collide(side0); s = locate(); let ds = s - (((s0 % L) + L) % L); if (ds > L / 2) ds -= L; if (ds < -L / 2) ds += L;
     car.progress += ds; const pit = P[car.i].pit;
-    car.pit = !!pit && Math.abs(car.lat - pit.off) < PIT.half + .6 && Math.abs(car.lat) > E - .5; car.off = Math.abs(car.lat) > EDGE + Math.max(0, P[car.i].pave && P[car.i].pave.s * car.lat > 0 ? P[car.i].pave.to - EDGE : 0) && !car.pit;
+    car.pit = !!pit && Math.abs(car.lat - pit.off) < PIT.half + .6 && Math.abs(car.lat) > P[car.i].e - .5; car.off = Math.abs(car.lat) > Math.max(P[car.i].e + 1.6, P[car.i].pave && P[car.i].pave.s * car.lat > 0 ? P[car.i].pave.to : 0) && !car.pit;
     if (car.pit && pit.home && car.v > LIMIT) car.v = Math.max(LIMIT, car.v - 34 * dt);        // speed limiter
     if (wasOff && ds > 14) { car.valid = false; car.event = 'cut'; }
     if (Math.abs(car.lat) > Math.max(32, P[car.i].wl + 6, P[car.i].wr + 6, pit ? pit.b + 6 : 0)) { recover(); car.event = 'reset'; }
