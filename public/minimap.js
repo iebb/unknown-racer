@@ -15,7 +15,8 @@ export function createMinimap(c) {
   for (const st of [...(w.streets || []), ...(w.roads || [])]) { way(st.pts, (st.w || 9) + 4, '#cfcbbd', 1); way(st.pts, st.w || 9, '#ffffff', 2); }
   for (const d of w.decks || []) way(d.pts, d.ramp ? 7 : d.w || 9, '#ffffff', 4);
   for (const b of w.lots || []) block(b, '#c6c1b2'); for (const b of w.marks || []) block(b, '#b9b39f');
-  for (const [line, width, color, dash] of [[w.freeway, 15, '#f0d08a'], [w.rail, 4.5, '#6f7b78', [9, 6]]]) if (line?.pts) way(line.pts, width, color, 5, dash);
+  const net = w.network || { rails: [], roads: [], decks: [] }, hue = n => '#' + n.toString(16).padStart(6, '0'); for (const l of net.roads) way(l.pts, 15, '#f0d08a', 5); for (const d of net.decks) way(d.pts, 6, '#f0d08a', 5); for (const l of net.rails) way(l.pts, 4.5, '#6f7b78', 6, [9, 6]);
+  for (const l of w.transit?.lines || []) if (l.pts) way(l.pts, l.kind === 'tram' ? 2.6 : 3.4, hue(l.color), l.kind === 'tram' ? 3 : 7);
 
   const wet = g => Math.min(w.sea !== null && w.sea !== undefined ? g.z - w.sea : 9, w.river ? (g.water - w.river.width / 2) * .6 : 9);      // below 0 is water; metres above it otherwise
   function start(a, b) { const el = document.createElement('canvas'); el.width = el.height = PX; return { a, b, el, row: 0, img: new ImageData(N + 1, N + 1), old: null, k: key(a, b) }; }
