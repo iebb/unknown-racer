@@ -52,10 +52,10 @@ function groundPaint(c, w, r) {
     for (let i = 0; i <= 4; i++) for (let j = 0; j < 4; j++) { rim(i, j, i, j + 1, (cell[[i, j]] || cell[[i - 1, j]]) && r() < .8); rim(j, i, j + 1, i, (cell[[j, i]] || cell[[j, i - 1]]) && r() < .8); } if (some > 2) { made++; taken.push([X, Y, a, mu, mv]); } } }
   const inField = (x, y) => fields.some(([X, Y, a, u, v]) => Math.abs((x - X) * Math.cos(a) + (y - Y) * Math.sin(a)) < u + 6 && Math.abs(-(x - X) * Math.sin(a) + (y - Y) * Math.cos(a)) < v + 8);
   // the service road that follows the barriers all the way round
-  { const P = c.points, n = P.length; for (const s of [1, -1]) { let run = []; const flush = () => { if (run.length > 9) { path(run, 4.6, N.way[0]); path(run, 3.4, N.way[1]); path(run, .7, N.way[2]); } run = []; }; for (let i = 0; i <= n; i++) { const p = P[i % n], o = s * ((s > 0 ? p.wl : p.wr) + 12.5), x = p.x - Math.sin(p.h) * o, y = p.y + Math.cos(p.h) * o; if (p.armco && !(p.pit && s === w.side) && p.k * s * (Math.abs(o) + 3) < .9 && w.free(x, y, 2) && w.clear(x, y, 3) && w.height(x, y).water > (w.river ? w.river.width / 2 + 9 : 9) && !w.isCity(x, y)) run.push([x, y]); else flush(); } flush(); } }
+  { const P = c.points, n = P.length; for (const s of [1, -1]) { let run = []; const flush = () => { if (run.length > 9) { path(run, 4.6, N.way[0]); path(run, 3.4, N.way[1]); path(run, .7, N.way[2]); } run = []; }; for (let i = 0; i <= n; i++) { const p = P[i % n], o = s * ((s > 0 ? p.wl : p.wr) + 12.5), x = p.x - Math.sin(p.h) * o, y = p.y + Math.cos(p.h) * o; if (p.armco && !(p.pit && s === w.side) && p.k * s * (Math.abs(o) + 3) < .9 && w.free(x, y, 2) && (w.clear(x, y, 3) || w.country?.below?.(x, y)) && w.height(x, y).water > (w.river ? w.river.width / 2 + 9 : 9) && !w.isCity(x, y)) run.push([x, y]); else flush(); } flush(); } }
   for (const b of w.lots) quad(b.x, b.y, b.rot, b.w + 5, b.d + 6, '#c4c2b5'); for (const b of w.lots) if (b.row !== 0 && b.tone % 2 === 0) quad(b.x - Math.sin(b.rot) * (b.d / 2 + 5), b.y + Math.cos(b.rot) * (b.d / 2 + 5), b.rot, b.w * .9, 8, '#a5a298');       // back yards
   for (const s of w.streets) path(s.pts, s.w + 6.4, '#c9c6b9');
-  paintCountry(quad, path, w); for (const q of w.country?.brush || []) hedges.push(q);
+  paintCountry(quad, path, w, natureOf(c)); for (const q of w.country?.brush || []) hedges.push(q);
   const t = new THREE.CanvasTexture(el); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.hedges = hedges; t.inField = inField; t.fields = fields; return t;
 }
 

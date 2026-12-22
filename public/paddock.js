@@ -27,7 +27,7 @@ export function buildPaddock({ P, w, r, many, put, onRoad, flat, vary, ribbon, t
   const isle = home[0].pit.island, from = p => (isle ? p.pit.b + 1.6 : p.pit.back + 9.6), S2 = (a, b) => ({ a: Math.max(s * a, s * b), b: Math.min(s * a, s * b) }), on = p => p.pit?.home && p.pit.yard, turn = s > 0 ? Math.PI : 0;
   ribbon(p => (on(p) ? { ...S2(from(p), from(p) + D0), up: .08, color: tone } : null), paved, { raw: true });
   ribbon(p => (on(p) ? { a: s * (from(p) + D0), b: s * (from(p) + D0), ua: .08, ub: -9 } : null), concrete, { raw: true });
-  const way = p => w.country?.entry?.i >= 0 && Math.abs(p.i - w.country.entry.i) < 2;          // the fence opens where the country road comes in
+  const way = p => w.country?.entries?.some(e => e.i >= 0 && Math.abs(p.i - e.i) < 2);          // the fence opens where the country road comes in
   ribbon(p => (on(p) && !way(p) ? { a: s * (from(p) + D0 - .3), b: s * (from(p) + D0 - .3), ua: 2.5, ub: .08, va: .9, vb: 0 } : null), mesh, { raw: true, shadow: false, uv: 2 });
   for (const p of [home[0], home.at(-1)]) { const m = Math.floor(D0 / 2.4); many(B(.1, 2.4, .1), flat({ color: S }), Array.from({ length: m }, (_, i) => i), (q, i) => put(q, i, onRoad(p, s * (from(p) + i * 2.4 + 1), 1.2), p.h)); }
   const len = home.length, pick = f => home[Math.max(0, Math.min(len - 1, Math.round(f)))], place = (list, k) => (m, q, i) => put(m, i, onRoad(q.p, s * (from(q.p) + q.d), .08), q.p.h + turn + (q.t || 0), k || 1, k || 1, k || 1);
