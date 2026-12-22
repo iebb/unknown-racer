@@ -46,7 +46,7 @@ export function planPits(c, r) {
   const spa = -Math.sign(first.ang); if (!city && wish[1] > .55 && first.len < 230 && Math.abs(first.ang) > .5 && after.len > 130 && after.place !== 'highway' && !c.crossings && own(first).every(p => p.k * spa < 1 / 34 && P.every(q => arc(p, q) < 420 || Math.hypot(q.x - p.x, q.y - p.y) > 78))) tries.unshift([spa, false, true, false, false]);
   tries.sort((a, b) => (b[0] === inner) - (a[0] === inner)); tries.push([inner, false, false, false, false], [-inner, false, false, false, false]);
   for (const t of tries) if ((best = plan(...t))) break;
-  if (!best && c.wideStart) return null;
+  if (!best && (c.wideStart || E > WIDTH / 2 + .01)) return null;      // world.js tries again with a narrower road
   if (!best) { const g0 = 78, g1 = Math.max(g0 + 60, Math.min(len - 90, g0 + 220)); best = { side: inner, g0, g1, from: 14, to: g1 + 64, target: LANE, yard: 0, off: u => IN + (LANE - IN) * (smooth(14, 78, u) - smooth(g1, g1 + 64, u)), lane: P.filter(p => { const u = at(p); return u >= 14 && u <= g1 + 64; }) }; }
 
   for (const p of P) p.pit = null; const { side, g0, g1, from, off, target, island } = best, q = best.lane.map(p => { const u = at(p), o = off(u); return { p, u, o, x: p.x - Math.sin(p.h) * side * o, y: p.y + Math.cos(p.h) * side * o }; });

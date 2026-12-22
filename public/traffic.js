@@ -12,6 +12,8 @@
 //               other car takes the whole push. away: not on the road (left, or not joined yet), ignored by all.
 // Online race in short, once per message or frame:  for (const q of remote) follow(c, q);  rivals.set([me, ...remote]);
 // main.js then runs wake() and jostle() over rivals.list on every physics step, and draws, maps and ranks the same list.
+import { dent } from './wear.js';
+
 const HL = 2.72, HW = .98, MID = .14, clamp = (a, lo, hi) => Math.max(lo, Math.min(hi, a));      // half a car's length and width; its middle lies a little ahead of the origin
 
 /** Place a car that did not come from createDrive() on the circuit. The first call searches the whole lap, later ones only nearby. */
@@ -45,7 +47,7 @@ export function overlap(a, b, slack = 0) {
 function shove(car, dx, dy, bump) {
   const co = Math.cos(car.h), si = Math.sin(car.h), along = dx * co + dy * si, side = dy * co - dx * si, v = car.v; car.v = v >= 0 ? Math.max(0, v + along) : v + along;
   if (Math.abs(v) > 3) car.h += clamp(side / Math.max(Math.abs(v), 12), -.04, .04); car.swing = clamp((car.swing || 0) + clamp(side * .16, -.9, .9), -3, 3);
-  car.hit = Math.max(car.hit || 0, Math.min(1, bump / 13)); if (bump > 7) car.damage = Math.min(1, (car.damage || 0) + Math.min(.3, (bump - 7) * .025));
+  car.hit = Math.max(car.hit || 0, Math.min(1, bump / 13)); if (bump > 7) dent(car, Math.min(.3, (bump - 7) * .025), -along, -side);
 }
 /** Cars push each other apart and lose pace doing it. Nothing is ever thrown: the push is a shift on the ground plus a small change of speed. */
 export function jostle(cars, dt) {

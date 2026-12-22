@@ -84,7 +84,7 @@ export function layLanes(k, { c, box, height, town, waterEdge, sea, river, airfi
 
   dress(k, { c, r, box, height, town, waterEdge, sea, isCity, lines, blocks, dist });
   k.below = (x, y) => high.gap(x, y) < 5;          // the service road of the circuit passes under a bridge
-  return { tilt, world: overhead => ({ overhead: (x, y) => Math.min(overhead(x, y), under.gap(x, y)), roads: all.filter(q => !q.deck).map(q => Object.assign(q, { w: q.half * 2 })), villages, country: k, carpark: k.yards[0] || null }) };
+  return { tilt, gap: (x, y) => lines.gap(x, y), world: overhead => ({ overhead: (x, y) => Math.min(overhead(x, y), under.gap(x, y)), roads: all.filter(q => !q.deck).map(q => Object.assign(q, { w: q.half * 2 })), villages, country: k, carpark: k.yards[0] || null }) };
 }
 
 /** Everything beside the roads. A thing only stands where nothing else does. */

@@ -27,7 +27,7 @@ function line(c, { lag, jitter, stall }) {
 const ids = new Map(), miss = [], far = [], steps = []; let states = 0, refused = 0, stalls = [];
 for (let i = 0; i < N; i++) {
   const c = make(i), id = fingerprint(c); is(/^[0-9a-z]{11}$/.test(id) && !ids.has(id), 'fingerprint', id); ids.set(id, i); if (i < 6) is(fingerprint(make(i)) === id, 'same circuit, same fingerprint', i); const w = buildWorld(c); is(fingerprint(c) === id, 'scenery leaves the fingerprint alone', i); void w;
-  const k = circuitOf(JSON.parse(JSON.stringify(describe(c)))); is(k && k.seed === c.seed && k.world === c.world && k.land === c.land && k.corners === c.corners, 'the server takes the circuit', i); { const q = make(i), p = q.points[q.points.length >> 1]; p.x += .2; is(fingerprint(q) !== id, 'a road 20 cm off is another circuit', i); }
+  const k = circuitOf(JSON.parse(JSON.stringify(describe(c)))); is(k && k.seed === c.seed && k.world === c.world && k.land === (c.setting || c.land) && k.corners === c.corners, 'the server takes the circuit', i); { const q = make(i), p = q.points[q.points.length >> 1]; p.x += .2; is(fingerprint(q) !== id, 'a road 20 cm off is another circuit', i); }
   // a computer drives: a lap and a half, now and then thrown off the road and put back
   const d = createDrive(c), r = { circuit: k, laps: 9, at: 0 }, calm = i % 3 > 0, L = line(c, i % 2 ? { lag: 50, jitter: 40, stall: 0 } : { lag: 110, jitter: 90, stall: .01 }), dt = 1 / 120, past = []; let t = 1001, was = null, sent = 0, old = null;
   for (let f = 0; d.car.progress < c.length * 1.4 && f < 60 * 240; f++) {
