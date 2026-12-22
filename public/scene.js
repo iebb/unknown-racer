@@ -6,6 +6,7 @@ import { placeStands } from './stands.js';
 import { buildPaddock } from './paddock.js';
 import { drawCity } from './city.js';
 import { drawPark } from './parkland.js';
+import { drawKarting } from './karting.js';
 import { palaceKit } from './landmarks.js';
 import { nightify, lightMap } from './night.js';
 import { buildHorizon } from './horizon.js';
@@ -40,7 +41,7 @@ function groundPaint(c, w, r) {
   const g = el.getContext('2d'); g.setTransform(el.width / W, 0, 0, -el.height / H, -x0 * el.width / W, y1 * el.height / H); g.lineCap = 'butt'; g.lineJoin = 'round';
   const quad = (x, y, a, wd, dp, f) => { g.save(); g.translate(x, y); g.rotate(a); g.fillStyle = f; g.fillRect(-wd / 2, -dp / 2, wd, dp); g.restore(); }, path = (pts, width, color, dash = []) => { g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.lineWidth = width; g.strokeStyle = color; g.setLineDash(dash); g.stroke(); };
   // farmland beyond the circuit: neighbouring fields of different crops, with hedges where they meet
-  const hedges = [], good = (x, y) => { if (x < x0 + 8 || x > x1 - 8 || y < y0 + 8 || y > y1 - 8 || (w.airfield && w.airfield.inside(x, y))) return false; const h = w.height(x, y); return h.d > 54 && h.city < .02 && h.water > 40 && w.clear(x, y, 4) && w.overhead(x, y) > 14; };
+  const hedges = [], good = (x, y) => { if (x < x0 + 8 || x > x1 - 8 || y < y0 + 8 || y > y1 - 8 || (w.airfield && w.airfield.inside(x, y)) || w.park?.grounds(x, y)) return false; const h = w.height(x, y); return h.d > 54 && h.city < .02 && h.water > 40 && w.clear(x, y, 4) && w.overhead(x, y) > 14; };
   const fields = []; if (w.form !== 'alpine') { const crops = [['#c3b87c', '#b5a96c'], ['#93ac64', '#879f58'], ['#ab9c74', '#9d8d64'], ['#a4b86c', '#97ab5f'], ['#cbc273', '#bdb362'], ['#86a05f', '#7b9455']], taken = fields; for (let t = 0, made = 0; t < 160 && made < 11; t++) {
     const X = x0 + 60 + r() * (W - 120), Y = y0 + 60 + r() * (H - 120), a = r() * Math.PI, co = Math.cos(a), si = Math.sin(a), at = (u, v) => [X + co * u - si * v, Y + si * u + co * v]; if (taken.some(q => Math.hypot(q[0] - X, q[1] - Y) < 300) || !good(X, Y)) continue; const us = [0], vs = [0], skew = (r() - .5) * .5; for (let k = 0; k < 4; k++) us.push(us[k] + 55 + r() * 65); for (let k = 0; k < 4; k++) vs.push(vs[k] + 45 + r() * 55); const mu = us[4] / 2, mv = vs[4] / 2, P4 = (i, j) => at(us[i] - mu + skew * (vs[j] - mv), vs[j] - mv + Math.sin(i * 2.1 + X) * 9); let some = 0; const cell = {};
     for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { const q = [P4(i, j), P4(i + 1, j), P4(i + 1, j + 1), P4(i, j + 1)], mid = [(q[0][0] + q[2][0]) / 2, (q[0][1] + q[2][1]) / 2], pts = [...q, mid, ...q.map((o, k) => [(o[0] + q[(k + 1) % 4][0]) / 2, (o[1] + q[(k + 1) % 4][1]) / 2])]; if (r() < .1 || !pts.every(o => good(...o))) continue; some++; cell[[i, j]] = 1; const hue = crops[Math.floor(r() * 6)]; g.save(); g.beginPath(); q.forEach(([x, y], k) => (k ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath(); g.fillStyle = hue[0]; g.fill(); g.clip(); g.strokeStyle = hue[1]; g.lineWidth = 2.1; const dir = r() < .5, [A, B2, C2, D2] = dir ? q : [q[1], q[2], q[3], q[0]], m = Math.round(Math.hypot(D2[0] - A[0], D2[1] - A[1]) / 4.6); g.beginPath(); for (let k = 0; k <= m; k++) { const f = k / m; g.moveTo(A[0] + (D2[0] - A[0]) * f, A[1] + (D2[1] - A[1]) * f); g.lineTo(B2[0] + (C2[0] - B2[0]) * f, B2[1] + (C2[1] - B2[1]) * f); } g.stroke(); g.restore(); }
@@ -373,7 +374,7 @@ export function buildCircuit(c) {
   if (masts.length) { const m = new THREE.InstancedMesh(mastLightKit(), vary, masts.length); masts.forEach(([at, h], i) => put(m, i, at, h)); after.add(m); }
   { const el = document.createElement('canvas'); el.width = el.height = 64; const g = el.getContext('2d'), f = g.createRadialGradient(32, 32, 0, 32, 32, 32); f.addColorStop(0, 'rgba(255,255,255,1)'); f.addColorStop(.18, 'rgba(255,240,205,.75)'); f.addColorStop(1, 'rgba(255,214,150,0)'); g.fillStyle = f; g.fillRect(0, 0, 64, 64); const t = new THREE.CanvasTexture(el); t.colorSpace = THREE.SRGBColorSpace; const geo = new THREE.BufferGeometry().setFromPoints(heads); after.add(new THREE.Points(geo, new THREE.PointsMaterial({ map: t, size: 7, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, color: 0xffe9c4 }))); }
   const far = buildHorizon({ w, onLand, shade, pal, flat, grassy, facade, water, r: rngFrom('far' + c.seed) }); far.visible = fine.visible = false; group.add(far);
-  const fun = [drawPark({ c, w, group, after, fine, many, put, V, onLand, flat, vary })].filter(Boolean);
+  const fun = [drawPark, drawKarting].map(draw => draw({ c, w, group, after, fine, many, put, V, onLand, flat, vary })).filter(Boolean);
   group.add(after); lightMap(c, w); nightify(group);
   group.userData = { pockets: group.userData.pockets, far, fine, dark: after, drive, route, paintMap, size: Math.max(x1 - x0, y1 - y0), w: x1 - x0, d: y1 - y0, mid: V((x0 + x1) / 2, (y0 + y1) / 2, c.climb * .4) };
   if (fun.length) { const roads = group.userData.drive; group.userData.drive = dt => { roads(dt); for (const f of fun) f(dt); }; }

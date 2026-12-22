@@ -5,6 +5,7 @@ import { Exact as Math, sq } from './exact.js';
 import { WIDTH } from './generator.js';
 import { smooth } from './pits.js';
 import { placeStands } from './stands.js';
+import { router, even } from './routes.js';
 
 const E = WIDTH / 2, BIN = 64;
 /** A plot is { x, y, w, d, rot }: w runs along its front, d is its depth. Kits face +z, which is this way on the map. */
@@ -35,8 +36,9 @@ export function survey({ c, box, near, height, town, taken2, overhead, waterEdge
   /** Metres between a point and the nearest barrier, or the edge of the paddock on the pit side. Below zero it is inside. */
   const gap = (x, y) => { let d = 1e9; near(x, y, 3, p => { if (p.sub && p.bury) return; const dx = x - p.x, dy = y - p.y, u = dy * co[p.i] - dx * si[p.i], e = Math.sqrt(dx * dx + dy * dy) - (p.pit && u * p.pit.off > 0 ? p.pit.edge : Math.max(E, u > 0 ? p.wl : p.wr)); if (e < d) d = e; }); return d; };
   works.gap = gap; const stands = placeStands(c, { ...town, height, side }), inBox = (x, y, m) => x > box.x0 + m && x < box.x1 - m && y > box.y0 + m && y < box.y1 - m, dry = (x, y, m) => height(x, y).water > waterEdge + m;
+  const firm = (x, y, m, e) => { e ??= height(x, y); return !e.city && e.water > waterEdge + m; };          // country, and dry
   /** Nothing within m metres, and at least `lap` metres to the race track. The grandstands' places are kept free. */
-  const open = (x, y, m, lap) => inBox(x, y, 14) && !isCity(x, y) && gap(x, y) >= lap && stands.every(s => Math.abs(s.mx - x) > 24 + m || Math.abs(s.my - y) > 24 + m || Math.hypot(s.mx - x, s.my - y) > 24 + m) && dry(x, y, 11 + m * .5) && overhead(x, y) > 9 + m && town.clear(x, y, m);
+  const open = (x, y, m, lap, e = null) => inBox(x, y, 14) && (lap < 0 || gap(x, y) >= lap) && stands.every(s => Math.abs(s.mx - x) > 24 + m || Math.abs(s.my - y) > 24 + m || Math.hypot(s.mx - x, s.my - y) > 24 + m) && town.clear(x, y, m) && overhead(x, y) > 9 + m && firm(x, y, 11 + m * .5, e);       // the quick questions first
   // Railways and freeways on stilts: people may walk below where the deck is high enough, but not into a pier (city.js sets one every fourth sample).
   const decks = lines.filter(Boolean).map(l => { const legs = []; let last = -9; l.pts.forEach((p, i) => { if (i - last < 4 || (p.over ?? null) !== null || gap(p.x, p.y) < 2) return; last = i; legs.push(p); }); return { pts: l.pts, legs }; });
   const under = (x, y) => { if (!inBox(x, y, 14) || isCity(x, y) || gap(x, y) < 8 || !dry(x, y, 13) || town.street(x, y) < 6 || town.marks.some(b => beside({ w: 80, d: 80, rot: 0, ...b }, x, y) < 5)) return false; const g = height(x, y).z; return decks.every(l => l.pts.every(p => Math.abs(p.x - x) > 13 || Math.abs(p.y - y) > 13 || p.z - g > 6.2) && l.legs.every(p => Math.hypot(p.x - x, p.y - y) > 7.6)); };
@@ -47,4 +49,13 @@ export function survey({ c, box, near, height, town, taken2, overhead, waterEdge
   /** Mark a plot as taken for everyone who comes later. The list holds squares, so a turned plot is covered by several small ones. */
   const reserve = (b, m = 2) => { const nu = Math.max(1, Math.round(b.w / 14)), nv = Math.max(1, Math.round(b.d / 14)), a = b.w / nu / 2, d = b.d / nv / 2, cs = Math.abs(Math.cos(b.rot)), sn = Math.abs(Math.sin(b.rot)), r = Math.max(a * cs + d * sn, a * sn + d * cs) + m; for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) { const [x, y] = spot(b, (i + .5 - nu / 2) * 2 * a, (j + .5 - nv / 2) * 2 * d); taken2.push({ x, y, r }); } };
   return { c, P, box, near, height, town, overhead, waterEdge, side, isCity, works, gap, stands, inBox, dry, open, under, over, lie, reserve, taken: taken2 };
+}
+
+/** A lane from a plot to the service road that runs behind the barriers of the circuit, or null when there is no way through.
+ *  `doors` say where it may leave the plot and in which direction, in plot coordinates: [u, v, du, dv]. The cheapest one wins. */
+export function laneOut(site, b, doors, R = 280) {
+  const { P, box } = site, gates = doors.map(([u, v]) => spot(b, u, v)), from = doors.map(([u, v, du, dv]) => spot(b, u + du * 9, v + dv * 9)), goals = [], area = { x0: Math.max(box.x0, b.x - R), x1: Math.min(box.x1, b.x + R), y0: Math.max(box.y0, b.y - R), y1: Math.min(box.y1, b.y + R) };
+  for (const p of P) if (p.i % 3 === 0 && p.armco && Math.abs(p.x - b.x) < R && Math.abs(p.y - b.y) < R) for (const sd of [1, -1]) { if (p.pit && p.pit.off * sd > 0) continue; const w = (sd > 0 ? p.wl : p.wr) + 12.5, o = sd * w, x = p.x - Math.sin(p.h) * o, y = p.y + Math.cos(p.h) * o; if (p.k * sd * (w + 3) < .8 && site.gap(x, y) > 11 && site.open(x, y, 3, 11)) goals.push([x, y]); }
+  if (!goals.length) return null; const way = router(area, 7, (x, y) => { const [s, t] = local(b, x, y); return (Math.abs(s) < b.w / 2 + 6 && Math.abs(t) < b.d / 2 + 6) || !site.open(x, y, 3.5, 12) ? 0 : 1; }).find(from, goals); if (!way) return null;
+  const leg = way.legs[0], k = from.findIndex(q => q[0] === leg[0][0] && q[1] === leg[0][1]), q = even([gates[k], ...leg], 4), end = q.at(-1); for (const [x, y] of q) if (Math.hypot(x - end[0], y - end[1]) > 8) site.taken.push({ x, y, r: 3.4 }); return q;       // the last bit lies on the service road, which must not be interrupted there
 }

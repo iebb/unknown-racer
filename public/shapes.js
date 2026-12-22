@@ -28,6 +28,14 @@ export class Sweep {
     C.setHex(color); const n = T.pts.length; let prev = -1; for (let i = 0; i < n + (closed ? 1 : 0); i++) { const j = i % n; if (!on(j)) { prev = -1; continue; } const m = this.p.length / 3; for (let k = 0; k < sides; k++) { const a = -k / sides * Math.PI * 2, co = Math.cos(a), si = Math.sin(a); this.vert(T.pts[j], T.out[j], T.up[j], x + co * r, y + si * r, co, si); } if (prev >= 0) for (let k = 0; k < sides; k++) { const q = (k + 1) % sides; this.i.push(prev + k, prev + q, m + q, prev + k, m + q, m + k); } prev = m; }
     return this;
   }
+  /** A path or road laid over the land. `line` is on the map, [x, y]; `onLand` gives the drawn height there. It has an edging on both sides and
+   *  a skirt that runs into the ground. Returns its points with the slope at each, so that steps can be cut where it is steep. */
+  over(line, onLand, { half = 2.1, rim = .3, color = 0xd9caa6, edge = 0xb7a684, lift = .1, step = 1.5 } = {}) {
+    const q = evenly(line.map(([x, y]) => [x, y, 0]), step), n = q.length, offs = [-half, -half, -half + rim, -half + rim, -half * .33, half * .33, half - rim, half - rim, half, half], ink = [edge, edge, edge, color, color, color, color, edge, edge, edge].map(c => new THREE.Color(c)), out = []; let was = -1;
+    for (let i = 0; i < n; i++) { const a = q[Math.max(0, i - 1)], b = q[Math.min(n - 1, i + 1)], l = Math.hypot(b.x - a.x, b.y - a.y) || 1, tx = (b.x - a.x) / l, ty = (b.y - a.y) / l, m = this.p.length / 3, z = offs.map((o, k) => onLand(q[i].x - ty * o, q[i].y + tx * o) + (k === 0 || k === 9 ? -.35 : k < 3 || k > 6 ? lift - .03 : lift)), rise = (onLand(b.x, b.y) - onLand(a.x, a.y)) / l, tilt = (z[8] - z[1]) / (2 * half), N = D.set(-rise * tx + tilt * ty, 1, rise * ty + tilt * tx).normalize();
+      offs.forEach((o, k) => { this.p.push(q[i].x - ty * o, z[k], -(q[i].y + tx * o)); this.n.push(N.x, N.y, N.z); this.c.push(ink[k].r, ink[k].g, ink[k].b); }); if (was >= 0) for (let k = 0; k < 9; k++) if (k !== 2 && k !== 6) this.i.push(was + k + 1, was + k, m + k, was + k + 1, m + k, m + k + 1); was = m; out.push({ x: q[i].x, y: q[i].y, rise }); }
+    return out;
+  }
   mesh(mat, cast = true) { if (!this.i.length) return null; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 3)); g.setIndex(this.i); const m = new THREE.Mesh(g, mat); m.castShadow = cast; m.receiveShadow = true; return m; }
 }
 

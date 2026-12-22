@@ -2,11 +2,11 @@
 // round it, and a dozen karts that race without touching. No drawing here: karting.js does that.
 import { Exact as Math, sq } from './exact.js';
 import { rngFrom } from './generator.js';
-import { router, even } from './routes.js';
-import { spot, local, front } from './ground.js';
+import { even } from './routes.js';
+import { spot, laneOut } from './ground.js';
 import { wantsPark } from './park.js';
 
-const ODDS = .62, WIDE = 8, EDGE = 5, STRIP = 47;            // width of the track, verge round the field, depth of the paddock strip
+const ODDS = { country: .62, airport: .5 }, WIDE = 8, EDGE = 5, STRIP = 47;            // width of the track, verge round the field, depth of the paddock strip
 export const KART = { wide: WIDE, apart: 14 };
 /** Field sizes, and how many cells the layout is woven from. */
 const SIZES = [{ W: 198, D: 126, nx: 6, ny: 4 }, { W: 226, D: 104, nx: 7, ny: 3 }, { W: 178, D: 130, nx: 5, ny: 4 }];
@@ -47,8 +47,8 @@ export function gauge(q, skip = 27) {
 }
 
 /** Finds a level plot near the paddock and lays everything out on it, or returns null. */
-export function planKarting(site) {
-  const { c, P, box, works } = site, r = rngFrom('karting' + c.seed), wish = r(); if (P.some(p => p.place === 'city') || wantsPark(c) || wish > ODDS) return null;       // one attraction to a circuit; some maps have no room either
+export function planKarting(site, funfair = null) {
+  const { c, P, box, works } = site, r = rngFrom('karting' + c.seed), wish = r(); if (P.some(p => p.place === 'city') || funfair || (wish > ODDS[c.world] && !wantsPark(c))) return null;       // one attraction to a circuit; where the park found no room, a karting track may
   const home = P.filter(p => p.pit?.home), hub = home[home.length >> 1] || P[0], order = r() < .5 ? [0, 1, 2] : [1, 2, 0]; let best = null;
   for (const z of order) { const s = SIZES[z], w = s.W + 2 * EDGE, d = s.D + EDGE + STRIP; for (let t = 0; t < 700; t++) {
       const a = r() * 6.2832, far = 90 + r() * 620, x = hub.x + Math.cos(a) * far, y = hub.y + Math.sin(a) * far, turn = r(), look = Math.atan2(hub.x - x, y - hub.y), rot = turn < .55 ? look : hub.h + Math.floor(turn * 97) % 4 * Math.PI / 2, b = { x, y, w, d, rot }; if (!site.inBox(x, y, d / 2 + 14) || site.gap(x, y) < d / 2) continue;
@@ -71,11 +71,10 @@ export function planKarting(site) {
   // ---- paddock: awnings in two rows, the clubhouse with its terrace, a car park, the gate and the lane that leads to it
   const wing = r() < .5 ? 1 : -1, club = { u: wing * s.W * .2, v: home2 - 36, w: 34, d: 12 }, tents = [], cars = [], park = { u: -wing * s.W * .2, v: home2 - 38.5, w: 82, d: 17 }; for (let row = 0; row < 2; row++) for (let i = -7; i <= 7; i++) { if (row && Math.abs(i * 8.2 - club.u) < 25) continue; if (Math.abs(i) !== 0) tents.push({ u: i * 8.2, v: home2 - 17.4 - row * 8.6, hue: (i + 7 + row * 3) % 6 }); }
   for (const row of [-1, 1]) for (let i = 0; i < 28; i++) if (r() < .72) cars.push({ u: park.u + (i - 13.5) * 2.85, v: park.v + row * 5.7, a: row * Math.PI / 2, hue: Math.floor(r() * 8) });
-  const gateU = club.u - wing * 23, gate = spot(b, gateU, -b.d / 2), [fx, fy] = front(b.rot);
+  const gateU = club.u - wing * 23, gate = spot(b, gateU, -b.d / 2);
 
   // the lane to the service road that runs behind the barriers of the circuit
-  let road = null; { const R = 330, area = { x0: Math.max(box.x0, gate[0] - R), x1: Math.min(box.x1, gate[0] + R), y0: Math.max(box.y0, gate[1] - R), y1: Math.min(box.y1, gate[1] + R) }, goals = []; for (const p of P) if (p.i % 3 === 0 && p.armco) for (const sd of [1, -1]) { if (p.pit && p.pit.off * sd > 0) continue; const o = sd * ((sd > 0 ? p.wl : p.wr) + 12.5), x = p.x - Math.sin(p.h) * o, y = p.y + Math.cos(p.h) * o; if (Math.hypot(x - gate[0], y - gate[1]) < R && site.gap(x, y) > 11 && site.open(x, y, 3, 11)) goals.push([x, y]); }
-    if (goals.length) { const from = [gate[0] + fx * 9, gate[1] + fy * 9], way = router(area, 7, (x, y) => { const [u, v] = local(b, x, y); return (Math.abs(u) < b.w / 2 + 6 && Math.abs(v) < b.d / 2 + 6) || !site.open(x, y, 3.5, 12) ? 0 : 1; }).find([from], goals); if (way) { road = even([gate, ...way.legs[0]], 4); for (const [x, y] of road) site.taken.push({ x, y, r: 3.4 }); } } }
+  const road = laneOut(site, b, [[gateU, -b.d / 2, 0, -1]]);
   works.add(b); site.reserve(b, 3);
   const A = ['Apex', 'Full Lock', 'Two Stroke', 'Slipstream', 'Redline', 'Late Brake', 'Kerb Hopper', 'Chequers'], B = ['Karting', 'Kart Club', 'Kartodrome', 'Kart Arena'], name = `${A[Math.floor(r() * 8)]} ${B[Math.floor(r() * 4)]}`;
   return { name, plot: b, size: s, line: pts, length: g.len, step: g.step, near: g.near, bend: g.bend, lane, tyres, masts, tents, club, cars, park, gate: { u: gateU, v: -b.d / 2, x: gate[0], y: gate[1] }, road, home: home2, wide: WIDE };
