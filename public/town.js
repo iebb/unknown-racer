@@ -212,7 +212,7 @@ export function growTown({ c, airfield, r, E, box, near, height, isCity, rail, w
     }
 
     // river bridges in the street network
-    for (const st of streets) for (let i = 0; i < st.pts.length; i++) if (st.wet[i] && !st.wet[i - 1]) { let j = i; while (st.wet[j + 1]) j++; const a = Math.max(0, i - 2), b = Math.min(st.pts.length - 1, j + 2), za = height(...st.pts[a]).z, zb = height(...st.pts[b]).z, mid = Math.max(za, zb) + 1.4 + Math.max(0, (b - a) * 6 - 90) * .025, m = b - a, pts = st.pts.slice(a, b + 1).map(([x, y], k) => { const t = k / m, e = Math.min(1, Math.min(t, 1 - t) * 4); return [x, y, st.z[i] === undefined ? (za + (zb - za) * t) * (1 - e) + mid * e + .1 : st.z[a + k] ?? height(x, y).z + .1]; }); decks.push({ pts, w: st.w, river: true }); i = j; }
+    for (const st of streets) for (let i = 0; i < st.pts.length; i++) if (st.wet[i] && !st.wet[i - 1]) { let j = i; while (st.wet[j + 1]) j++; const a = Math.max(0, i - 2), b = Math.min(st.pts.length - 1, j + 2), za = height(...st.pts[a]).z, zb = height(...st.pts[b]).z, mid = Math.max(za, zb) + 1.4 + Math.max(0, (b - a) * 6 - 90) * .025, m = b - a, pts = st.pts.slice(a, b + 1).map(([x, y], k) => { const t = k / m, e = Math.min(1, Math.min(t, 1 - t) * 4); return [x, y, st.z[i] === undefined ? (za + (zb - za) * t) * (1 - e) + mid * e + .1 : st.z[a + k] ?? height(x, y).z + .1]; }); decks.push({ pts, w: st.w, river: true }); (st.over ||= []).push([a, b]); i = j; }
 
     // ---- bypasses: where two closed streets face each other across the circuit, carry the traffic over it
     const taken = [], length = pts => pts.reduce((a, q, i) => a + (i ? Math.hypot(q[0] - pts[i - 1][0], q[1] - pts[i - 1][1]) : 0), 0);
