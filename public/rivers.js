@@ -12,11 +12,25 @@ const cross = (a, b, c, d) => { const o = (p, q, r) => (q.x - p.x) * (r.y - p.y)
  * samples of the lap; coast, where there is one: { dir, sea, beyond(x, y): metres out to sea }.
  * Returns null or { pts, width, bridges, sideOf, arms: [main, ...others], lobe }; lobe = { v, A, S } pushes the coast out under a delta.
  */
-export function planRivers(o) { const { r } = o, k = sketch(o); if (o.coast) { let best = null; for (let t = 0; t < 420; t++) { const q = delta(o, k); if (q && (!best || q.bad < best.bad)) best = q; } return best && best.bad < 46 ? best : null; }
+export function planRivers(o) { const { r } = o, k = sketch(o), again = o.was && !!o.was.lobe === !!o.coast && still(o, k, o.was); if (again) return again; if (o.coast) { let best = null; for (let t = 0; t < 420; t++) { const q = delta(o, k); if (q && (!best || q.bad < best.bad)) best = q; } return best && best.bad < 46 ? best : null; }
   const main = course(o, k); if (!main) return null; const arms = [main.line], add = q => { if (q) { arms.push(q.line); main.line.count = main.bridges += q.bridges; } }; main.line.count = main.bridges;
   // most valleys hold more than one river: streams come in from either side, and the main one may part round an island
   const luck = r(); if (luck > .12) add(best(o.airfield ? 60 : 90, () => side(o, k, arms))); if (luck > .5) add(best(80, () => side(o, k, arms))); if (r() < .55) add(best(90, () => stream(o, k, arms))); if (luck > .8) add(best(70, () => stream(o, k, arms)));
   for (const a of arms) if (a.into) swell(arms[0], a); return { ...main, arms };
+}
+/** A copy of the rivers that nothing done to the first one can change. */
+const copy = a => Object.assign(a.map(q => ({ ...q })), Object.fromEntries(['kind', 'into', 'span', 'stem', 'count', 'sideOf', 'town'].filter(k => a[k] !== undefined).map(k => [k, a[k]])));
+export const keepRiver = q => ({ ...q, arms: q.arms.map(copy), pts: null, line: null });
+/** The water that was there before a corner moved. Every channel the new lap can live with stays where it is; where the road now lies lower
+ *  the water below it is lowered too. Null when the main river is in the way and has to find another course. */
+function still({ box, land, coast }, { judge, inBox }, was) {
+  const arms = was.arms.map(copy), M = arms[0], j0 = judge(M), most = Math.max(60, M.length * .25); if (j0.bad > most) return null; let bridges = j0.bridges;
+  // the map may have grown: a river that ran to its edge runs on to the new one
+  const run = (a, first) => { const e = first ? a[0] : a.at(-1), b = first ? a[4] : a.at(-5), h = Math.atan2(e.y - b.y, e.x - b.x), more = []; for (let k = 1; k < 90; k++) { const x = e.x + Math.cos(h) * STEP * k, y = e.y + Math.sin(h) * STEP * k; if (!inBox(x, y, 6)) break; more.push({ ...e, x, y }); } if (first) { a.unshift(...more.reverse()); return more.length; } a.push(...more); return 0; };
+  const shift = run(M, true); if (!coast) run(M, false); const out = [M]; for (const a of arms.slice(1)) { if (a.into !== undefined) { a.into += shift; run(a, true); } if (a.span) a.span = a.span.map(v => v + shift); const j = judge(a); if (j.bad > Math.max(24, a.length * .3)) continue; out.push(a); bridges += j.bridges; }
+  if (coast && out.length < 3) return null; if (judge(M).bad > most) return null;
+  const sea = coast ? coast.sea + .05 : -1e9; for (const a of out) if (a.kind !== 'mouth') { let low = 1e9; const base = a === M ? 4.7 : a.span ? 1.4 : 3.5; for (const q of a) { q.h = land(q.x, q.y).z; low = Math.max(sea, Math.min(low, q.z, q.h - base)); if (!a.span) q.z = low; } if (a.span) a.forEach((q, k) => { q.z = M[Math.min(M.length - 1, a.span[0] + k)].z; }); if (a.into !== undefined) { a.at(-1).z = Math.min(a.at(-1).z, M[a.into].z); for (let k = a.length - 2; k >= 0; k--) a[k].z = Math.min(a[k].z, a[k + 1].z + .9); } }
+  M.count = bridges; return { ...was, arms: out, pts: M, line: M, bridges };
 }
 const best = (n, make) => { let b = null; for (let t = 0; t < n; t++) { const q = make(); if (q && (!b || q.bad < b.bad)) b = q; } return b && b.bad < (b.limit ?? 12) ? b : null; };
 

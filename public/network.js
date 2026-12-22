@@ -27,7 +27,12 @@ export function beside(pts, x, y) {
 }
 const inPlot = (q, x, y, m) => { const u = (x - q.x) * Math.cos(q.h) + (y - q.y) * Math.sin(q.h), v = (-(x - q.x) * Math.sin(q.h) + (y - q.y) * Math.cos(q.h)) * q.side; return Math.abs(u) < PLOT[q.kind].u + m && v < PLOT[q.kind].front + m && v > -PLOT[q.kind].back - m; };
 
-export function layNetwork({ c, r, box, height, isCity, waterEdge, airfield = false }) {
+/** The plan of a network without what is worked out from it, for a lap with a corner moved: see layNetwork(). */
+export function keepNetwork(N) {
+  const lines = [...N.rails, ...N.roads], id = l => lines.indexOf(l); return { lines: lines.map(l => ({ kind: l.kind, half: l.half, link: l.link, same: l.same, pts: l.pts.map(({ x, y, z, h, k, s }) => ({ x, y, z, h, k, s })), stops: l.stops.map(q => ({ kind: q.kind, side: q.side, s: q.s })), busy: l.busy.map(q => [...q]), fork: l.fork && { ...l.fork, line: id(l.fork.line) }, join: l.join && { ...l.join, line: id(l.join.line) } })), decks: N.decks.map(d => ({ ...d, pts: d.pts.map(q => [...q]), from: id(d.from), to: id(d.to) })) };
+}
+
+export function layNetwork({ c, r, box, height, isCity, waterEdge, airfield = false, was = null }) {
   const P = c.points, n = P.length, urban = P.some(p => p.place === 'city'), rails = [], roads = [], decks = [], stations = [], lap = new Grid(100, P), none = { rails, roads, decks, stations, centre: null, lapGap: () => 1e9, gap: () => 1e9, railGap: () => 1e9, plots: [], hops: [] }; if (airfield) return none;
   const inBox = (x, y, m) => x > box.x0 + m && x < box.x1 - m && y > box.y0 + m && y < box.y1 - m, spots = new Map();
   // the lie of the land on a coarse grid, looked up thousands of times while lines are tried out
@@ -82,7 +87,7 @@ export function layNetwork({ c, r, box, height, isCity, waterEdge, airfield = fa
   const chance = r(), wish = r(), more = r(), size = urban ? P.filter(p => p.place === 'city').length / n * (box.x1 - box.x0) * (box.y1 - box.y0) / 1e6 : 0;
   // the whole plot of a station, its forecourt and the street in front of it must be free, dry and fairly level
   const fits = (x, y, h, side, kind, clear) => { let lo = 1e9, hi = -1e9; const co = Math.cos(h), si = Math.sin(h), q = PLOT[kind]; for (let u = -q.u; u <= q.u; u += q.u / 4) for (const v of [-q.back, 2, q.front * .6, q.front, ...(kind === 'central' ? [q.front + 18] : [])]) { const X = x + co * u - si * v * side, Y = y + si * u + co * v * side; if (!inBox(X, Y, 14) || lapGap(X, Y) < clear) return false; const e = height(X, Y); if (e.water < waterEdge + 22) return false; lo = Math.min(lo, e.z); hi = Math.max(hi, e.z); } return hi - lo < (kind === 'central' ? 7 : 9); };
-  if (urban && chance > .2) {
+  if (was) resume(); else if (urban && chance > .2) {
     const town = P.filter((p, i) => p.place === 'city' && i % 5 === 0); let mx = 0, my = 0; for (const p of town) { mx += p.x / town.length; my += p.y / town.length; }
     // The closed lap cuts the town into quarters that trams cannot leave, so the station belongs in the largest one
     const cells = new Map(), key = (i, j) => i * 65536 + j, sizes = []; for (let x = box.x0 + 12; x < box.x1; x += 24) for (let y = box.y0 + 12; y < box.y1; y += 24) { const e = site(x, y); if (e.lap > 0 && !e.wet && e.city) cells.set(key(Math.round(x / 24), Math.round(y / 24)), -1); }
@@ -98,6 +103,28 @@ export function layNetwork({ c, r, box, height, isCity, waterEdge, airfield = fa
       const o = room(mid, s) + far, x = mid.x + Math.cos(mid.h) * u - Math.sin(mid.h) * s * o, y = mid.y + Math.sin(mid.h) * u + Math.cos(mid.h) * s * o; if (!inBox(x, y, 60) || lapGap(x, y) < 40) continue;
       for (const t of [0, .25, -.25, .5, -.5, .8, -.8]) { const h = mid.h + t, front = -s; if (!fits(x, y, h, front, 'halt', 24)) continue; const w = whole(x, y, h, RAIL.half, { shy: 26 }); if (!w) continue; const v = w.v - far / 160 - Math.abs(u) / 500 - Math.abs(t) * .3 + r() * .3; tops.push({ ...w, v, side: front }); } }
       tops.sort((a, b) => b.v - a.v); for (const top of tops.slice(0, 12)) { if (rails.length) break; const line = { kind: 'rail', half: RAIL.half, pts: top.pts, hops: top.hops, stops: [], busy: [] }; measure(line.pts); platform(line, top.mid, 'halt', top.side); if (profile(line, RAIL)) { rails.push(finish(line)); stations.push(...line.stops); } }
+  }
+
+  /** The lines that were there before a corner moved. They stay where they are as long as the lap passes below them at an angle; where it now does so in a
+   *  new place the deck is raised a little. A line that the lap runs along goes, and with it what branches off it. A station goes when its plot is needed. */
+  function resume() {
+    const twin = [];
+    was.lines.forEach((o, id) => {
+      const f = o.fork, up = f && twin[f.line], to = o.join && twin[o.join.line]; if (f && !up || o.join && !to) return; const pts = o.pts.map(p => ({ ...p })), grade = (o.kind === 'rail' ? RAIL.grade : ROAD.grade) * 1.15;
+      // the map may have grown: run on to its new edge
+      const on = (e, h) => { const more = []; for (let k = 1; k < 200; k++) { const x = e.x + Math.cos(h) * STEP * k, y = e.y + Math.sin(h) * STEP * k; if (!inBox(x, y, .5)) break; more.push({ x, y, z: e.z, h: e.h, k: 0 }); } return more; }, head = f ? [] : on(pts[0], pts[0].h + Math.PI).reverse(), tail = o.join ? [] : on(pts.at(-1), pts.at(-1).h); pts.unshift(...head); pts.push(...tail); measure(pts); const shift = pts[head.length].s - (o.pts[0].s || 0);
+      const line = { kind: o.kind, half: o.half, pts, stops: [], busy: o.busy.map(([a, b]) => [a + shift, b + shift]), ...(o.kind === 'road' ? { ramps: [], junctions: 0 } : {}), ...(o.link ? { link: true } : {}), ...(o.same ? { same: o.same } : {}) }, hit = [], need = pts.map(p => p.z);
+      if (f) line.fork = { ...f, line: up.line, s: f.s + up.shift }; if (o.join) line.join = { ...o.join, line: to.line, s: o.join.s + to.shift };
+      for (const [i, p] of pts.entries()) { let d0 = 1e9; p.over = null; p.above = null; const e = height(p.x, p.y); p.g = e.z; p.wet = e.water < waterEdge + 3; need[i] = Math.max(need[i], Math.max(e.z, -4) + 6.2);
+        for (const q of lap.around(p.x, p.y)) { if (q.sub && q.tunnel) continue; const d = Math.hypot(q.x - p.x, q.y - p.y), w = room(q, lat(q, p.x, p.y)); if (d < 32) need[i] = Math.max(need[i], q.z + 9.4); if (d < d0) { d0 = d; p.over = d < w + 3 ? q.i : null; } if (d > w + o.half + 4) continue; if (q.pit || q.piece === 0 || q.tunnel || Math.abs(Math.sin(q.h - p.h)) < .42) return; if (d < 7 && !hit.some(a => same(a, q))) hit.push({ s: q.s, x: q.x, y: q.y }); } }
+      if (hops().length + hit.length > OVER + 1) return;
+      const stops = o.stops.map(q => { const s = q.s + shift; let i = 0; while (i < pts.length - 1 && pts[i].s < s - 1) i++; return { ...q, i }; }), z = need, limit = () => { for (let i = 1; i < z.length; i++) z[i] = Math.max(z[i], z[i - 1] - grade * (pts[i].s - pts[i - 1].s)); for (let i = z.length - 2; i >= 0; i--) z[i] = Math.max(z[i], z[i + 1] - grade * (pts[i + 1].s - pts[i].s)); };
+      if (z.some((v, i) => v > pts[i].z + .01)) { limit(); for (let t = 0; t < 4; t++) for (const q of stops) { let top = -1e9; const at = i => Math.abs(pts[i].s - pts[q.i].s) < 76; for (let i = 0; i < z.length; i++) if (at(i)) top = Math.max(top, z[i]); for (let i = 0; i < z.length; i++) if (at(i)) z[i] = top; limit(); }
+        // points and slip roads were laid for the old height
+        const own = line.busy.filter(([a, b]) => !stops.some(q => Math.abs((a + b) / 2 - pts[q.i].s) < 3)); if (z.some((v, i) => v > pts[i].z + .05 && own.some(([a, b]) => pts[i].s > a - 4 && pts[i].s < b + 4)) || z.some((v, i) => v - Math.max(pts[i].g, -4) > 32)) return; pts.forEach((p, i) => { p.z = z[i]; }); }
+      for (const l of [...rails, ...roads]) for (const p of pts) { if (l === line.fork?.line && p.s < line.fork.clear + 60 || l === line.join?.line && p.s > pts.at(-1).s - line.join.clear - 60 || l.link && l.join.line === line) continue; for (const q of l.bins.around(p.x, p.y)) if (Math.hypot(q.x - p.x, q.y - p.y) < o.half + l.half + 2) { if (Math.abs(q.z - p.z) < 7.6) return; if (p.z > q.z) p.above = l; else q.above = line; } }
+      line.hops = hit; for (const q of stops) { const p = pts[q.i]; if (!fits(p.x, p.y, p.h, q.side, q.kind, 5)) continue; const st = { kind: q.kind, x: p.x, y: p.y, h: p.h, side: q.side, line, s: p.s, i: q.i }; line.stops.push(st); stations.push(st); } (o.kind === 'rail' ? rails : roads).push(finish(line)); twin[id] = { line, shift }; });
+    for (const d of was.decks) { const from = twin[d.from]?.line, to = twin[d.to]?.line; if (from && to && d.pts.every(([x, y, z]) => lapGap(x, y) > 3 && z > height(x, y).z + 4.6)) decks.push({ ...d, pts: d.pts.map(q => [...q]), from, to }); }
   }
 
   // ---- a branch leaves the main line tangentially, at the same height, and goes its own way to another edge of the map
@@ -147,7 +174,7 @@ export function layNetwork({ c, r, box, height, isCity, waterEdge, airfield = fa
     const out = []; for (let t = 0; t < tries; t++) { const x = box.x0 + (.12 + .76 * r()) * (box.x1 - box.x0), y = box.y0 + (.12 + .76 * r()) * (box.y1 - box.y0), h = r() * Math.PI; if (!ok(x, y)) continue; const w = whole(x, y, h, half, {}, list); if (w) out.push(w); }
     out.sort((a, b) => b.v - a.v); return out;
   }
-  if (rails.length && urban) {
+  if (rails.length && urban && !was) {
     // more stations along the main line, about one per kilometre; a line that will fork keeps room for the points
     const main = rails[0], more1 = (line, most) => { for (let k = 0; k < most && halt(line); k++) if (!profile(line, RAIL)) { stations.pop(); line.stops.pop(); line.busy.pop(); profile(line, RAIL); return; } }; more1(main, wish > .45 ? 1 : 3); finish(main);
     if (wish > .45) { const b = fork(main, more < .7); if (b && !b.stops.length && !rails.some(o => o.join) && halt(b)) { settle(b); finish(b); } }
@@ -157,7 +184,7 @@ export function layNetwork({ c, r, box, height, isCity, waterEdge, airfield = fa
   // ---- freeways: wide sweeps from edge to edge on stilts, so through traffic keeps moving over the closed circuit
   const sweeps = [[[9e3, 0]]]; for (const u of [40, 200, 380]) for (const R of [600, 1000]) for (const a of [.2, .42, .7]) for (const s of [1, -1]) sweeps.push([[u, 0], [R * a, s / R], [9e3, 0]]);
   const road = w => { const line = { kind: 'road', half: ROAD.half, pts: w.pts, hops: w.hops, stops: [], busy: [], ramps: [], junctions: 0 }; measure(line.pts); return profile(line, ROAD) ? finish(line) : null; }, roadWish = r(), roadMore = r();
-  if (urban && roadWish < (size > 2 ? .78 : size > .9 ? .6 : .34)) {
+  if (!was && urban && roadWish < (size > 2 ? .78 : size > .9 ? .6 : .34)) {
     const tries = () => second(ROAD.half, 'road', 70, sweeps.filter((_, i) => !i || r() < .34), (x, y) => site(x, y).city); for (const w of tries().slice(0, 4)) { const a = road(w); if (a) { roads.push(a); break; } }
     if (roads.length && roadMore < .5 && size > 1.1) { let top = null; const F = roads[0], some = sweeps.filter((_, i) => !i || r() < .3), all = []; for (let t = 0; t < 46; t++) { const e = along(F.pts, F.length * (.2 + .6 * r())), h = e.h + Math.PI / 2 + (r() - .5) * .9; if (lapGap(e.x, e.y) < 60 || site(e.x, e.y).wet) continue; const w = whole(e.x, e.y, h, ROAD.half, {}, some); if (w) all.push(w); }
       all.sort((a, b) => b.v - a.v); const once = all.filter(w => { let hits = 0; w.pts.forEach((p, i) => { if (i && beside(roads[0].pts, p.x, p.y).lat * beside(roads[0].pts, w.pts[i - 1].x, w.pts[i - 1].y).lat < 0) hits++; }); return hits === 1; }).slice(0, 14);

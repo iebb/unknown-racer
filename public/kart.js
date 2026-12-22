@@ -1,6 +1,7 @@
 // A karting track beside the paddock, as at Lusail, Lonato or Genk: where it fits, the ribbon itself, everything that stands
 // round it, and a dozen karts that race without touching. No drawing here: karting.js does that.
 import { Exact as Math, sq } from './exact.js';
+import { recorded, replayed } from './tape.js';
 import { rngFrom } from './generator.js';
 import { even } from './routes.js';
 import { spot, local, laneOut } from './ground.js';
@@ -47,17 +48,17 @@ export function gauge(q, skip = 27) {
 }
 
 /** Finds a level plot near the paddock and lays everything out on it, or returns null. */
-export function planKarting(site, funfair = null) {
-  const { c, P, box, works } = site, r = rngFrom('karting' + c.seed), wish = r(); if (P.some(p => p.place === 'city') || funfair || (wish > ODDS[c.world] && !wantsPark(c))) return null;       // one attraction to a circuit; where the park found no room, a karting track may
+export function planKarting(site, funfair = null, was = null, now = {}) {
+  const { c, P, box, works } = site, luck = rngFrom('karting' + c.seed), wish = luck(); let r = luck; if (P.some(p => p.place === 'city') || funfair || (wish > ODDS[c.world] && !wantsPark(c))) return null;       // one attraction to a circuit; where the park found no room, a karting track may
   const home = P.filter(p => p.pit?.home), hub = home[home.length >> 1] || P[0], order = r() < .5 ? [0, 1, 2] : [1, 2, 0], wing = r() < .5 ? 1 : -1; let best = null, road = null;
-  for (const z of order) { const s = SIZES[z], w = s.W + 2 * EDGE, d = s.D + EDGE + STRIP, sites = []; for (let t = 0; t < 700; t++) {
-      const a = r() * 6.2832, far = 90 + r() * 620, x = hub.x + Math.cos(a) * far, y = hub.y + Math.sin(a) * far, turn = r(), look = Math.atan2(hub.x - x, y - hub.y), rot = turn < .55 ? look : hub.h + Math.floor(turn * 97) % 4 * Math.PI / 2, b = { x, y, w, d, rot }; if (!site.inBox(x, y, d / 2 + 14) || site.gap(x, y) < d / 2) continue;
+  for (const z of was ? [was.z, ...order] : order) { if (road) break; const s = SIZES[z], w = s.W + 2 * EDGE, d = s.D + EDGE + STRIP, sites = []; for (let t = was ? -1 : 0; t < 700; t++) { if (t < 0 && z !== was.z) continue;
+      const same = t < 0, a = same ? 0 : r() * 6.2832, far = same ? -1e4 : 90 + r() * 620, x = same ? was.x : hub.x + Math.cos(a) * far, y = same ? was.y : hub.y + Math.sin(a) * far, turn = same ? 0 : r(), look = Math.atan2(hub.x - x, y - hub.y), rot = same ? was.rot : turn < .55 ? look : hub.h + Math.floor(turn * 97) % 4 * Math.PI / 2, b = { x, y, w, d, rot }; if (!site.inBox(x, y, d / 2 + 14) || site.gap(x, y) < d / 2) continue;
       if (![[0, 0], [1, 1], [1, -1], [-1, 1], [-1, -1]].every(([i, j]) => { const [u, v] = spot(b, i * w / 2, j * d / 2); return site.inBox(u, v, 18) && site.gap(u, v) > 21; })) continue; if (!site.over(b, 9, 3).every(([u, v]) => site.open(u, v, 5, 21))) continue;
-      const g = site.lie(b), rough = g.hi - g.lo; if (rough > 15 || !site.over(b, 14, works.rim + 8).every(([u, v]) => Math.abs(site.height(u, v).z - g.z) < 13) || !site.calm(b, Math.max(g.hi - g.z, g.z - g.lo))) continue; const v = far + rough * 26 + (turn < .55 ? 0 : 50) + z * 30; sites.push({ v, b: { ...b, z: g.z, cut: Math.max(g.hi - g.z, g.z - g.lo) }, s }); }
+      const g = site.lie(b), rough = g.hi - g.lo; if (rough > 15 || !site.over(b, 14, works.rim + 8).every(([u, v]) => Math.abs(site.height(u, v).z - g.z) < 13) || !site.calm(b, Math.max(g.hi - g.z, g.z - g.lo))) continue; const v = far + rough * 26 + (turn < .55 ? 0 : 50) + z * 30; sites.push({ v, z, b: { ...b, z: g.z, cut: Math.max(g.hi - g.z, g.z - g.lo) }, s }); }
     // the best place that cars can reach: a karting track nobody can drive to is not built
     sites.sort((a, b) => a.v - b.v); for (let t = 0; t < 4 && sites.length && !road; t++) { best = sites[0]; const { b } = best; road = laneOut(site, b, [wing * (s.W * .2 - 23), -wing * (w / 2 - 14), wing * (w / 2 - 14)].map(u => [u, -d / 2, 0, -1]), 380); for (let i = sites.length; i--;) if (Math.hypot(sites[i].b.x - b.x, sites[i].b.y - b.y) < 50) sites.splice(i, 1); }
     if (road) break; }
-  if (!road) return null; const { b, s } = best; let q = null, m = null; for (let t = 0; t < 14; t++) { const a = weave(s, r), g = gauge(a); if (g.len < 900 || g.len > 1300 || g.near < KART.apart + .3 || g.bend < 5.6 || g.pins < 3) continue; q = a; m = g; break; } if (!q) return null;
+  if (!road) return null; const { b, s } = best; if (was) r = replayed(was.tape, luck); else r = recorded(luck); Object.assign(now, { x: b.x, y: b.y, rot: b.rot, z: best.z, tape: r.tape }); let q = null, m = null; for (let t = 0; t < 14; t++) { const a = weave(s, r), g = gauge(a); if (g.len < 900 || g.len > 1300 || g.near < KART.apart + .3 || g.bend < 5.6 || g.pins < 3) continue; q = a; m = g; break; } if (!q) return null;
   const mirror = r() < .5 ? -1 : 1, y0 = b.d / 2 - EDGE - s.D / 2, home2 = -s.D / 2 + 6.5 + y0, n = q.length;       // home2: the start straight, in plot coordinates
   let line = q.map(([x, y]) => [x * mirror, y + y0]); if (mirror < 0) line.reverse(); let start = 0; line.forEach((p, i) => { if (Math.abs(p[1] - home2) < .6 && Math.hypot(p[0] - s.W * .1, p[1] - home2) < Math.hypot(line[start][0] - s.W * .1, line[start][1] - home2)) start = i; }); line = [...line.slice(start), ...line.slice(0, start)];
   const g = gauge(line), pts = line.map(([u, v], i) => { const [x, y] = spot(b, u, v); return { x, y, u, v, s: i * g.step, h: g.h[i] + b.rot, a: g.h[i], k: g.k[i] }; }), off = (p, o) => [p.u - Math.sin(p.a) * o, p.v + Math.cos(p.a) * o];

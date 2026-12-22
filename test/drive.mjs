@@ -3,6 +3,7 @@
 import { PLACES } from '../public/settings.js';
 import { readFileSync } from 'node:fs';
 import { prepare, generate } from '../public/generator.js';
+import { circuit } from './detour.mjs';
 import { buildWorld, PIT } from '../public/world.js';
 import { createDrive, robot, autopilot, pitCrew } from '../public/drive.js';
 import { brakeAssist } from '../public/line.js';
@@ -22,7 +23,7 @@ function tally(c, w, i) {
   for (const b of w.lots) for (const p of P) { if (p.bury) continue; const dx = p.x - b.x, dy = p.y - b.y, u = Math.max(0, Math.abs(dx * Math.cos(b.rot) + dy * Math.sin(b.rot)) - b.w / 2), v = Math.max(0, Math.abs(-dx * Math.sin(b.rot) + dy * Math.cos(b.rot)) - b.d / 2); if (Math.hypot(u, v) < 12) { bad++; console.log('FAIL building on road', i); return; } }
 }
 for (let i = shard; i < N; i += shards) {
-  const c = generate(db, { seed: `d${i}`, corners: i % 6 === 5 ? [2, 3, 4, 5, 6, 30, 40, 50][Math.floor(i / 6) % 8] : 8 + i % 17, world: ['mixed', 'street', 'semi', 'country', 'airport'][i % 5], land: i % 4 === 3 ? SPOTS[(i >> 2) % SPOTS.length] : ['any', 'bay', 'islands'][Math.floor(i / 5) % 3], layout: ['any', 'tilke', 'classic'][i % 3] }), t0 = performance.now(), w = buildWorld(c), d = createDrive(c), dt = 1 / 120; styles[w.pitStyle] = (styles[w.pitStyle] || 0) + 1; ms.push(performance.now() - t0); tally(c, w, i); let t = 0, off = 0, resets = 0;
+  const c = circuit(db, { seed: `d${i}`, corners: i % 6 === 5 ? [2, 3, 4, 5, 6, 30, 40, 50][Math.floor(i / 6) % 8] : 8 + i % 17, world: ['mixed', 'street', 'semi', 'country', 'airport'][i % 5], land: i % 4 === 3 ? SPOTS[(i >> 2) % SPOTS.length] : ['any', 'bay', 'islands'][Math.floor(i / 5) % 3], layout: ['any', 'tilke', 'classic'][i % 3] }), t0 = performance.now(), w = buildWorld(c), d = createDrive(c), dt = 1 / 120; styles[w.pitStyle] = (styles[w.pitStyle] || 0) + 1; ms.push(performance.now() - t0); tally(c, w, i); let t = 0, off = 0, resets = 0;
   while (d.car.lap < 3 && t < c.lap * 5) { d.step(robot(c, d.car), dt); t += dt; if (d.car.off) off++; if (d.car.event === 'reset') resets++; }
   const ok = d.car.lap === 3 && d.car.best > 0 && resets === 0 && off * dt < 2 && d.car.best > c.lap * .95; if (!ok) { bad++; console.log('FAIL', `d${i}`, { lap: d.car.lap, best: d.car.best, target: c.lap, off: off * dt, resets }); }
   ratio.push(d.car.best / c.lap);

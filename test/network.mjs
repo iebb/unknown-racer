@@ -1,7 +1,8 @@
 // Railways, freeways, trams and monorails: laid clear of the lap, of buildings and of each other, connected, and drivable.
 // node test/network.mjs [circuits] [shard] [shards]; test/run.mjs runs all shards at once.
 import { readFileSync } from 'node:fs';
-import { prepare, generate } from '../public/generator.js';
+import { prepare } from '../public/generator.js';
+import { circuit } from './detour.mjs';
 import { buildWorld } from '../public/world.js';
 import { beside, along, railRoutes, PLOT } from '../public/network.js';
 import { runNetwork } from '../public/service.js';
@@ -13,7 +14,7 @@ const seen = new Set(), fail = (what, ...more) => { const k = now + what; if (se
 const left = (p, x, y) => (y - p.y) * Math.cos(p.h) - (x - p.x) * Math.sin(p.h), dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y), turn = a => Math.atan2(Math.sin(a), Math.cos(a));
 const inside = (b, x, y, m) => { const dx = x - b.x, dy = y - b.y; return Math.abs(dx * Math.cos(b.rot) + dy * Math.sin(b.rot)) < b.w / 2 + m && Math.abs(-dx * Math.sin(b.rot) + dy * Math.cos(b.rot)) < b.d / 2 + m; };
 for (let i = shard; i < N; i += shards) {
-  const world = ['street', 'semi', 'street', 'mixed', 'street', 'country', 'street', 'airport'][i % 8], c = generate(db, { seed: `n${i}`, corners: 10 + i % 13, world, land: i % 5 === 4 ? SPOTS[(i - 4) / 5 % SPOTS.length] : ['any', 'any', 'river', 'any', 'coast', 'bay', 'any', 'alpine', 'islands'][i % 9] }), w = buildWorld(c), P = c.points, L = c.length, net = w.network, T = w.transit, city = P.some(p => p.place === 'city'); now = `n${i} ${world} ${c.setting || c.land}`;
+  const world = ['street', 'semi', 'street', 'mixed', 'street', 'country', 'street', 'airport'][i % 8], c = circuit(db, { seed: `n${i}`, corners: 10 + i % 13, world, land: i % 5 === 4 ? SPOTS[(i - 4) / 5 % SPOTS.length] : ['any', 'any', 'river', 'any', 'coast', 'bay', 'any', 'alpine', 'islands'][i % 9] }), w = buildWorld(c), P = c.points, L = c.length, net = w.network, T = w.transit, city = P.some(p => p.place === 'city'); now = `n${i} ${world} ${c.setting || c.land}`;
   const lap = P.filter(p => !(p.sub && p.tunnel)), trams = T.lines.filter(l => l.kind === 'tram'), beams = T.lines.filter(l => l.kind === 'monorail'); sum.cities += city; sum.country += !city; sum.rail += net.rails.length > 0; sum.rails += net.rails.length; sum.forks += net.rails.filter(l => l.fork && !l.join).length; sum.triangles += net.rails.filter(l => l.join).length; sum.road += net.roads.length > 0; sum.roads += net.roads.length; sum.meets += net.decks.length > 0; sum.slips += net.roads.reduce((a, l) => a + l.ramps.length, 0); sum.tram += trams.length > 0; sum.trams += trams.length; sum.mono += beams.length > 0; sum.monos += beams.length; sum.rings += beams.filter(l => l.loop).length; sum.stops += T.stops?.length || 0; sum.links += T.links?.length || 0; sum.halts += !city && net.stations.length > 0;
   // every deck keeps its distance from the lap, or crosses it well above and at a good angle
   const decks = [...net.rails.map(l => [l, l.half, 1.6]), ...net.roads.map(l => [l, l.half, 1.7]), ...beams.map(l => [l, 3.2, 1.3])]; for (const [l, half, deep] of decks) for (const q of l.pts) for (const p of lap) {

@@ -3,7 +3,7 @@
 import { Exact as Math, sq } from './exact.js';
 
 const G = 14, TAU = Math.PI * 2;
-export function planLake({ P, box, kind, r, roomy }) {
+export function planLake({ P, box, kind, r, roomy, spot = null, note = () => 0 }) {
   const nx = Math.ceil((box.x1 - box.x0) / G) + 2, ny = Math.ceil((box.y1 - box.y0) / G) + 2, n = P.length, f = new Float32Array(nx * ny), D = new Float32Array(nx * ny), within = new Uint8Array(nx * ny), p0 = r() * TAU, p1 = r() * TAU;
   const inside = (x, y) => { let odd = false; for (let i = 0, j = n - 2; i < n; j = i, i += 2) { const p = P[i], q = P[j]; if (p.y > y !== q.y > y && x < (q.x - p.x) * (y - p.y) / (q.y - p.y) + p.x) odd = !odd; } return odd; };
   const wave = (x, y) => 9 * Math.sin(x * .012 + p0) * Math.cos(y * .0135 + p1) + 5 * Math.sin((x - y) * .027 + p0);
@@ -15,7 +15,7 @@ export function planLake({ P, box, kind, r, roomy }) {
     // one lake, the biggest there is room for; where the lap leaves none in the middle it lies beside the road instead
     const seen = new Uint8Array(f.length); let most = []; for (let s = 0; s < f.length; s++) { if (seen[s] || f[s] <= 0) continue; const todo = [s], own = []; seen[s] = 1; while (todo.length) { const k = todo.pop(); own.push(k); for (const q of [k - 1, k + 1, k - nx, k + nx]) if (q >= 0 && q < f.length && !seen[q] && f[q] > 0) { seen[q] = 1; todo.push(q); } } if (own.length > most.length) most = own; }
     if (most.length * G * G > 14000) { const keep = new Set(most); for (let k = 0; k < f.length; k++) if (f[k] > 0 && !keep.has(k)) f[k] = -20; }
-    else { let best = null; for (let k = 0; k < f.length; k++) { if (within[k]) continue; const [x, y] = xy(k), v = Math.min(D[k] - 44, x - box.x0 + 30, box.x1 - x + 30, y - box.y0 + 30, box.y1 - y + 30); if (!best || v > best.v) best = { v, x, y }; } if (!best || best.v < 60) return null; const R = Math.min(best.v - 14, 185); for (let k = 0; k < f.length; k++) { const [x, y] = xy(k); f[k] = Math.max(-60, Math.min(R - Math.hypot(x - best.x, y - best.y) + wave(x, y), D[k] - 40)); } }
+    else { let best = null; for (let k = 0; k < f.length; k++) { if (within[k]) continue; const [x, y] = xy(k), v = Math.min(D[k] - 44, x - box.x0 + 30, box.x1 - x + 30, y - box.y0 + 30, box.y1 - y + 30); if (!best || v > best.v) best = { v, x, y }; if (spot && v > 60 && Math.hypot(x - spot.x, y - spot.y) < G * .75) { best = { v, x, y }; break; } } if (!best || best.v < 60) return null; note({ x: best.x, y: best.y }); const R = Math.min(best.v - 14, 185); for (let k = 0; k < f.length; k++) { const [x, y] = xy(k); f[k] = Math.max(-60, Math.min(R - Math.hypot(x - best.x, y - best.y) + wave(x, y), D[k] - 40)); } }
   }
   for (let t = 0; t < 3; t++) { const g = f.slice(); for (let j = 1; j < ny - 1; j++) for (let i = 1; i < nx - 1; i++) { const k = j * nx + i; f[k] = (4 * g[k] + g[k - 1] + g[k + 1] + g[k - nx] + g[k + nx]) / 8; } }
   return (x, y) => { const u = Math.max(0, Math.min(nx - 1.001, (x - box.x0) / G)), v = Math.max(0, Math.min(ny - 1.001, (y - box.y0) / G)), i = Math.floor(u), j = Math.floor(v), s = u - i, t = v - j, k = j * nx + i; return (f[k] * (1 - s) + f[k + 1] * s) * (1 - t) + (f[k + nx] * (1 - s) + f[k + nx + 1] * s) * t; };

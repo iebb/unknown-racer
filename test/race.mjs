@@ -1,7 +1,8 @@
 // Whole races between computer drivers, and the ghost lap.
 // node test/race.mjs [races] [shard] [shards]; test/run.mjs runs all shards at once.
 import { readFileSync } from 'node:fs';
-import { prepare, generate } from '../public/generator.js';
+import { prepare } from '../public/generator.js';
+import { circuit as made } from './detour.mjs';
 import { buildWorld } from '../public/world.js';
 import { createDrive, autopilot, gridSlot } from '../public/drive.js';
 import { createRace, stopDue, stopsFor, LEVELS, NOSTOP } from '../public/race.js';
@@ -11,7 +12,7 @@ import { createRecorder, createGhost, ghostShelf, pack, unpack } from '../public
 const db = prepare(JSON.parse(readFileSync(new URL('../public/corners.json', import.meta.url)))), dt = 1 / 120, KEYS = Object.keys(LEVELS);
 const [N, shard, shards] = [+process.argv[2] || 25, +process.argv[3] || 0, +process.argv[4] || 1]; let bad = 0, done = 0, passes = 0, stops = 0, worst = 0, hard = 0; const pace = {};
 const fail = (...a) => { bad++; console.log('FAIL', ...a); };
-const circuit = i => { const c = generate(db, { seed: `r${i}`, corners: i % 6 === 3 ? [2, 50, 3, 30, 4, 40, 5, 6][Math.floor(i / 6) % 8] : 8 + i % 17, world: ['mixed', 'street', 'semi', 'country', 'airport'][i % 5], land: ['any', 'bay', 'islands'][Math.floor(i / 5) % 3] }); c.scenery = buildWorld(c); return c; };
+const circuit = i => { const c = made(db, { seed: `r${i}`, corners: i % 6 === 3 ? [2, 50, 3, 30, 4, 40, 5, 6][Math.floor(i / 6) % 8] : 8 + i % 17, world: ['mixed', 'street', 'semi', 'country', 'airport'][i % 5], land: ['any', 'bay', 'islands'][Math.floor(i / 5) % 3] }); c.scenery = buildWorld(c); return c; };
 
 function run(c, name, o) {
   const race = createRace(c, o), P = c.points, wall = new Map(), touch = new Map(); let t = 0, last = null, swaps = 0, k = 0; const limit = c.lap * (o.laps + 1) * 1.6 + 60;
@@ -67,7 +68,7 @@ if (shard === 0) {
     const d = D(), race = createRace(c, { player: { drive: d }, rivals: 5, laps: 4 }); let jumped = false; while (race.state !== 'over' && race.clock < 1800) { const wait = race.state === 'lights'; d.step(wait ? { steer: 0, gas: race.clock > 3 ? 1 : 0, brake: 0 } : race.me.done ? { steer: 0, gas: 0, brake: 0 } : autopilot(c, d.car), dt); race.step(dt); wake(race.cars, dt); jostle(race.cars, dt); if (race.news.some(q => q.kind === 'jump' && q.who.self)) jumped = true; }
     if (!jumped || race.me.penalty !== 5 + NOSTOP) fail('penalties', jumped, race.me.penalty, race.me.why); }
   { // old runway concrete beside the road: nearly as good as asphalt, no dirt, but the lap no longer counts
-    let seen = 0; for (let j = 4; j < 60 && seen < 3; j += 5) { const a = circuit(j), f = a.scenery.airfield; if (!f) continue; const k = a.points.findIndex((p, m) => m > 20 && !p.pit && !p.trap && !p.pave && (!p.wl || p.wl > p.e + 8) && [0, 5, 10, 15].every(u => { const q = a.points[(m + u) % a.points.length]; return Math.abs(q.k) < 1 / 900 && !q.pit && (!q.wl || q.wl > q.e + 8) && f.onRun(q.x - Math.sin(q.h) * (q.e + 3.5), q.y + Math.cos(q.h) * (q.e + 3.5), -1); })); if (k < 0) continue; seen++;
+    let seen = 0; for (let j = 64; j < 200 && seen < 3; j += 5) { const a = circuit(j), f = a.scenery.airfield; if (!f) continue; const k = a.points.findIndex((p, m) => m > 20 && !p.pit && !p.trap && !p.pave && (!p.wl || p.wl > p.e + 8) && [0, 5, 10, 15].every(u => { const q = a.points[(m + u) % a.points.length]; return Math.abs(q.k) < 1 / 900 && !q.pit && (!q.wl || q.wl > q.e + 8) && f.onRun(q.x - Math.sin(q.h) * (q.e + 3.5), q.y + Math.cos(q.h) * (q.e + 3.5), -1); })); if (k < 0) continue; seen++;
       const d = createDrive(a); d.car.started = true; d.car.lap = 1; d.recover(k, a.points[k].e + 3.5); d.car.v = 40; d.step({ steer: 0, gas: 1, brake: 0 }, dt); for (let t = 0; t < .5; t += dt) d.step({ steer: 0, gas: 1, brake: 0 }, dt); if (!d.car.off || !d.car.hard || d.car.dirt || d.car.v < 41 || d.car.valid) fail('runway', `r${j}`, k, d.car.off, d.car.hard, d.car.dirt, d.car.v, d.car.valid); } if (!seen) fail('no runway beside the road found'); }
   { // put back on the road right on the line: the laps still count
     const d = D(); d.recover(0); let t = 0; while (d.car.lap < 3 && t < c.lap * 4) { d.step(autopilot(c, d.car), dt); t += dt; } if (d.car.lap < 3) fail('laps not counted after a recovery on the line', d.car.lap, d.car.progress); }

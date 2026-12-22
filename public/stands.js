@@ -16,7 +16,7 @@ export function placeStands(c, w) {
   const put = (i, side, roof) => {
     const p = P[(i + n) % n]; if (p.bridge || p.tunnel || p.place === 'highway' || (p.pit && p.pit.off * side > 0)) return; const d = wall(p, side) + 3.4, at = o => [p.x - Math.sin(p.h) * o * side, p.y + Math.cos(p.h) * o * side], [x, y] = at(d), [mx, my] = at(d + 6), s = { x, y, mx, my, h: p.h, side, roof };
     const g = w.height(x, y), g2 = w.height(mx, my); if (g.water < 34 || g2.water < 34 || stands.some(q => Math.hypot(q.mx - mx, q.my - my) < 31) || w.lots.some(b => Math.hypot(b.x - mx, b.y - my) < 30) || !w.clear(mx, my, 9)) return;
-    for (const o of P) if (Math.abs(o.x - x) < 110 && Math.abs(o.y - y) < 110 && !(o.sub && o.bury) && clearance(s, o) < 1.2) return;
+    for (const o of P) if (Math.abs(o.x - x) < 220 && Math.abs(o.y - y) < 220 && !(o.sub && o.bury) && clearance(s, o) < 1.2) return;
     s.rot = side > 0 ? p.h + Math.PI : p.h; s.z = Math.max(g.z, Math.min(g2.z, g.z + 2.5), p.z - 1.6); stands.push(s);
   };
   for (const p of P) if (p.pit && p.pit.home && p.i % 2 === 0) put(p.i, -w.side, 1);
