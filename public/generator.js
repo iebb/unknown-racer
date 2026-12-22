@@ -7,7 +7,7 @@
 // The running order is then searched until no part of the road touches another.
 import { christen, townName, streetName } from './names.js';
 import { Exact as Math, sq } from './exact.js';
-import { PLACES, anyNature, natureOf } from './settings.js';
+import { PLACES, anyNature, anyPlace, natureOf } from './settings.js';
 import { airfieldLap, airfieldAround, shiftField } from './airfield.js';
 
 export const WIDTH = 15;                 // road width, metres
@@ -409,9 +409,10 @@ export { townName, streetName };
 export function generate(db, opts) {
   const o = { seed: 'randomgp', corners: 14, cats: ['f1', 'gp', 'legend', 'us', 'game'], relief: 1, world: 'mixed', land: 'any', ...opts };
   if (!o.cats.length) o.cats = ['f1'];
-  // `world` may name a place from settings.js: it stands for a layout, a terrain and a nature. A terrain chosen by hand still wins.
-  o.layout = o.layout || 'any'; const place = PLACES[o.world]; if (place) { o.setting = o.world; o.world = place.world; if (o.land === 'any') o.land = place.land; if (o.layout === 'any') o.layout = place.layout || 'any'; }
-  o.nature = place ? place.nature : anyNature(rngFrom(`${o.seed}|nature`), o); const rolling = o.relief * natureOf(o).relief * (place?.relief || 1) * (o.land === 'lake' || o.land === 'isle' ? .5 : 1);
+  // `land` may name a landscape from settings.js: a terrain with a nature, houses and place names of its own. Links from before had it as `world`.
+  o.layout = o.layout || 'any'; let id = PLACES[o.land] ? o.land : null; if (PLACES[o.world]) { id = o.world; o.world = PLACES[id].world; } else if (o.land === 'any') id = anyPlace(rngFrom(`${o.seed}|place`), o.world);
+  const place = id ? PLACES[id] : null; if (place) { o.setting = id; if (o.land === 'any' || PLACES[o.land]) o.land = place.land; if (o.layout === 'any') o.layout = place.layout || 'any'; }
+  o.nature = place?.nature || anyNature(rngFrom(`${o.seed}|nature`), o); const rolling = o.relief * natureOf(o).relief * (place?.relief || 1) * (o.land === 'lake' || o.land === 'isle' ? .5 : 1);
   const r = rngFrom(`${o.seed}|${o.corners}|${[...o.cats].sort().join()}|${o.world}|${o.layout}${o.setting ? '|' + o.setting : ''}`);
   o.style = o.world === 'street' ? 'street' : o.world === 'airport' ? 'airfield' : o.layout !== 'any' ? o.layout : ['tilke', 'classic', o.world === 'semi' ? 'street' : 'free', 'free'][Math.floor(r() * 4)];
   const sea = rngFrom(`${o.seed}|bay`), bay = o.world === 'airport' ? null : o.land === 'bay' || o.land === 'islands' ? o.land : o.land === 'any' && o.world !== 'airport' && sea() < .24 ? (sea() < .5 ? 'bay' : 'islands') : null;

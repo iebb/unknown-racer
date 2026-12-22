@@ -53,14 +53,14 @@ export function cleanName(raw) {
 /** Short hash of seed, settings and road. Two players may only race when it is the same: otherwise one drives through the other's walls. */
 export function fingerprint(c) {
   let a = 0x9e3779b9, b = 0x41c6ce57; const eat = v => { a = Math.imul(a ^ v, 2654435761); a ^= a >>> 15; b = Math.imul(b ^ v, 1597334677); b ^= b >>> 13; };
-  for (const ch of [c.seed, c.corners, c.world, c.land].join('|')) eat(ch.codePointAt(0));
+  for (const ch of [c.seed, c.corners, c.world, c.setting || c.land].join('|')) eat(ch.codePointAt(0));
   for (const p of c.points) { eat(Math.round(p.x * 10)); eat(Math.round(p.y * 10)); eat(Math.round(p.z * 10)); }
   return ((b >>> 0) % 2 ** 21 * 2 ** 32 + (a >>> 0)).toString(36).padStart(11, '0');
 }
 /** What the server needs to know about a circuit: enough to reject positions that cannot be, and to link to it. */
 export function describe(c) {
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity; for (const p of c.points) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); }
-  return { id: fingerprint(c), n: c.points.length, length: Math.round(c.length * 100) / 100, box: [x0 - 200, x1 + 200, y0 - 200, y1 + 200].map(Math.round), seed: String(c.seed), corners: c.corners, world: c.world, land: c.land };
+  return { id: fingerprint(c), n: c.points.length, length: Math.round(c.length * 100) / 100, box: [x0 - 200, x1 + 200, y0 - 200, y1 + 200].map(Math.round), seed: String(c.seed), corners: c.corners, world: c.world, land: c.setting || c.land };
 }
 
 export const WHY = {

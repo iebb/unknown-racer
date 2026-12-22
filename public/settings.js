@@ -19,7 +19,7 @@ export const NATURE = {
 };
 
 const at = (label, like, group, o) => ({ label, like, group, nature: 'meadow', ...o });
-/** The places on offer: which circuits they take after, the layout and terrain they stand for, and what is special about them. */
+/** The landscapes on offer in the Terrain menu, for any kind of circuit: which real circuits they take after, the shape of the land and what is special about them. `world` is the kind of circuit found there. */
 export const PLACES = {
   desert: at('Desert', 'Sakhir and Lusail', 'land', { world: 'country', land: 'flat', layout: 'tilke', nature: 'desert', night: .6, tongues: ['ar'] }),
   dunes: at('Seaside dunes', 'Zandvoort', 'land', { world: 'country', land: 'coast', layout: 'classic', nature: 'dunes', tongues: ['nl'] }),
@@ -30,7 +30,7 @@ export const PLACES = {
   tropics: at('Tropics', 'Sepang', 'land', { world: 'country', land: 'river', layout: 'tilke', nature: 'tropics', tongues: ['my'] }),
   tuscan: at('Cypress hills', 'Mugello and Imola', 'land', { world: 'country', land: 'river', layout: 'classic', nature: 'tuscan', tongues: ['it'] }),
   autumn: at('Autumn woods', 'Watkins Glen', 'land', { world: 'country', land: 'river', layout: 'classic', nature: 'autumn', tongues: ['en', 'de'] }),
-  mountain: at('Mountains', 'the Red Bull Ring and Bathurst', 'land', { world: 'country', land: 'alpine', layout: 'any', nature: 'meadow', relief: 1.4, tongues: ['de', 'en'] }),
+  alpine: at('Mountains', 'the Red Bull Ring and Bathurst', 'land', { world: 'country', land: 'alpine', nature: null, relief: 1.4, tongues: ['de', 'en', 'it'] }),
   isle: at('River island', 'Montréal', 'land', { world: 'country', land: 'isle', layout: 'any', nature: 'park', tongues: ['fr'] }),
   lake: at('City park with a lake', 'Albert Park', 'town', { world: 'semi', land: 'lake', layout: 'tilke', nature: 'park', tongues: ['en', 'fr'] }),
   harbour: at('Harbour on a hillside', 'Monaco', 'town', { world: 'street', land: 'coast', relief: 2.3, night: 0, style: 'hillside', tongues: ['fr', 'it'] }),
@@ -39,6 +39,11 @@ export const PLACES = {
   marina: at('Marina at night', 'Singapore', 'town', { world: 'street', land: 'bay', nature: 'tropics', night: 1, style: 'glass', tongues: ['my', 'en'] }),
   corniche: at('Lagoon', 'Jeddah', 'town', { world: 'street', land: 'islands', nature: 'desert', wide: true, night: 1, style: 'whitewash', tongues: ['ar'] }),
 };
+
+/** Left to chance, about half of all circuits are laid in one of these landscapes, one that suits their kind; the others get a river, a coast or a plain with whatever grows there. */
+const LANDSCAPES = ['desert', 'dunes', 'forest', 'park', 'golden', 'savannah', 'tropics', 'tuscan', 'autumn', 'alpine', 'isle'], TOWNS = ['lake', 'harbour', 'oldtown', 'strip', 'marina', 'corniche'];
+const SUITS = { country: LANDSCAPES, street: TOWNS, semi: [...TOWNS, 'tropics', 'tuscan', 'park', 'desert', 'forest'], mixed: [...LANDSCAPES, 'lake', 'harbour'], airport: ['desert', 'golden', 'savannah', 'park', 'autumn', 'dunes'] };
+export const anyPlace = (r, world) => (r() < .5 ? SUITS[world][Math.floor(r() * SUITS[world].length)] : null);
 
 /** How a town builds. walls: six colours; roofs: tiles of the low houses; flat: share of low houses with a flat roof instead, deck: its colour;
  *  low: height of an ordinary house and how many storeys it may have on top; hub: towers near the centre; core: height of the business district, 0 for none;

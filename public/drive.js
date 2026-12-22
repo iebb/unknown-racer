@@ -129,7 +129,8 @@ export function createDrive(c) {
 /** Simple pursuit driver used by the tests. */
 export function robot(c, car, margin = .93, line = false) {
   const P = c.points, n = P.length, look = Math.max(2, Math.round((5 + Math.abs(car.v) * .28) / 4)), t = P[(car.i + look) % n];
-  const o = typeof line === 'function' ? line(t) : line ? car.pit && t.pit ? t.pit.off : t.line : 0, tx = t.x - Math.sin(t.h) * o, ty = t.y + Math.cos(t.h) * o, want = Math.atan2(ty - car.y, tx - car.x) - car.h, e = Math.atan2(Math.sin(want), Math.cos(want)), d = Math.hypot(tx - car.x, ty - car.y);
+  // far from its line, as on the grid of a wide runway, the car drifts across at a shallow angle instead of aiming straight for it
+  const across = .16 * look * 4 + .4, lat = car.lat || 0, o = typeof line === 'function' ? line(t) : line ? car.pit && t.pit ? t.pit.off : car.pit ? t.line : lat + clamp(t.line - lat, -across, across) : 0, tx = t.x - Math.sin(t.h) * o, ty = t.y + Math.cos(t.h) * o, want = Math.atan2(ty - car.y, tx - car.x) - car.h, e = Math.atan2(Math.sin(want), Math.cos(want)), d = Math.hypot(tx - car.x, ty - car.y);
   const k = 2 * Math.sin(e) / Math.max(d, 1), limit = Math.min(1 / 6.5, 1.75 * G / Math.max(car.v ** 2, 1) + .00135), target = P[(car.i + 1) % n].v * margin;
   return { steer: Math.max(-1, Math.min(1, k / limit)), gas: car.v < target ? 1 : 0, brake: car.v > target + 1 ? Math.min(1, (car.v - target) / 4) : 0 };
 }
@@ -153,7 +154,7 @@ export function pitCrew(c, hold = 2.6, where = .5) {      // where: which box al
     const p = P[car.i], at = { s: p.s + (car.x - p.x) * Math.cos(p.h) + (car.y - p.y) * Math.sin(p.h) }, toEntry = ahead(entry, at), toBox = ahead(box.s, at), top = 21.5;
     if (me.state === 'called') { if (car.pit && toBox < L / 2) me.state = 'in'; else if (toEntry < 60 + Math.max(0, car.v * car.v - top * top) / 24) me.state = 'in'; else return null; }
     const stall = q => { if (me.state === 'out') return 0; const d = Math.abs(((q.s - box.s) % L + L * 1.5) % L - L / 2); return side * (box.pit.island ? -2.4 : 2.4) * Math.max(0, 1 - Math.max(0, d - 5) / 16); };
-    me.aim ??= car.lat; const near = side * Math.min(3.7, P[(car.i + 5) % n].e - 1.6); if (p.pit) me.aim = near; else { let bend = 0; for (let j = 0; j < 14; j++) bend = Math.max(bend, Math.abs(P[(car.i + j) % n].k)); me.aim += clamp((bend > 1 / 400 ? clamp(P[(car.i + 5) % n].line, -2.5, 2.5) : near) - me.aim, -4 * dt, 4 * dt); }      // over to the pit side in good time, but not in the middle of a bend
+    me.aim ??= car.lat; const e5 = P[(car.i + 5) % n].e, wide = e5 > 10, near = side * Math.max(Math.min(3.7, e5 - 1.6), e5 - 4.3); if (p.pit) me.aim = near; else { let bend = 0; for (let j = 0; j < 14; j++) bend = Math.max(bend, Math.abs(P[(car.i + j) % n].k)); me.aim += clamp((bend > 1 / 400 ? clamp(P[(car.i + 5) % n].line, -2.5, 2.5) : near) - me.aim, wide ? -8 * dt : -4 * dt, wide ? 8 * dt : 4 * dt); }      // over to the pit side in good time, but not in the middle of a bend
     const I = autopilot(c, car, q => (q.pit ? q.pit.off + (q.pit.home ? stall(q) : 0) : me.aim));
     const hold2 = t => { if (car.v > t) { I.gas = 0; I.brake = Math.max(I.brake, Math.min(1, (car.v - t) / 3)); } else if (car.v > t - .6) I.gas = Math.min(I.gas, .25); };
     if (me.state !== 'called' && p.pit) hold2(slow(car));
