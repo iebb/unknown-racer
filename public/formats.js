@@ -67,7 +67,7 @@ const toBytes = d => typeof d === 'string' ? enc.encode(d) : d instanceof Uint8A
 const CRC = (() => { const t = new Uint32Array(256); for (let i = 0; i < 256; i++) { let c = i; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ c >>> 1 : c >>> 1; t[i] = c; } return t; })();
 export function crc32(bytes, crc = 0) { let c = ~crc; for (let i = 0; i < bytes.length; i++) c = CRC[(c ^ bytes[i]) & 255] ^ c >>> 8; return ~c >>> 0; }
 
-/** ZIP archive, stored without compression, UTF-8 names. files: [{ path, data: Uint8Array|ArrayBuffer|string }]. */
+/** ZIP archive, UTF-8 names. files: [{ path, data: Uint8Array|ArrayBuffer|string, packed? }]; packed is the same data deflated, without it the file is stored. */
 export function makeZip(files, { date = new Date() } = {}) {
   if (files.length > 65534) throw new Error('A ZIP file holds at most 65534 files');
   const time = date.getHours() << 11 | date.getMinutes() << 5 | date.getSeconds() >> 1, day = clamp(date.getFullYear() - 1980, 0, 127) << 9 | date.getMonth() + 1 << 5 | date.getDate();
@@ -75,14 +75,21 @@ export function makeZip(files, { date = new Date() } = {}) {
   for (const f of files) {
     const path = f.path.replace(/\\/g, '/').replace(/^\/+/, ''); if (!path || path.split('/').includes('..')) throw new Error(`Bad path in ZIP: ${f.path}`);
     if (seen.has(path)) throw new Error(`Two files share the path ${path}`); seen.add(path);
-    const name = enc.encode(path), data = toBytes(f.data), crc = crc32(data), at = out.size;
-    if (at + data.length > 0xfffffff0) throw new Error('The ZIP file would pass 4 GB');
-    const common = b => b.u16(20).u16(0x0800).u16(0).u16(time).u16(day).u32(crc).u32(data.length).u32(data.length).u16(name.length).u16(0);
-    common(out.u32(0x04034b50)).raw(name).raw(data);
+    const name = enc.encode(path), data = toBytes(f.data), crc = crc32(data), body = f.packed || data, at = out.size;
+    if (at + body.length > 0xfffffff0) throw new Error('The ZIP file would pass 4 GB');
+    const common = b => b.u16(20).u16(0x0800).u16(f.packed ? 8 : 0).u16(time).u16(day).u32(crc).u32(body.length).u32(data.length).u16(name.length).u16(0);
+    common(out.u32(0x04034b50)).raw(name).raw(body);
     common(dir.u32(0x02014b50).u16(20)).u16(0).u16(0).u16(0).u32(0).u32(at).raw(name);
   }
   const at = out.size, d = dir.done(), n = files.length;
   return out.raw(d).u32(0x06054b50).u16(0).u16(0).u16(n).u16(n).u32(d.length).u32(at).u16(0).done();
+}
+/** Deflates what gets smaller by it, with the browser's or Node's own packer. Where there is none the files stay as they are. */
+async function pressed(files) {
+  const out = []; for (const f of files) {
+    const data = toBytes(f.data); let packed = null; try { packed = new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer()); } catch {}
+    out.push({ path: f.path, data, packed: packed && packed.length < data.length * .98 ? packed : null }); }
+  return out;
 }
 
 // ------------------------------------------------------------------------------------------------ PNG and DDS images
@@ -408,7 +415,7 @@ export function assettoCorsa(track, { cell = 400, ai = true, version = '1.0' } =
   add('data/lighting.ini', crlf(['[LIGHTING]', 'SUN_PITCH_ANGLE=35', 'SUN_HEADING_ANGLE=45'])); add('data/cameras.ini', acCameras(t));
   const boxes = Math.min(S.pit.length, S.grid.length), info = t.info, json = { name: t.name, description: info.description || `${t.name}, a generated circuit of ${Math.round(fin(info.length, t.L))} m.`, tags: ['circuit', 'generated', ...(info.country ? [String(info.country).toLowerCase()] : [])], geotags: [], country: info.country || '', city: info.city || '', length: `${Math.round(fin(info.length, t.L))}`, width: `${Math.round(t.width)}`, pitboxes: `${boxes}`, run: 'circuit', author: info.author || '', version, year: fin(info.year, new Date().getFullYear()) };
   add('ui/ui_track.json', JSON.stringify(json, null, 2)); add('ui/preview.png', t.images.preview || previewPng(t, 355, 200)); add('ui/outline.png', t.images.outline || outlinePng(t));
-  if (ai) { add('ai/fast_lane.ai', writeAiLine(spline(t, p => p.line).map(p => ({ ...p, l: Math.max(.5, t.half - p.o), r: Math.max(.5, t.half + p.o) })))); const lane = t.pit && pitLine(t); if (lane) add('ai/pit_lane.ai', writeAiLine(lane, { closed: false })); else warnings.push('No pit lane in the path, so there is no ai/pit_lane.ai: computer drivers cannot use the pits.'); }
+  if (ai) { add('ai/fast_lane.ai', writeAiLine(spline(t, p => p.line).map(p => ({ ...p, l: Math.max(.5, t.half - p.o), r: Math.max(.5, t.half + p.o) })))); const lane = t.pit && pitLine(t); if (lane) add('ai/pit_lane.ai', writeAiLine(lane, { closed: false })); else warnings.push('This circuit has no pit lane, so computer drivers cannot use the pits.'); }
   add('README.txt', crlf([`${t.name} for Assetto Corsa`, '', 'Install: unpack this archive into the game folder (the one with acs.exe), so that', `content\\tracks\\${id}\\${id}.kn5 exists. Content Manager also takes the archive by drag and drop.`, '', 'This track was written by a program and has not been tried in the game by its maker.', '', 'If computer drivers misbehave, or the game stops while loading:', `1. Delete the folder content\\tracks\\${id}\\ai and try again. Driving alone needs no ai folder.`, '2. To give the computer drivers a line of your own, drive a clean lap and a trip through the pits with the',
     "   game's AI recording app, then remove '.candidate' from the names of the files it leaves in the ai folder.", '', `Pit boxes: ${S.pit.length}. Grid slots: ${S.grid.length}. Length: ${Math.round(t.L)} m.`]));
   return { id, files, warnings };
@@ -467,7 +474,7 @@ const ISI_MAT = { road: 'road', pit: 'road', kerb: 'rmbl', grass: 'gras', sand: 
 
 function isiTrack(track, game, { geometry = 'kn5', cell = 400 } = {}) {
   const t = readTrack(track), { id, warnings } = t, f1c = game === 'f1c', files = [], add = (path, data) => files.push({ path, data }), root = f1c ? `${id}/` : `GameData/Locations/${id}/`, lay = `${root}${id}/`, ext = f1c ? 'mts' : 'gmt', title = ascii(t.name) || id, gates = isiGates(t), shapes = [];
-  if (!t.pit) warnings.push('No pit lane in the path: these games need one, and may stop while loading without it.');
+  if (!t.pit) warnings.push('This circuit has no pit lane. These games need one, and may stop while loading without it.');
   const gateMat = { name: 'gate', color: [1, 0, 1], texture: null, alpha: 'opaque', kind: 'object' }, all = { ...t, meshes: [...t.meshes, ...gates.map(g => ({ ...g, mat: gateMat, kind: 'object', visible: true, lodOut: 0, gate: true }))] };
   const names = (m, k) => { const n = m.gate ? m.name : `${ISI_MAT[m.kind]}_${String(k).padStart(3, '0')}`; shapes.push({ n, m }); return n; }, materialName = (m, k) => m.name === 'gate' && m.kind === 'object' ? 'gate' : `${ISI_MAT[m.kind]}_${k}`;
   const src = `${root}model for 3DSimED/`, model = trackKn5(all, { cell: 0, names, materialName });
@@ -640,8 +647,9 @@ export const GAMES = [
   { id: 'f1c', name: "F1 Challenge '99-'02", ready: false, write: f1challenge },
   { id: 'gltf', name: '3D model (glTF)', ready: true, write: gltf },
 ];
+const write = (track, game, options) => { const g = GAMES.find(x => x.id === game); if (!g) throw new Error(`Unknown game "${game}"`); return g.write(track, options); };
+const wrapped = (game, { id, files, warnings }) => (game === 'gltf' ? { filename: `${id}.glb`, data: files[0].data, warnings } : { filename: `${id}_${game.replace(/-/g, '_')}.zip`, data: makeZip(files), warnings });
 /** One call for the download button: { filename, data: Uint8Array, warnings }. A .glb comes as itself, everything else as a ZIP. */
-export function exportTrack(track, game, options) {
-  const g = GAMES.find(x => x.id === game); if (!g) throw new Error(`Unknown game "${game}"`); const { id, files, warnings } = g.write(track, options);
-  return game === 'gltf' ? { filename: `${id}.glb`, data: files[0].data, warnings } : { filename: `${id}_${game.replace(/-/g, '_')}.zip`, data: makeZip(files), warnings };
-}
+export const exportTrack = (track, game, options) => wrapped(game, write(track, game, options));
+/** The same with a compressed ZIP, about a quarter of the size. Returns a promise. */
+export async function packTrack(track, game, options) { const r = write(track, game, options); return wrapped(game, game === 'gltf' ? r : { ...r, files: await pressed(r.files) }); }

@@ -129,7 +129,7 @@ class Kit {
 // ---------------------------------------------------------------- the export
 
 export async function exportFrom(circuit, model, { step = () => {}, detail = 1 } = {}) {
-  const breathe = async text => { step(text); await new Promise(ok => setTimeout(ok)); }, w = circuit.scenery, u = model.userData, { path, info } = pathFrom(circuit), lap = new Lap(circuit.points), limit = (p, o) => wallAt(p, o < 0 ? -1 : 1);
+  const breathe = async text => { step(text); await new Promise(ok => setTimeout(ok, 20)); }, w = circuit.scenery, u = model.userData, { path, info } = pathFrom(circuit), lap = new Lap(circuit.points), limit = (p, o) => wallAt(p, o < 0 ? -1 : 1);
   const materials = new Map(), textures = new Map(), batches = new Map(), warnings = [];
   const material = (name, texture, color = [1, 1, 1], more = {}) => { if (!materials.has(name)) materials.set(name, { name, texture, color, alpha: 'opaque', kind: 'object', ...more }); return name; };
   const batch = (name, mat, more = {}) => { const k = `${name}|${mat}`; let b = batches.get(k); if (!b) batches.set(k, b = new Batch(name, mat, more)); return b; };

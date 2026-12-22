@@ -195,6 +195,7 @@ $('new').onclick = fresh; $('play').onclick = () => setPlay(!S.playing);
 for (const k of ['world', 'land']) $(k).onchange = e => { S[k] = e.target.value; make(true); };
 $('time').onchange = e => { S.time = e.target.value; if (C) { setTime(); history.replaceState(null, '', link()); } };
 $('count').oninput = e => { $('countOut').value = e.target.value; }; $('count').onchange = e => { S.corners = +e.target.value; make(true); };
+$('export').onclick = () => import('./export-menu.js').then(m => m.openExport(C, model));
 $('copy').onclick = async () => { let ok = true; try { await navigator.clipboard.writeText(location.origin + link()); } catch { ok = false; } $('copy').textContent = ok ? 'Copied' : 'Copy the URL'; setTimeout(() => { $('copy').textContent = 'Copy link'; }, 1600); };
 $('views').onclick = e => { if (e.target.dataset.view) setView(e.target.dataset.view); };
 $('names').onclick = () => { aids.names = !aids.names; $('names').setAttribute('aria-pressed', aids.names); store.set('names', aids.names ? 'on' : 'off'); }; $('names').setAttribute('aria-pressed', aids.names);

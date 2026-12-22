@@ -1,6 +1,6 @@
 // Writes every game format from test circuits and reads the files back with small parsers of its own: node test/formats.mjs [folder to keep the output] [circuits]
 // The parsers below share nothing with public/formats.js, so a wrong count, offset or string shows up here.
-import { inflateSync } from 'node:zlib';
+import { inflateSync, inflateRawSync } from 'node:zlib';
 import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import * as F from '../public/formats.js';
@@ -19,8 +19,8 @@ const slowCrc = d => { let c = 0xffffffff; for (const x of d) { c ^= x; for (let
 function readZip(z) {                               // from the end record, through the directory, to each local header
   const e = new Rd(z); e.o = z.length - 22; ok(e.u32() === 0x06054b50, 'zip end record'); e.u16(); e.u16(); const n = e.u16(); ok(e.u16() === n, 'zip counts'); const size = e.u32(), at = e.u32(); ok(at + size === z.length - 22, 'zip directory size'); e.o = at; const out = [];
   for (let i = 0; i < n; i++) {
-    ok(e.u32() === 0x02014b50, 'zip directory entry'); e.u16(); e.u16(); ok(e.u16() === 0x800, 'zip UTF-8 flag'); ok(e.u16() === 0, 'zip stored'); e.u32(); const crc = e.u32(), a = e.u32(), b = e.u32(), nl = e.u16(), xl = e.u16(), cl = e.u16(); e.u16(); e.u16(); e.u32(); const off = e.u32(), name = text(e.take(nl)); e.take(xl + cl); ok(a === b, 'zip sizes');
-    const l = new Rd(z); l.o = off; ok(l.u32() === 0x04034b50, 'zip local header'); l.u16(); ok(l.u16() === 0x800 && l.u16() === 0, 'zip local flags'); l.u32(); ok(l.u32() === crc && l.u32() === a && l.u32() === a, 'zip local sizes'); const ln = l.u16(), lx = l.u16(); ok(text(l.take(ln)) === name, 'zip local name'); l.take(lx); const data = l.take(a); ok(slowCrc(data) === crc, `zip crc of ${name}`); out.push({ path: name, data });
+    ok(e.u32() === 0x02014b50, 'zip directory entry'); e.u16(); e.u16(); ok(e.u16() === 0x800, 'zip UTF-8 flag'); const way = e.u16(); ok(way === 0 || way === 8, 'zip method'); e.u32(); const crc = e.u32(), a = e.u32(), b = e.u32(), nl = e.u16(), xl = e.u16(), cl = e.u16(); e.u16(); e.u16(); e.u32(); const off = e.u32(), name = text(e.take(nl)); e.take(xl + cl); ok(way ? a < b : a === b, 'zip sizes');
+    const l = new Rd(z); l.o = off; ok(l.u32() === 0x04034b50, 'zip local header'); l.u16(); ok(l.u16() === 0x800 && l.u16() === way, 'zip local flags'); l.u32(); ok(l.u32() === crc && l.u32() === a && l.u32() === b, 'zip local sizes'); const ln = l.u16(), lx = l.u16(); ok(text(l.take(ln)) === name, 'zip local name'); l.take(lx); const data = way ? new Uint8Array(inflateRawSync(l.take(a))) : l.take(a); ok(data.length === b, 'zip length'); ok(slowCrc(data) === crc, `zip crc of ${name}`); out.push({ path: name, data });
   } ok(e.o === z.length - 22, 'zip directory end'); return out;
 }
 function readPng(p) {
