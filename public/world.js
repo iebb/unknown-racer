@@ -180,7 +180,7 @@ export function buildWorld(c) {
   const onRunway = (x, y, m) => runways.some(q => { const u = (x - q.x) * Math.cos(q.h) + (y - q.y) * Math.sin(q.h), v = -(x - q.x) * Math.sin(q.h) + (y - q.y) * Math.cos(q.h); return Math.abs(u) < q.len / 2 + m && Math.abs(v) < q.w / 2 + m; }), clear0 = town.clear, taken2 = []; town.clear = (x, y, m) => clear0(x, y, m) && !onRunway(x, y, m) && !(airfield && airfield.paved(x, y, m)) && !taken2.some(q => Math.abs(q.x - x) < q.r + m && Math.abs(q.y - y) < q.r + m);
   const free = (x, y, d) => { let ok = true; near(x, y, 2, p => { const u = (y - p.y) * Math.cos(p.h) - (x - p.x) * Math.sin(p.h); if (Math.hypot(p.x - x, p.y - y) < Math.max(d + (p.pit || p.place === 'highway' ? 12 : 0), pitSide(p, x, y) ? p.pit.edge + 7 : (u > 0 ? p.rl : p.rr) + 7)) ok = false; }); return ok && overhead(x, y) > 9; };
   // ---- villages and country roads, wherever there is open land outside the city
-  const country = layCountry({ c, E, box, height, isCity, town, rail, freeway, network: typeof network === 'object' ? network : null, waterEdge, river, isle, isles, side, airfield, runways, form });
+  const country = layCountry({ c, E, box, height, isCity, town, rail, freeway, network: typeof network === 'object' ? network : null, waterEdge, river, isle, isles, side, airfield, runways, form, sea: shore ? sea : null });
   const lanes = layLanes(country, { c, box, height: height0, town, rail, freeway, waterEdge, sea: shore ? sea : null, airfield, isCity }); tilt = lanes.tilt;
   // ---- the city's name, and the places its road signs point to
   const place = rngFrom('name' + c.seed), local = [], away = [], region = { name: c.town, local, away }, city = hasTown ? region : null;
