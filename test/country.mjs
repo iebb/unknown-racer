@@ -1,10 +1,10 @@
 // Villages and country roads: keeps them off the lap, out of the water and out of each other's way, and lists every place that
-// could not be reached by road, with the reason. Every fifth map is one of the places modelled on a real circuit.   node test/country.mjs [maps] [first]
+// could not be reached by road, with the reason. Every fifth map has a landscape modelled on a real circuit.   node test/country.mjs [maps] [first]
 import { readFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { availableParallelism } from 'node:os';
 import { fileURLToPath } from 'node:url';
-const N = +process.argv[2] || 72, first = +process.argv[3] || 0, part = process.argv[4], me = fileURLToPath(import.meta.url), LAND = ['any', 'coast', 'river', 'alpine', 'islands', 'bay'], WORLD = ['country', 'airport', 'mixed', 'semi'], SPOTS = ['desert', 'isle', 'dunes', 'mountain', 'forest', 'lake', 'golden', 'tropics', 'savannah', 'tuscan', 'park', 'autumn'];
+const N = +process.argv[2] || 72, first = +process.argv[3] || 0, part = process.argv[4], me = fileURLToPath(import.meta.url), LAND = ['any', 'coast', 'river', 'alpine', 'islands', 'bay'], WORLD = ['country', 'airport', 'mixed', 'semi'];
 
 if (part === undefined) {
   const cores = Math.max(2, Math.min(10, availableParallelism() - 3)), t0 = Date.now(), sum = { cut: 0, maps: 0, fails: 0, villages: 0, km: 0, reached: 0, missed: [], nets: {}, decks: 0, low: 1e9, close: 1e9, home: 1e9, steep: 0, ms: 0 };
@@ -14,10 +14,10 @@ if (part === undefined) {
   console.log(`nearest road ${sum.close.toFixed(1)} m behind a barrier, nearest house plot ${sum.home.toFixed(0)} m, lowest bridge ${sum.low.toFixed(1)} m over the race road, steepest ${(sum.steep * 100).toFixed(1)} %, slowest world ${sum.ms} ms; ${((Date.now() - t0) / 1000).toFixed(0)} s`); process.exit(sum.fails ? 1 : 0);
 }
 
-const { prepare, generate } = await import('../public/generator.js'), { buildWorld } = await import('../public/world.js'), { outside, Lines } = await import('../public/country.js'), db = prepare(JSON.parse(readFileSync(new URL('../public/corners.json', import.meta.url)))), [mine, all] = part.split('/').map(Number);
+const { prepare, generate } = await import('../public/generator.js'), { buildWorld } = await import('../public/world.js'), { outside, Lines } = await import('../public/country.js'), { PLACES } = await import('../public/settings.js'), ALL = Object.keys(PLACES), WILD = ALL.filter(q => PLACES[q].group === 'land'), db = prepare(JSON.parse(readFileSync(new URL('../public/corners.json', import.meta.url)))), [mine, all] = part.split('/').map(Number);
 const out = { cut: 0, maps: 0, fails: 0, villages: 0, km: 0, reached: 0, missed: [], nets: {}, decks: 0, low: 1e9, close: 1e9, home: 1e9, steep: 0, ms: 0 };
 for (let i = first; i < first + N; i++) if (i % all === mine) {
-  const set = { seed: 'q' + i, corners: 8 + i % 17, world: i % 5 === 4 ? SPOTS[Math.floor(i / 5) % 12] : WORLD[i % 4], land: LAND[Math.floor(i / 4) % 6] }, name = `${set.seed} ${set.corners} ${set.world} ${set.land}`, told = new Set(), fail = (what, more = '') => { if (told.has(what)) return; told.add(what); out.fails++; console.log(`FAIL ${name}: ${what} ${more}`); }, at = p => `at ${p.map(v => v.toFixed(1)).join(', ')}`;
+  const set = { seed: 'q' + i, corners: 8 + i % 17, world: WORLD[i % 4], land: i % 5 !== 4 ? LAND[Math.floor(i / 4) % 6] : i % 4 < 2 ? WILD[Math.floor(i / 5) % WILD.length] : ALL[Math.floor(i / 5) % ALL.length] }, name = `${set.seed} ${set.corners} ${set.world} ${set.land}`, told = new Set(), fail = (what, more = '') => { if (told.has(what)) return; told.add(what); out.fails++; console.log(`FAIL ${name}: ${what} ${more}`); }, at = p => `at ${p.map(v => v.toFixed(1)).join(', ')}`;
   let c, w; const t0 = performance.now(); try { c = generate(db, set); w = buildWorld(c); } catch (e) { out.fails++; console.log(`FAIL ${name}: ${e.stack.split('\n').slice(0, 3).join(' | ')}`); continue; } out.ms = Math.max(out.ms, Math.round(performance.now() - t0)); out.maps++;
   const k = w.country, P = c.points, n = P.length, roads = k.roads, wet = w.river ? w.river.width / 2 : 0, len = q => q.reduce((s, p, j) => s + (j ? Math.hypot(p[0] - q[j - 1][0], p[1] - q[j - 1][1]) : 0), 0); out.villages += k.villages.length; out.decks += k.decks.length; out.km += roads.reduce((s, q) => s + len(q.pts), 0) / 1000;
   /** How far a spot lies behind the barriers of the lap; negative on the circuit's own ground. */
