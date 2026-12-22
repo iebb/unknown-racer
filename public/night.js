@@ -9,6 +9,7 @@ export function lightMap(c, w) {
   const line = (pts, width, color, close) => { g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y)))); if (close) g.closePath(); g.lineWidth = Math.max(1, width * k); g.strokeStyle = color; g.stroke(); };
   const lap = c.points.filter((_, i) => i % 2 === 0).map(p => [p.x, p.y]); for (const [wd, a] of [[190, 16], [140, 24], [100, 40], [70, 62], [46, 113]]) line(lap, wd, `rgb(${a},0,0)`, true);
   for (const [wd, a] of [[40, 34], [22, 80]]) { g.beginPath(); for (const s of w.streets) s.pts.forEach(([x, y], i) => (i ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y)))); g.lineWidth = Math.max(1, wd * k); g.strokeStyle = `rgb(0,${a},0)`; g.stroke(); } for (const q of w.quays) line(q, 16, 'rgb(0,110,0)'); for (const b of w.marks) line([[b.x, b.y], [b.x + 1, b.y]], b.d * 1.2, 'rgb(0,120,0)');
+  for (const q of w.roads || []) if (q.v !== undefined) { line(q.pts, 34, 'rgb(0,34,0)'); line(q.pts, 18, 'rgb(0,70,0)'); } for (const b of w.country?.aprons || []) line([[b.x, b.y], [b.x + 1, b.y]], b.w, 'rgb(0,110,0)');
   const t = new THREE.CanvasTexture(el); t.flipY = false; t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; NIGHT.uGlow.value?.dispose(); NIGHT.uGlow.value = t; NIGHT.uBox.value.set(x0, y0, 1 / W, 1 / H);
 }
 /** Teach every standard material under `root` to read the map. material.userData: neon = shines by itself, lit = share of the floodlight it takes. */

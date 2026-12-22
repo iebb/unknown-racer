@@ -6,6 +6,7 @@ import { SIGHTS, PAVE, liven } from './attractions.js';
 import { CITY_SIGHTS, CITY_PAVE, NEON, livenCity } from './skyline.js';
 import { number } from './airfield.js';
 import { trafficLightKit, cityCarKit, boxVanKit, palmKit, oakKit, lampKit, benchKit } from './props.js';
+import { manners, busKit } from './lanetraffic.js';
 
 const HUES = [0xf2f3ef, 0x23292b, 0x8f989a, 0xb3261a, 0x2b4f86, 0xd9d2bd, 0x39584a, 0xc98f2b], C = new THREE.Color();
 
@@ -50,7 +51,7 @@ export function drawCity({ offLap, pads = [], c, w, group, many, put, V, onLand,
   for (const d of w.decks) {
     const H = d.ramp ? i => d.pts[i][3] : () => d.w / 2, q = d.pts, gr = q.map(p => (d.river ? -1e3 : onLand(p[0], p[1]))), tall = i => q[i][2] - gr[i] > 4.6; tar.add(q, H, i => -H(i), .02, .02, 0x50565a); solid.add(q, i => H(i) + .5, i => -H(i) - .5, -1.1, -1.1, 0xb4b8b2);
     for (const s of [1, -1]) { const e = k => i => s * (H(i) + k), open = i => !d.ramp || (q[i][2] - gr[i] > .55 && (s !== -d.s * d.t || q[i][4])); solid.add(q, e(0), e(0), 1.05, -.1, 0xd9dbd4, open); solid.add(q, e(.5), e(.5), 1.05, -1.1, 0xc3c7c2, open); solid.add(q, s > 0 ? e(.5) : e(0), s > 0 ? e(0) : e(.5), 1.05, 1.05, 0xe4e4dc, open); if (d.ramp) mark.add(q, i => s * (H(i) - .45) + .07, i => s * (H(i) - .45) - .07, .05, .05, 0xf2f2ea, i => i > 6 && H(i) > .6 && (s !== -d.s * d.t || q[i][4])); if (!d.river) solid.add(q, e(.45), e(.45), -1, i => gr[i] - q[i][2] - .5, 0xaeb2ab, i => !tall(i)); }
-    if (!d.ramp) mark.add(q, .08, -.08, .05, .05, 0xf0d27a, i => i % 4 < 2); if (d.w > 12) for (const s of [1, -1]) mark.add(q, s * 4.5 + .07, s * 4.5 - .07, .05, .05, 0xe9e9e2, i => i % 4 < 2);
+    if (!d.ramp) mark.add(q, .08, -.08, .05, .05, d.rural ? 0xecece4 : 0xf0d27a, i => i % 4 < 2); if (d.w > 12) for (const s of [1, -1]) mark.add(q, s * 4.5 + .07, s * 4.5 - .07, .05, .05, 0xe9e9e2, i => i % 4 < 2);
     const every = d.river ? 2 : d.ramp ? 14 : 6; q.forEach((p, i) => { if (i % every || !i || i > q.length - 2 || H(i) < 3) return; const g = d.river ? w.height(p[0], p[1]).z - 2 : gr[i] - 1; if (p[2] - g < 4) return; if (P.some(o => !(o.sub && o.tunnel) && (o.x - p[0]) ** 2 + (o.y - p[1]) ** 2 < (Math.max(o.wl, o.wr) + 1.6) ** 2)) return; piers.push({ x: p[0], y: p[1], z: p[2] - 1.1, g, h: at(q, i) }); });
   }
 
@@ -165,23 +166,24 @@ export function drawCity({ offLap, pads = [], c, w, group, many, put, V, onLand,
   // ---- traffic: drives from junction to junction on open streets only, keeps right, queues, and stops at red
   const wetZ = w.decks.filter(d => d.river).flatMap(d => d.pts), roads = w.net.edges.filter(e => !e.closed && e.pts.length > 1).map(e => {
     const q = finer(e.pts.map(p => [p[0], p[1], e.deck ? p[2] : 0]), 5), wet = !e.deck && e.pts.some(p => p[3]); q.forEach(p => { if (e.deck) { p[2] += .04; return; } p[2] = onLand(p[0], p[1]) + .14; if (wet) { let d = 1e9, z = 0; for (const o of wetZ) { const l = (o[0] - p[0]) ** 2 + (o[1] - p[1]) ** 2; if (l < d) { d = l; z = o[2]; } } if (d < 16) p[2] = z + .05; } });
-    const cum = [0]; for (let i = 1; i < q.length; i++) cum.push(cum[i - 1] + Math.hypot(q[i][0] - q[i - 1][0], q[i][1] - q[i - 1][1])); return { a: e.a, b: e.b, way: e.way, broad: e.half > 6, q, cum, L: cum.at(-1), lanes: [[], []] }; }).filter(e => e.L > 6);
+    const cum = [0]; for (let i = 1; i < q.length; i++) cum.push(cum[i - 1] + Math.hypot(q[i][0] - q[i - 1][0], q[i][1] - q[i - 1][1])); return { a: e.a, b: e.b, way: e.way, broad: e.half > 6, q, cum, L: cum.at(-1), lanes: [[], []], src: e }; }).filter(e => e.L > 6 || e.src.rural);
   const links = nodes.map(() => []); roads.forEach(e => { links[e.a]?.push(e); links[e.b]?.push(e); }); const gates = roads.filter(e => nodes[e.b].exit || nodes[e.a].exit), axis = e => { const a = e.q[0], b = e.q.at(-1); return Math.abs(Math.round(Math.atan2(b[1] - a[1], b[0] - a[0]) / (Math.PI / 2))) % 2; };
   roads.forEach(e => { e.axis = axis(e); }); let clock = 0;
   const movers = Array.from({ length: roads.length > 3 ? Math.min(260, Math.round(roads.length * .5)) : 0 }, (_, i) => { const e = roads[Math.floor(r() * roads.length)]; return { e, d: e.way ? +(e.way === 'down') : r() < .5 ? 0 : 1, u: r() * e.L, v: 0, top: 8 + r() * 5, van: i % 7 === 0, fast: i % 7 > 0 && i % 2 === 0, x: null }; });
+  const rural = manners({ roads, links, nodes, movers, r });          // country roads have rules of their own: giving way, circles, bends
   const spot = (e, d, u, o) => { const s = d ? e.L - u : u; let a = 0, b = e.cum.length - 1; while (b - a > 1) { const k = (a + b) >> 1; e.cum[k] <= s ? a = k : b = k; } const A = e.q[a], B = e.q[b], f = Math.max(0, Math.min(1, (s - e.cum[a]) / (e.cum[b] - e.cum[a] || 1))), h = Math.atan2(B[1] - A[1], B[0] - A[0]) + (d ? Math.PI : 0); return [A[0] + (B[0] - A[0]) * f + Math.sin(h) * o, A[1] + (B[1] - A[1]) * f - Math.cos(h) * o, A[2] + (B[2] - A[2]) * f, h, (B[2] - A[2]) / (e.cum[b] - e.cum[a] || 1) * (d ? -1 : 1)]; };
-  const fleet = [false, true].map(v => { const own = movers.filter(m => m.van === v), m = many(v ? boxVanKit() : cityCarKit(), vary, own, (m, _, i) => m.setColorAt(i, tmp.setHex(HUES[Math.floor(r() * 8)]))); if (m) m.frustumCulled = false; return [m, own]; }), O = new THREE.Object3D();
+  const fleet = [false, true, 'bus'].map(v => { const own = movers.filter(m => m.van === v), m = many(v === 'bus' ? busKit() : v ? boxVanKit() : cityCarKit(), vary, own, (m, _, i) => m.setColorAt(i, tmp.setHex(HUES[Math.floor(r() * 8)]))); if (m) m.frustumCulled = false; return [m, own]; }), O = new THREE.Object3D();
   function drive(dt) {
     for (const t of trains) t(dt); clock += dt; const green = Math.floor(clock / 9) % 2, amber = clock % 9 > 7.4; for (const e of roads) e.lanes[0].length = e.lanes[1].length = 0; for (const m of movers) m.e.lanes[m.d].push(m); for (const e of roads) for (const l of e.lanes) if (l.length > 1) l.sort((a, b) => b.u - a.u);
     for (const e of roads) for (const l of e.lanes) l.forEach((m, k) => {
-      const to = m.d ? e.a : e.b, nd = links[to], stop = nd && nd.length > 2 && (e.axis !== green || amber) ? e.L - (e.broad ? 13 : 10) - m.u : 1e9; let room = stop > -1.5 ? stop : 1e9, j = k - 1; if (e.broad) while (j >= 0 && l[j].fast !== m.fast) j--; if (j >= 0) room = Math.min(room, l[j].u - m.u - 7);
-      const want = room < 40 ? Math.min(m.top, Math.sqrt(Math.max(0, 2 * 3 * (room - .5)))) : m.top; m.v += Math.max(-7 * dt, Math.min(2.6 * dt, want - m.v)); if (m.v < .05) m.v = 0; m.u += m.v * dt;
+      const to = m.d ? e.a : e.b, nd = links[to], stop = nd && nd.length > 2 && !nodes[to].calm && (e.axis !== green || amber) ? e.L - (e.broad ? 13 : 10) - m.u : 1e9; let room = stop > -1.5 ? stop : 1e9, j = k - 1; if (e.broad) while (j >= 0 && l[j].fast !== m.fast) j--; if (j >= 0) room = Math.min(room, l[j].u - m.u - 7);
+      if (e.src.rural || nodes[to].calm) room = rural.room(m, room, dt); const top = Math.min(m.top * (e.src.rural ? 1.4 : 1), rural.pace(m)), want = room < 40 ? Math.min(top, Math.sqrt(Math.max(0, 2 * 3 * (room - .5)))) : top; m.v += Math.max(-7 * dt, Math.min(2.6 * dt, want - m.v)); if (m.v < .05) m.v = 0; m.u += m.v * dt;
     });
     for (const m of movers) if (m.u >= m.e.L) {
-      const id = m.d ? m.e.a : m.e.b, opts = (links[id] || []).filter(e => e !== m.e && !(e.way === 'down' && e.a === id)); let e = opts.length ? opts[Math.floor(Math.random() * opts.length)] : m.e, from = id; const inn = gates.filter(e => e.way !== 'up'); if (nodes[id].exit && inn.length) { e = inn[Math.floor(Math.random() * inn.length)]; from = nodes[e.b].exit ? e.b : e.a; m.x = null; }
-      m.u = Math.min(e.L * .4, Math.max(0, m.u - m.e.L)); m.d = e.b === from ? 1 : 0; m.e = e;
+      const id = m.d ? m.e.a : m.e.b, opts = (links[id] || []).filter(e => e !== m.e && !(e.way === 'down' && e.a === id)); let e = (nodes[id].calm && rural.next(m)) || (opts.length ? opts[Math.floor(Math.random() * opts.length)] : m.e), from = id; const inn = gates.filter(e => e.way !== 'up'); if (nodes[id].exit && inn.length) { e = inn[Math.floor(Math.random() * inn.length)]; from = nodes[e.b].exit ? e.b : e.a; m.x = null; }
+      m.u = Math.min(e.L * .4, Math.max(0, m.u - m.e.L)); m.d = e.b === from ? 1 : 0; m.e = e; m.turn = null;
     }
-    for (const [mesh, own] of fleet) { if (!mesh) continue; own.forEach((m, i) => { const [x, y, z, h, sl] = spot(m.e, m.d, m.u, m.e.way ? 0 : m.e.broad ? (m.fast ? 2.8 : 6.2) : 1.35), k = m.x === null ? 1 : 1 - Math.exp(-dt * 5); if (m.x === null) Object.assign(m, { x, y, z, h, p: 0 }); m.x += (x - m.x) * k; m.y += (y - m.y) * k; m.z += (z - m.z) * k; m.h += Math.atan2(Math.sin(h - m.h), Math.cos(h - m.h)) * k; m.p += (Math.atan(sl) - m.p) * k; O.position.copy(V(m.x, m.y, m.z)); O.rotation.set(0, m.h, m.p, 'YZX'); O.updateMatrix(); mesh.setMatrixAt(i, O.matrix); }); mesh.instanceMatrix.needsUpdate = true; }
+    for (const [mesh, own] of fleet) { if (!mesh) continue; own.forEach((m, i) => { const [x, y, z, h, sl] = spot(m.e, m.d, m.u, m.e.way ? 0 : m.e.broad ? (m.fast ? 2.8 : 6.2) : m.e.lane ?? 1.35), k = m.x === null ? 1 : 1 - Math.exp(-dt * 5); if (m.x === null) Object.assign(m, { x, y, z, h, p: 0 }); m.x += (x - m.x) * k; m.y += (y - m.y) * k; m.z += (z - m.z) * k; m.h += Math.atan2(Math.sin(h - m.h), Math.cos(h - m.h)) * k; m.p += (Math.atan(sl) - m.p) * k; O.position.copy(V(m.x, m.y, m.z)); O.rotation.set(0, m.h, m.p, 'YZX'); O.updateMatrix(); mesh.setMatrixAt(i, O.matrix); }); mesh.instanceMatrix.needsUpdate = true; }
   }
   drive(.01); return drive;
 }

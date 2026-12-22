@@ -10,6 +10,7 @@ import { nightify, lightMap } from './night.js';
 import { buildHorizon } from './horizon.js';
 import { buildRoadside } from './roadside.js';
 import { fillPockets } from './pockets.js';
+import { drawCountry, paintCountry } from './village.js';
 import { helipadKit } from './skyline.js';
 import { STAND, standKit, seatsOf, personKit, garageKit, towerKit, pitPerchKit, pineKit, oakKit, birchKit, palmKit, lampKit, mastLightKit, yachtKit, sailKit, roofPlantKit, boardTexture, signalPostKit, tvTowerKit, cityCarKit, boxVanKit, benchKit, sponsorTexture, fenceTexture, tyreTexture } from './props.js';
 
@@ -50,6 +51,7 @@ function groundPaint(c, w, r) {
   { const P = c.points, n = P.length; for (const s of [1, -1]) { let run = []; const flush = () => { if (run.length > 9) { path(run, 4.6, '#b3ad8c'); path(run, 3.4, '#c0b594'); path(run, .7, '#a3a677'); } run = []; }; for (let i = 0; i <= n; i++) { const p = P[i % n], o = s * ((s > 0 ? p.wl : p.wr) + 12.5), x = p.x - Math.sin(p.h) * o, y = p.y + Math.cos(p.h) * o; if (p.armco && !(p.pit && s === w.side) && p.k * s * (Math.abs(o) + 3) < .9 && w.free(x, y, 2) && w.clear(x, y, 3) && w.height(x, y).water > (w.river ? w.river.width / 2 + 9 : 9) && !w.isCity(x, y)) run.push([x, y]); else flush(); } flush(); } }
   for (const b of w.lots) quad(b.x, b.y, b.rot, b.w + 5, b.d + 6, '#c4c2b5'); for (const b of w.lots) if (b.row !== 0 && b.tone % 2 === 0) quad(b.x - Math.sin(b.rot) * (b.d / 2 + 5), b.y + Math.cos(b.rot) * (b.d / 2 + 5), b.rot, b.w * .9, 8, '#a5a298');       // back yards
   for (const s of w.streets) path(s.pts, s.w + 6.4, '#c9c6b9');
+  paintCountry(quad, path, w); for (const q of w.country?.brush || []) hedges.push(q);
   const t = new THREE.CanvasTexture(el); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.hedges = hedges; t.inField = inField; return t;
 }
 
@@ -68,7 +70,7 @@ export function buildCircuit(c) {
     if (h.city) t.copy(pal.pave).lerp(pal.slab, .5 + .5 * Math.sin(x * .031) * Math.sin(y * .027));      // towns are paved from wall to wall
     return t; };
   for (let j = 0, m = 0; j <= ny; j++) for (let i = 0; i <= nx; i++, m++) {
-    const x = x0 + (x1 - x0) * i / nx, y = y0 + (y1 - y0) * j / ny, h = w.height(x, y); if (w.sea !== null && h.d > 34) { const b = w.beyond(x, y); if (b > -1.4 && b < 40) h.z = Math.min(h.z, w.sea - Math.min(13, (b + 1.4) * 2.1)); } floor = Math.min(floor, h.z); peak = Math.max(peak, h.z);
+    const x = x0 + (x1 - x0) * i / nx, y = y0 + (y1 - y0) * j / ny, h = w.height(x, y); if (w.sea !== null && h.d > 34 && w.softAt(x, y) < .5) { const b = w.beyond(x, y); if (b > -1.4 && b < 40) h.z = Math.min(h.z, w.sea - Math.min(13, (b + 1.4) * 2.1)); } floor = Math.min(floor, h.z); peak = Math.max(peak, h.z);
     pos.set([x, h.z, -y], m * 3); urban[m] = h.city; shade(tmp, x, y, h);
     if (w.form === 'alpine') tmp.lerp(pal.rock, smooth(c.climb + 14, c.climb + 46, h.z)).lerp(pal.snow, smooth(c.climb + 52, c.climb + 74, h.z));
     const bank = w.river ? w.river.width / 2 : 0; if (h.water < 199) tmp.lerp(pal.sand, 1 - smooth(bank + 3, bank + 15, h.water));
@@ -108,8 +110,8 @@ export function buildCircuit(c) {
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(vp, 3)); g.setIndex(ix); g.computeVertexNormals(); const m = new THREE.Mesh(g, water); m.receiveShadow = true; group.add(m);
   }
   if (w.river) {
-    const q = w.river.pts, vp = [], ix = [], inside = (v, a, b) => Math.max(a + .3, Math.min(b - .3, v));
-    q.forEach((p, i) => { const a = q[Math.max(0, i - 1)], b = q[Math.min(q.length - 1, i + 1)], l = Math.hypot(b.x - a.x, b.y - a.y), nxx = -(b.y - a.y) / l * (w.river.width / 2 + 5), nyy = (b.x - a.x) / l * (w.river.width / 2 + 5); for (const s of [1, -1]) vp.push(inside(p.x + nxx * s, x0, x1), p.z, -inside(p.y + nyy * s, y0, y1)); if (i) { const k = i * 2; ix.push(k - 2, k - 1, k + 1, k - 2, k + 1, k); } });
+    const vp = [], ix = [], inside = (v, a, b) => Math.max(a + .3, Math.min(b - .3, v));
+    for (const q of w.river.arms) q.forEach((p, i) => { const a = q[Math.max(0, i - 1)], b = q[Math.min(q.length - 1, i + 1)], l = Math.hypot(b.x - a.x, b.y - a.y) || 1, nxx = -(b.y - a.y) / l * (p.w + 5), nyy = (b.x - a.x) / l * (p.w + 5); for (const s of [1, -1]) vp.push(inside(p.x + nxx * s, x0, x1), p.z, -inside(p.y + nyy * s, y0, y1)); if (i) { const k = vp.length / 3 - 2; ix.push(k - 2, k - 1, k + 1, k - 2, k + 1, k); } });
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(vp, 3)); g.setIndex(ix); g.computeVertexNormals(); const m = new THREE.Mesh(g, water); m.receiveShadow = true; group.add(m);
   }
   const vary = flat({ vertexColors: true }), hull = i => [0xffffff, 0xf3efe2, 0xffffff, 0x9fb7c9][i % 4];
@@ -265,6 +267,7 @@ export function buildCircuit(c) {
     many(new THREE.CylinderGeometry(.12, .14, 8, 8).translate(0, 4, 0), flat({ color: 0x8f989a }), boards.flatMap(b => [1.8, -1.8].map(o => ({ ...b, o }))), (m, { p, s, o }, i) => { const v = onRoad(p, s * (wallAt(p, s) + 2.4) + o, 0); v.x += Math.cos(p.h) * .25; v.z -= Math.sin(p.h) * .25; put(m, i, v, p.h); });
   }
   const pads = w.lots.filter(b => b.pad).map(b => ({ x: b.x, y: b.y, z: b.top + b.h + .3, rot: b.rot }));
+  drawCountry({ c, w, group, many, put, V, onLand, flat, vary, asphalt });
   const drive = drawCity({ offLap, pads, c, w, group, many, put, V, onLand, flat, asphalt, vary, r });
 
   // ---- start/finish straight and pit lane
@@ -379,6 +382,7 @@ export function buildCircuit(c) {
   // ---- after dark: floodlight masts down both sides of the lap, and a halo on every lamp
   const after = new THREE.Group(), heads = [], masts = []; after.visible = false; P.forEach((p, i) => { if (p.tunnel || i % 10) return; const s = i % 20 ? 1 : -1, o = wallAt(p, s) + 2.6; if (o < p.e + 1 || !railOk(p, s * o)) return; const at = onRoad(p, s * o); if (!offLap(at, 1, 18)) return; if (p.place === 'city' || p.place === 'highway' || !w.free || p.bridge || p.span) { heads.push(onRoad(p, s * (o - 2), 9)); return; } masts.push([at, s > 0 ? p.h + Math.PI : p.h]); heads.push(onRoad(p, s * (o - 1.6), 15.2)); });
   for (const [p, o, s] of lampAt) heads.push(onRoad(p, o - s * 2.2, 8.2)); for (const st of w.streets) for (let i = 3; i < st.pts.length - 2 && heads.length < 5200; i += 5) { const a = st.pts[i]; heads.push(V(a[0], a[1], onLand(a[0], a[1]) + 7)); } for (const q of w.quays) q.forEach((a, i) => { if (i % 4 === 2) heads.push(V(a[0], a[1], a[2] + 4.4)); });
+  for (const q of w.country?.glow || []) heads.push(V(...q));
   if (masts.length) { const m = new THREE.InstancedMesh(mastLightKit(), vary, masts.length); masts.forEach(([at, h], i) => put(m, i, at, h)); after.add(m); }
   { const el = document.createElement('canvas'); el.width = el.height = 64; const g = el.getContext('2d'), f = g.createRadialGradient(32, 32, 0, 32, 32, 32); f.addColorStop(0, 'rgba(255,255,255,1)'); f.addColorStop(.18, 'rgba(255,240,205,.75)'); f.addColorStop(1, 'rgba(255,214,150,0)'); g.fillStyle = f; g.fillRect(0, 0, 64, 64); const t = new THREE.CanvasTexture(el); t.colorSpace = THREE.SRGBColorSpace; const geo = new THREE.BufferGeometry().setFromPoints(heads); after.add(new THREE.Points(geo, new THREE.PointsMaterial({ map: t, size: 7, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, color: 0xffe9c4 }))); }
   const far = buildHorizon({ w, onLand, shade, pal, flat, grassy, facade, water, r: rngFrom('far' + c.seed) }); far.visible = fine.visible = false; group.add(far);
