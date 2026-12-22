@@ -22,8 +22,8 @@
   <ol id="order" aria-label="Running order"></ol>
   <section id="setup" aria-label="Circuit settings">
     <div class="picks">
-      <label>Setting <select id="world"><option value="mixed">Mixed</option><option value="street">Street circuit</option><option value="semi">Semi-street</option><option value="country">Countryside</option><option value="airport">Airport</option></select></label>
-      <label>Terrain <select id="land"><option value="any">Surprise me</option><option value="river">River valley</option><option value="coast">Coast</option><option value="bay">Bay</option><option value="islands">Islands</option><option value="alpine">Mountains</option></select></label>
+      <label>Setting <select id="world"><option value="mixed">Mixed</option><option value="street">Street circuit</option><option value="semi">Semi-street</option><option value="country">Countryside</option><option value="airport">Airport</option><optgroup label="Out in the country"><option value="desert">Desert</option><option value="dunes">Seaside dunes</option><option value="forest">Deep forest</option><option value="park">Royal park</option><option value="golden">Golden hills</option><option value="savannah">High plateau</option><option value="tropics">Tropics</option><option value="tuscan">Cypress hills</option><option value="autumn">Autumn woods</option><option value="mountain">Mountains</option><option value="isle">River island</option></optgroup><optgroup label="In town"><option value="lake">City park with a lake</option><option value="harbour">Harbour on a hillside</option><option value="oldtown">Walled old town</option><option value="strip">Neon strip</option><option value="marina">Marina at night</option><option value="corniche">Lagoon</option></optgroup></select></label>
+      <label>Terrain <select id="land"><option value="any">Surprise me</option><option value="river">River valley</option><option value="coast">Coast</option><option value="bay">Bay</option><option value="islands">Islands</option><option value="lake">Lake</option><option value="isle">River island</option><option value="flat">Open plain</option><option value="alpine">Mountains</option></select></label>
       <label>Time <select id="time"><option value="any">Surprise me</option><option value="day">Day</option><option value="night">Night</option></select></label>
     </div>
     <label class="range">Corners <input id="count" type="range" min="2" max="50" value="14"><output id="countOut">14</output></label>
@@ -31,6 +31,7 @@
       <button id="drive" class="hot">Drive this circuit</button>
       <button id="new" class="primary">New circuit</button>
       <button id="copy">Copy link</button>
+      <button id="export">Export</button>
     </div>
     <p id="credit">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>, <a href="https://github.com/bacinger/f1-circuits" target="_blank" rel="noopener">f1-circuits</a>. <a href="https://github.com/iebb/unknown-racer" target="_blank" rel="noopener">Source on GitHub</a></p>
   </section>
@@ -53,17 +54,39 @@
 </section>
 <canvas id="mini" width="300" height="300" hidden aria-hidden="true"></canvas>
 <section id="race" hidden aria-label="Driving">
-  <div class="top"><div class="times"><b id="rTime">0:00.0</b><dl><dt>Best</dt><dd id="rBest">none</dd><dt>Target</dt><dd id="rGoal"></dd></dl></div></div>
-  <p id="next"></p><p id="say" role="status"></p>
-  <div class="dash"><b id="rSpeed">0</b><span>km/h</span><i id="gear">N</i></div>
-  <div class="exit"><button id="auto" aria-pressed="false">Auto-drive</button><button id="box" aria-pressed="false">Pit stop</button><button id="again">Restart</button><button id="sound" aria-pressed="false">Sound on</button><button id="cog" aria-label="Driving settings" aria-expanded="false" aria-controls="aids"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M10.2 2.5h3.6l.6 2.8 1.9 1.1 2.7-.9 1.8 3.1-2.1 1.9v2.9l2.1 1.9-1.8 3.1-2.7-.9-1.9 1.1-.6 2.9h-3.6l-.6-2.9-1.9-1.1-2.7.9-1.8-3.1 2.1-1.9v-2.9L3.2 8.6 5 5.5l2.7.9 1.9-1.1z"/></svg></button><button id="quit">Exit</button></div>
+  <div class="top"><div class="times"><p id="rank" hidden><b id="rPos">1</b><span id="rOf"></span><i id="rLap"></i></p><b id="rTime">0:00.0</b><dl><dt>Best</dt><dd id="rBest">none</dd><dt id="rGoalName">Target</dt><dd id="rGoal"></dd></dl></div></div>
+  <ol id="tower" hidden aria-label="Order"></ol>
+  <div id="ahead"><div id="next"></div><p id="delta" hidden></p><div id="lights" hidden aria-label="Start lights"><i></i><i></i><i></i><i></i><i></i></div></div><p id="say" role="status"></p>
+  <dl id="gaps" hidden><dt>Ahead</dt><dd id="gAheadName"></dd><dd id="gAhead"></dd><dt>Behind</dt><dd id="gBehindName"></dd><dd id="gBehind"></dd></dl>
+  <div class="dash"><div id="revs" aria-hidden="true"></div><div class="figures"><b id="rSpeed">0</b><span>km/h</span><i id="gear">N</i></div><div class="state"><span id="tyres"></span><span id="extra"></span></div></div>
+  <div class="exit"><button id="auto" aria-pressed="false">Auto-drive</button><button id="box" aria-pressed="false">Pit stop</button><button id="cam" class="icon" aria-label="Change the camera" title="Change the camera (C)"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M3 7.5h4l1.6-2.5h6.8L17 7.5h4V19H3z"/><circle cx="12" cy="13" r="3.4"/></svg></button><button id="again" class="icon" aria-label="Restart" title="Restart"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12a7.2 7.2 0 1 0 2.3-5.3L4.6 9.2M4.6 4.4v4.8h4.8"/></svg></button><button id="sound" aria-pressed="false">Sound on</button><button id="cog" aria-label="Driving settings" aria-expanded="false" aria-controls="aids"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M10.2 2.5h3.6l.6 2.8 1.9 1.1 2.7-.9 1.8 3.1-2.1 1.9v2.9l2.1 1.9-1.8 3.1-2.7-.9-1.9 1.1-.6 2.9h-3.6l-.6-2.9-1.9-1.1-2.7.9-1.8-3.1 2.1-1.9v-2.9L3.2 8.6 5 5.5l2.7.9 1.9-1.1z"/></svg></button><button id="quit">Exit</button></div>
   <div class="keys" id="aids" hidden>
     <label>Racing line <select id="aid-line"><option value="full">Full</option><option value="corners">Braking only</option><option value="off">Off</option></select></label>
     <label>Braking assist <select id="aid-brake"><option value="on">On</option><option value="off">Off</option></select></label>
+    <label>Stability help <select id="aid-help"><option value="on">On</option><option value="off">Off</option></select></label>
+    <label>Camera <select id="aid-cam"><option value="chase">Behind the car</option><option value="onboard">On board</option><option value="nose">Nose</option></select></label>
+    <label>Ghost car <select id="aid-ghost"><option value="on">On</option><option value="off">Off</option></select></label>
     <label class="kb">Keys <select id="aid-keys"><option value="wasd">Arrows or WASD</option><option value="azdots">A Z and , .</option><option value="azarrows">A Z and ← →</option></select></label>
     <p id="hint" class="kb"></p>
   </div>
   <div class="pads"><button data-pad="left" aria-label="Steer left">◀</button><button data-pad="right" aria-label="Steer right">▶</button><i></i><button data-pad="brake">Brake</button><button data-pad="gas">Go</button></div>
+  <div id="start" class="sheet" hidden role="dialog" aria-labelledby="startHead">
+    <h2 id="startHead">Drive</h2>
+    <div class="modes" role="group" aria-label="What to drive"><button data-mode="race"><b>Race</b><span>Computer drivers, lights and laps</span></button><button data-mode="trial"><b>Time trial</b><span>Your best lap drives along as a ghost</span></button><button data-mode="free"><b>Free drive</b><span>The road to yourself</span></button></div>
+    <div id="raceset">
+      <label class="range">Laps <input id="m-laps" type="range" min="1" max="10"><output id="m-lapsOut"></output></label>
+      <label class="range">Opponents <input id="m-rivals" type="range" min="3" max="19"><output id="m-rivalsOut"></output></label>
+      <div class="levels" role="group" aria-label="Difficulty"><button data-level="easy">Easy</button><button data-level="normal">Normal</button><button data-level="hard">Hard</button><button data-level="legend">Legend</button></div>
+      <label class="pick">Start from <select id="m-slot"><option value="back">The back of the grid</option><option value="middle">The middle</option><option value="front">Pole position</option></select></label>
+    </div>
+    <p id="m-note"></p>
+    <div class="row"><button id="go" class="hot">Start</button><button id="m-exit">Exit</button></div>
+  </div>
+  <div id="result" class="sheet" hidden role="dialog" aria-labelledby="resHead">
+    <h2 id="resHead"></h2><p id="resSub"></p>
+    <div class="scroll"><table><thead><tr><th></th><th>Driver</th><th>Time</th><th>Best lap</th><th class="wide">Stops</th></tr></thead><tbody id="resRows"></tbody></table></div>
+    <div class="row"><button id="resAgain" class="hot">Race again</button><button id="resMenu">Change race</button><button id="resExit">Exit</button></div>
+  </div>
 </section>
 <script type="module" src="main.js"></script>
 </body>

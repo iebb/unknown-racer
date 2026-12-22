@@ -105,15 +105,16 @@ export function createEffects(scene, { onRoad = null, circuit = null, random = M
   const stone = (x, y, z, g, vx, vy, vz, life, size, c, dim) => write(stones, life, x, z, -y, 0, vx, vz, -vy, 0, c[0] * dim, c[1] * dim, c[2] * dim, random(), g, size, 0, 0);
 
   /** The ground under a spot: height, distance from the centre line, and what it is made of. */
-  const spot = { z: 0, o: 0, kind: 'road', old: false, dim: 1 };
+  const spot = { z: 0, o: 0, e: E, kind: 'road', old: false, dim: 1 };
   function under(s, car, x, y) {
     const c = onRoad && circuit?.();
     if (!c) { const dx = x - car.x, dy = y - car.y, co = Math.cos(car.h), si = Math.sin(car.h), b = car.bank || 0, o = (car.lat || 0) - dx * si + dy * co; spot.o = o; spot.kind = car.sand ? 'sand' : car.off ? 'grass' : 'road'; spot.z = (car.z || 0) + (car.slope || 0) * (dx * co + dy * si) + Math.sin(Math.abs(b)) * E - Math.tan(b) * clamp(o, -EDGE, EDGE) + (spot.kind === 'road' ? .175 : .11); return spot; }
     const P = c.points, n = P.length, away = i => (P[i].x - x) ** 2 + (P[i].y - y) ** 2; let bi = 0, bd = Infinity; if (s.of !== c) { s.of = c; s.i = Number.isInteger(car.i) ? car.i % n : -1; }
     if (s.i >= 0) for (let j = -4; j <= 4; j++) { const i = (s.i + j + n) % n, d = away(i); if (d < bd) { bd = d; bi = i; } } if (bd > 1600) for (let i = 0; i < n; i++) { const d = away(i); if (d < bd) { bd = d; bi = i; } }
-    const side = p => -(x - p.x) * Math.sin(p.h) + (y - p.y) * Math.cos(p.h), along = p => (x - p.x) * Math.cos(p.h) + (y - p.y) * Math.sin(p.h), p = P[bi], u = along(p), q = P[(bi + (u < 0 ? n - 1 : 1)) % n], v = along(q), f = Math.abs(u) / (Math.abs(u) + Math.abs(v) || 1), a = side(p), b = side(q), o = a + (b - a) * f, w = Math.abs(o), pave = p.pave && p.pave.s * o > 0 ? Math.max(0, p.pave.to - EDGE) : 0;
-    s.i = bi; spot.o = o; spot.old = !!p.old; spot.dim = p.tunnel && !p.open ? .45 : 1; spot.kind = p.trap && o * p.trap.s > p.trap.from && o * p.trap.s < p.trap.to ? 'sand' : w > EDGE + pave && !p.pit && p.place !== 'city' && !p.bridge && !p.tunnel ? 'grass' : 'road';
-    spot.z = onRoad(p, a).y * (1 - f) + onRoad(q, b).y * f + (spot.kind === 'sand' ? .13 : spot.kind === 'grass' ? .09 : w > E && w < E + 1.6 ? .16 + .075 * (w - E) : .175); return spot;
+    const side = p => -(x - p.x) * Math.sin(p.h) + (y - p.y) * Math.cos(p.h), along = p => (x - p.x) * Math.cos(p.h) + (y - p.y) * Math.sin(p.h), p = P[bi], u = along(p), q = P[(bi + (u < 0 ? n - 1 : 1)) % n], v = along(q), f = Math.abs(u) / (Math.abs(u) + Math.abs(v) || 1), a = side(p), b = side(q), o = a + (b - a) * f, w = Math.abs(o), pave = p.pave && p.pave.s * o > 0 ? Math.max(0, p.pave.to - p.e - 1.6) : 0, e = p.e ?? E;
+    s.i = bi; spot.o = o; spot.e = e; spot.old = !!p.old; spot.dim = p.tunnel && !p.open ? .45 : 1; spot.kind = p.trap && o * p.trap.s > p.trap.from && o * p.trap.s < p.trap.to ? 'sand' : w > e + 1.6 + pave && !p.pit && p.place !== 'city' && !p.bridge && !p.tunnel ? 'grass' : 'road';
+    if (spot.kind === 'grass' && c.scenery?.airfield?.paved(x, y)) { spot.kind = 'road'; spot.old = true; }
+    spot.z = onRoad(p, a).y * (1 - f) + onRoad(q, b).y * f + (spot.kind === 'sand' ? .13 : spot.kind === 'grass' ? .09 : w > e && w < e + 1.6 ? .16 + .075 * (w - e) : .175); return spot;
   }
 
   const cars = new Map(); let frame = 0;
@@ -137,7 +138,7 @@ export function createEffects(scene, { onRoad = null, circuit = null, random = M
       // rubber smoke
       const fume = kind === 'road' ? clamp((Math.max(push * 1.15 - .12, front ? m.lock * (outer ? .5 : 1) : m.spin) - .12) / .8) : 0; w.smoke += fume * (50 + v * 2.2) * lod * dt; for (; w.smoke > 1; w.smoke--) { const b = back(); puff(x + Math.cos(h) * b + spread(), y + Math.sin(h) * b + spread(), z + .12, z, vx * R(.12, .34) + R(-.8, .8), vy * R(.12, .34) + R(-.8, .8), R(.2, 1), R(.9, 2.1), R(.5, .8) + Math.min(.5, v * .012), R(2.3, 4), (.2 + .34 * fume) * (1 - Math.min(.35, v * .008)), SMOKE, dim, R(.3, .8)); }
       // dust and dirt; a kerb gives a little of the dust that lies on it
-      const loose = kind !== 'road' ? Math.min(1, v / (kind === 'sand' ? 14 : 30)) * (front ? .45 : 1) : m.kerb && Math.abs(g.o) > E - .3 ? .16 * Math.min(1, v / 40) : 0; if (!loose) continue; const sand = kind === 'sand', hue = sand ? DUST.sand : g.old || kind === 'road' ? DUST.old : DUST.grass;
+      const loose = kind !== 'road' ? Math.min(1, v / (kind === 'sand' ? 14 : 30)) * (front ? .45 : 1) : m.kerb && Math.abs(g.o) > g.e - .3 ? .16 * Math.min(1, v / 40) : 0; if (!loose) continue; const sand = kind === 'sand', hue = sand ? DUST.sand : g.old || kind === 'road' ? DUST.old : DUST.grass;
       w.dust += loose * (sand ? 70 : 46) * lod * dt; for (; w.dust > 1; w.dust--) { const b = back(); puff(x + Math.cos(h) * b + spread(), y + Math.sin(h) * b + spread(), z + .1, z, vx * R(.1, .4) + R(-1.2, 1.2), vy * R(.1, .4) + R(-1.2, 1.2), R(.3, 1.8), R(.8, sand ? 2.3 : 1.7), R(.6, 1), R(2.2, sand ? 4.6 : 3.4), (sand ? .56 : .36) * (.5 + .5 * loose), hue, dim, R(.05, .4)); }
       if (kind === 'road') continue; w.grit += loose * (sand ? 60 : 14) * lod * dt; for (; w.grit > 1; w.grit--) stone(x + spread(), y + spread(), z + .06, z, vx * R(.25, .8) + R(-2.6, 2.6), vy * R(.25, .8) + R(-2.6, 2.6), R(1.2, sand ? 5 : 4) * (.4 + .6 * loose), R(.7, 1.7), sand ? R(.018, .055) : R(.03, .09), any(sand ? GRIT : g.old ? GRIT : TURF), dim);
     }
