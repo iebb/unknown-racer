@@ -6,21 +6,22 @@ import { Exact as Math, sq } from './exact.js';
 import { rngFrom } from './generator.js';
 
 /** w along the front, d deep, h high, metres. at: town, open (country) or both. home: the languages of the places that love it most;
- *  it can turn up anywhere. need: shore, hills or start (near the start line). far: how far from the lap it may stand and still be seen. */
+ *  it can turn up anywhere. need: shore, hills or start (near the start line). far: how far from the lap it may stand and still be seen.
+ *  like: a place gets only one of each such group. */
 export const SIGHT = {
-  lattice: { w: 46, d: 46, h: 118, at: 'town', home: 'fr jp es', far: 330, name: 'Iron Tower' },
-  telecom: { w: 36, d: 36, h: 146, at: 'town', home: 'de jp my', far: 330, name: 'Telecom Tower' },
+  lattice: { w: 46, d: 46, h: 118, at: 'town', home: 'fr jp es', far: 330, like: 'mast', name: 'Iron Tower' },
+  telecom: { w: 36, d: 36, h: 146, at: 'town', home: 'de jp my', far: 330, like: 'mast', name: 'Telecom Tower' },
   arch: { w: 48, d: 48, h: 33, at: 'town', home: 'fr es it', far: 120, name: 'Triumphal Arch' },
   capitol: { w: 76, d: 46, h: 56, at: 'town', home: 'en es fr', far: 220, name: 'Parliament' },
   opera: { w: 50, d: 62, h: 36, at: 'town', home: 'fr it de', far: 130, name: 'Opera House' },
   glasshouse: { w: 74, d: 40, h: 23, at: 'town', home: 'en de fr', far: 110, name: 'Winter Garden' },
-  campanile: { w: 54, d: 38, h: 46, at: 'town', home: 'it', far: 200, name: 'Leaning Tower' },
+  campanile: { w: 54, d: 38, h: 46, at: 'town', home: 'it', far: 200, like: 'belfry', name: 'Leaning Tower' },
   concert: { w: 68, d: 46, h: 24, at: 'town', home: 'no jp de', far: 110, name: 'Concert Hall' },
   pagoda: { w: 48, d: 54, h: 38, at: 'both', home: 'jp my', far: 170, name: 'Pagoda' },
   mosque: { w: 58, d: 58, h: 50, at: 'town', home: 'my', far: 220, name: 'Mosque' },
   gallery: { w: 46, d: 38, h: 34, at: 'town', home: 'no de es', far: 130, name: 'Art Museum' },
   powerhouse: { w: 86, d: 48, h: 78, at: 'town', home: 'en de', far: 260, name: 'Old Power Station' },
-  clocktower: { w: 28, d: 28, h: 66, at: 'town', home: 'en my fr', far: 230, name: 'Clock Tower' },
+  clocktower: { w: 28, d: 28, h: 66, at: 'town', home: 'en my fr', far: 230, like: 'belfry', name: 'Clock Tower' },
   lighthouse: { w: 30, d: 30, h: 34, at: 'both', home: 'no en fr es', far: 420, need: 'shore', name: 'Lighthouse' },
   abbey: { w: 62, d: 42, h: 24, at: 'open', home: 'en fr de', far: 130, name: 'Abbey Ruins' },
   aqueduct: { w: 112, d: 16, h: 27, at: 'open', home: 'es it fr', far: 170, name: 'Aqueduct' },
@@ -51,7 +52,7 @@ export function growSights({ c, box, marks, lots, cells, streets, decks, street,
     if (b.c.some(([u, v]) => !inBox(u, v, 14)) || marks.some((q, i) => { const e = Math.hypot(q.x - x, q.y - y); return i < old ? e < b.R + (q.R || 60) + 50 && !apart(b, q, urban ? 8 : 45) : e < 170; })) return;
     if (runway && s.h > 30) { const u = Math.abs(-(x - runway.x) * Math.sin(runway.rot) + (y - runway.y) * Math.cos(runway.rot)); if (u < 190) return; }      // not in the way of the planes
     // cheap tests first, and the corners and edges before the inside: most plots fail on a street that runs through them
-    const gu = Math.ceil(s.w / 7), gv = Math.ceil(s.d / 7), road = urban ? 3.3 : 9, spots = []; for (let i = 0; i <= gu; i++) for (let j = 0; j <= gv; j++) spots.push([...at((i / gu - .5) * s.w, (j / gv - .5) * s.d), (i % gu ? 0 : 2) + (j % gv ? 0 : 2) + (i % 3 || j % 3 ? 0 : 1)]); spots.sort((p, q) => q[2] - p[2]);
+    const gu = Math.ceil(s.w / 7), gv = Math.ceil(s.d / 7), road = urban ? 3.3 : 9, spots = []; if (street(x, y) < road || b.c.some(([u, v]) => street(u, v) < road)) return; for (let i = 0; i <= gu; i++) for (let j = 0; j <= gv; j++) spots.push([...at((i / gu - .5) * s.w, (j / gv - .5) * s.d), (i % gu ? 0 : 2) + (j % gv ? 0 : 2) + (i % 3 || j % 3 ? 0 : 1)]); spots.sort((p, q) => q[2] - p[2]);
     if (spots.some(([u, v]) => street(u, v) < road) || lap.some(p => { const m = (y - p.y) * p.co - (x - p.x) * p.si > 0 ? p.l : p.r; return Math.abs(p.x - x) < b.R + m && off(p.x, p.y) < m + (urban ? 0 : 6); }) || decks.some(d => d.pts.some(q => off(q[0], q[1]) < d.w / 2 + 4))) return;
     if (spots.some(([u, v], i) => railGap(u, v) < 15 || (i < 14 && isCity(u, v) !== urban) || (airfield && (airfield.far(u, v) < 34 || airfield.paved(u, v, 14))))) return;
     let lo = 1e9, hi = -1e9; for (const [u, v] of spots) { const e = height(u, v); lo = Math.min(lo, e.z); hi = Math.max(hi, e.z); if (e.water <= shoreline + 14 || hi - lo > (urban ? 3.4 : 5.5)) return; }
@@ -62,12 +63,12 @@ export function growSights({ c, box, marks, lots, cells, streets, decks, street,
   let spent = 0; const budget = lots.length * .035;
   const place = (kind, urban) => {
     const s = SIGHT[kind], pts = s.need === 'start' ? P.filter(p => p.s < 420 || p.s > c.length - 420).filter(p => (p.place === 'city') === urban) : urban ? cityPts : openPts, off = (p, sd, o) => [p.x - Math.sin(p.h) * sd * o, p.y + Math.cos(p.h) * sd * o]; let best = null; if (!pts.length) return;
-    for (let t = 0, seen = 0; t < (s.need === 'shore' ? 2600 : urban ? 520 : 420) && seen < 26; t++) {
+    for (let t = 0, seen = 0; t < (s.need === 'shore' ? 2600 : urban ? 2000 : 420) && seen < 16; t++) {
       let x, y, rot; const sd = r() < .5 ? 1 : -1;
       if (s.need === 'shore') { x = box.x0 + 30 + r() * (box.x1 - box.x0 - 60); y = box.y0 + 30 + r() * (box.y1 - box.y0 - 60); const b = beyond(x, y); if (b > -s.d / 2 - 14 || b < -s.d / 2 - 34) continue; rot = Math.atan2(beyond(x, y + 12) - beyond(x, y - 12), beyond(x + 12, y) - beyond(x - 12, y)) + Math.PI / 2; }
       else if (urban && t % 2 && streets.length) { const st = streets[Math.floor(r() * streets.length)], i = 1 + Math.floor(r() * (st.pts.length - 1)), a = st.pts[i - 1], b = st.pts[i]; if (st.wet[i]) continue; const h = Math.atan2(b[1] - a[1], b[0] - a[0]), o = sd * (st.w / 2 + 3.4 + s.d / 2); x = (a[0] + b[0]) / 2 - Math.sin(h) * o; y = (a[1] + b[1]) / 2 + Math.cos(h) * o; rot = h + (sd > 0 ? 0 : Math.PI); }
       else { const p = pts[Math.floor(r() * pts.length)], room = (urban ? 14 : sd > 0 ? p.rl + 9 : p.rr + 9) + 9 + s.d / 2, reach = s.far - 40; [x, y] = off(p, sd, room + r() * r() * reach); rot = urban || s.w > 100 ? p.h + (sd > 0 ? 0 : Math.PI) : facing(x, y, (r() - .5) * .5); }
-      const [d] = toLap(x, y); if (d > s.far + s.d / 2) continue; const b = plot(kind, x, y, rot, urban); if (!b) continue; seen++;
+      const b = plot(kind, x, y, rot, urban); if (!b) continue; const [d] = toLap(x, y); if (d > s.far + s.d / 2) continue; seen++;
       const gone = lots.filter(q => Math.abs(q.x - x) < b.R + 20 && Math.abs(q.y - y) < b.R + 20 && !apart(b, q, 1.5)); if (gone.some(q => q.shape !== undefined || q.pad) || (spent + gone.length > budget && gone.length > 2)) continue;
       // near enough to be seen, on level ground, and at the end of a street if there is one that leads up to its front
       let vista = 0; if (urban) for (const u of [18, 40, 62]) if (street(x + Math.sin(rot) * (s.d / 2 + u), y - Math.cos(rot) * (s.d / 2 + u)) < 0) vista++; const v = (vista === 3 ? 5 : 0) - gone.length * 1.1 - (b.z - b.base) * 1.4 - Math.abs(d - s.d / 2 - (s.h > 40 ? 70 : 30)) / (s.h > 40 ? 26 : 13) + r() * 3; if (!best || v > best.v) best = { v, b, gone };
@@ -77,8 +78,8 @@ export function growSights({ c, box, marks, lots, cells, streets, decks, street,
 
   // The first one drawn is close to the heart of the place, every third one comes from somewhere else altogether.
   const draw = (at, count) => {
-    const pool = Object.keys(SIGHT).filter(k => { const s = SIGHT[k]; return (s.at === at || s.at === 'both') && !(s.need === 'shore' && !beyond) && !(s.need === 'hills' && !hilly) && !marks.some(b => b.kind === k); }); let got = 0;
-    for (let k = 0; got < count && pool.length && k < count + 6; k++) { const own = q => SIGHT[q].home.split(' ').includes(c.tongue), odds = pool.map(q => (got % 3 === 2 ? (own(q) ? .2 : 1) : own(q) ? (got ? 3 : 9) : 1) * (SIGHT[q].need ? 1.8 : 1) * (SIGHT[q].at === 'both' ? .6 : 1)); let u = r() * odds.reduce((a, b) => a + b, 0), i = 0; while (i < pool.length - 1 && (u -= odds[i]) > 0) i++; if (place(pool.splice(i, 1)[0], at === 'town')) got++; }
+    let pool = Object.keys(SIGHT).filter(k => { const s = SIGHT[k]; return (s.at === at || s.at === 'both') && !(s.need === 'shore' && !beyond) && !(s.need === 'hills' && !hilly) && !marks.some(b => b.kind === k); }); let got = 0;
+    for (let k = 0; got < count && pool.length && k < count + 8; k++) { const own = q => SIGHT[q].home.split(' ').includes(c.tongue), odds = pool.map(q => (got % 3 === 2 ? (own(q) ? .2 : 1) : own(q) ? (got ? 3 : 9) : 1) * (SIGHT[q].need ? 1.8 : 1) * (SIGHT[q].at === 'both' ? .6 : 1) * (SIGHT[q].w > 48 ? 1.4 : SIGHT[q].w < 47 ? .7 : 1)); let u = r() * odds.reduce((a, b) => a + b, 0), i = 0; while (i < pool.length - 1 && (u -= odds[i]) > 0) i++; const kind = pool.splice(i, 1)[0], { like } = SIGHT[kind]; if (!place(kind, at === 'town')) continue; got++; if (like) pool = pool.filter(q => SIGHT[q].like !== like); }
   };
   if (urbanLap) draw('town', lots.length < 260 ? 2 : 3 + Math.min(3, Math.floor(lots.length / 800))); if (hasOpen && openPts.length > n * .12) draw('open', urbanLap ? 2 : 2 + (r() < .5 ? 1 : 0));
 }
