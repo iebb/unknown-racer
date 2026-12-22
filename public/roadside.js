@@ -1,5 +1,6 @@
 // The small things that make a permanent circuit look used: marshal posts, recovery trucks, people on the banks with their
 // tents and flags, hedges, bushes, tufts of grass at the edge of the road, skid marks, and one big advertising arch.
+import { natureOf } from './settings.js';
 import * as THREE from 'three';
 import { merge, personKit, cityCarKit, clump, SPONSORS } from './props.js';
 
@@ -21,6 +22,7 @@ const rockKit = () => merge([[clump(1, 0, 4, .7), 0xffffff, 0, .2, 0], [clump(.6
 const tuftKit = () => { const p = [], n = []; for (let i = 0; i < 7; i++) { const a = i * 2.4, d = .1 + (i % 3) * .1, x = Math.cos(a) * d, z = Math.sin(a) * d, t = .28 + (i % 4) * .07, lx = Math.cos(a) * .12, lz = Math.sin(a) * .12, wx = -Math.sin(a) * .035, wz = Math.cos(a) * .035; for (const f of [1, -1]) { p.push(x - wx * f, -.05, z - wz * f, x + wx * f, -.05, z + wz * f, x + lx, t, z + lz); for (let k = 0; k < 3; k++) n.push(0, 1, 0); } } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3)); return g; };
 
 export function buildRoadside({ c, w, P, r, many, put, V, onRoad, onLand, flat, vary, wallAt, railOk, stands, hedges, kerbed, group, fine, tmp }) {
+  const nature = natureOf(c);
   const n = P.length, open = p => p.armco && !p.bridge && !p.tunnel, ownSide = (p, s) => !(p.pit && s === w.side), spot = (p, s, d) => { const o = s * (wallAt(p, s) + d), x = p.x - Math.sin(p.h) * o, y = p.y + Math.cos(p.h) * o; return { x, y, o, z: Math.max(onLand(x, y), d < 9 ? onRoad(p, o).y + .1 - d * .52 : -1e9), rot: s > 0 ? p.h : p.h + Math.PI }; };
   const noStand = (x, y, m) => stands.every(q => Math.hypot(q.x - x, q.y - y) > m), hue = (m, i, list, k = i) => m.setColorAt(i, tmp.setHex(list[k % list.length])), at = (m, i, q, up = 0, s = 1) => put(m, i, V(q.x, q.y, q.z + up), q.rot, s, s, s), bright = [0xe23a0f, 0xf4f5f0, 0x2459d3, 0xf0b429, 0x35a37c, 0xdf7fa0, 0xf4f5f0, 0x14211d];
   const ways = P.filter(p => open(p) && p.place === 'country');
@@ -44,12 +46,12 @@ export function buildRoadside({ c, w, P, r, many, put, V, onRoad, onLand, flat, 
 
   // ---- hedges round the fields, loose bushes, rocks where the ground is rough
   const bushes = [], rocks = []; for (const [x, y, s] of hedges) bushes.push({ x, y, z: onLand(x, y) - .15, rot: x, s });
-  for (let k = 0; k < 2600 && bushes.length < 2300 && ways.length; k++) { const p = ways[Math.floor(r() * ways.length)], s = r() < .5 ? 1 : -1; if (!ownSide(p, s)) continue; const t = spot(p, s, 8 + r() * r() * 60); if (Math.sin(t.x * .03 + 1) + Math.sin(t.y * .037) + Math.sin((t.x + t.y) * .013) < .2 + r() || !ok(t.x, t.y, 2) || !w.free(t.x, t.y, 0)) continue; (w.form !== 'river' && r() < .16 ? rocks : bushes).push({ ...t, z: t.z - .1, s: .6 + r() * .9 }); }
-  many(bushKit(), vary, bushes, (m, q, i) => { put(m, i, V(q.x, q.y, q.z), q.rot, q.s, q.s * (.8 + (i % 5) * .12), q.s); hue(m, i, [0x6f9350, 0x5f8749, 0x82a058, 0x55794a, 0x8d9f55]); }); many(rockKit(), vary, rocks, (m, q, i) => { put(m, i, V(q.x, q.y, q.z), i * 2.4, q.s * 1.1, q.s, q.s); hue(m, i, [0xa8a498, 0x97938a, 0xb7b2a2]); });
+  for (let k = 0; k < 2600 * nature.bushes && bushes.length < 2300 && ways.length; k++) { const p = ways[Math.floor(r() * ways.length)], s = r() < .5 ? 1 : -1; if (!ownSide(p, s)) continue; const t = spot(p, s, 8 + r() * r() * 60); if (Math.sin(t.x * .03 + 1) + Math.sin(t.y * .037) + Math.sin((t.x + t.y) * .013) < .2 + r() || !ok(t.x, t.y, 2) || !w.free(t.x, t.y, 0)) continue; ((w.form !== 'river' || nature.stones > .16) && r() < nature.stones ? rocks : bushes).push({ ...t, z: t.z - .1, s: .6 + r() * .9 }); }
+  many(bushKit(), vary, bushes, (m, q, i) => { put(m, i, V(q.x, q.y, q.z), q.rot, q.s, q.s * (.8 + (i % 5) * .12), q.s); hue(m, i, nature.bush || [0x6f9350, 0x5f8749, 0x82a058, 0x55794a, 0x8d9f55]); }); many(rockKit(), vary, rocks, (m, q, i) => { put(m, i, V(q.x, q.y, q.z), i * 2.4, q.s * 1.1, q.s, q.s); hue(m, i, nature.rock_ || [0xa8a498, 0x97938a, 0xb7b2a2]); });
 
   // ---- tufts along the edge of the road and at the foot of the barriers; only worth drawing from close by
   const tufts = []; for (const p of ways) for (const s of [1, -1]) { if (!ownSide(p, s) || p.old) continue; const W = wallAt(p, s), sandy = p.trap?.s === s, paved = p.pave?.s === s, own = kerbed[s][p.i]; for (let k = 0; k < 6; k++) { const v = r(); let o; if (v < .4) { o = own || paved ? 0 : p.e + .5 + r() * .7; } else if (v < .72) o = W - .25 - r() * .5; else o = p.e + 1 + r() * (W - p.e - 1.5); if (o < p.e + .45 || (own && o < p.e + 3) || (sandy && o > p.trap.from - .3 && o < p.trap.to + .4) || (paved && o < p.pave.to + .4)) continue; const a = (r() - .5) * 4; const at2 = onRoad(p, s * o, .05); tufts.push([at2.x + Math.cos(p.h) * a, at2.y, at2.z - Math.sin(p.h) * a, .7 + r() * .9]); } }
-  const green = many(tuftKit(), flat({ side: THREE.FrontSide }), tufts, (m, [x, y, z, s], i) => { put(m, i, tmpV.set(x, y, z), i * 1.3, s, s, s); hue(m, i, [0x7fa257, 0x91ac5f, 0x6f9650, 0xa6b06a]); }, false); if (green) { green.castShadow = false; fine.add(green); }
+  const green = many(tuftKit(), flat({ side: THREE.FrontSide }), tufts, (m, [x, y, z, s], i) => { put(m, i, tmpV.set(x, y, z), i * 1.3, s, s, s); hue(m, i, nature.pal.grass ? [nature.turf, nature.mown, nature.pal.verge, nature.pal.low] : [0x7fa257, 0x91ac5f, 0x6f9650, 0xa6b06a]); }, false); if (green) { green.castShadow = false; fine.add(green); }
 
   // ---- rubber laid down under braking
   const skids = []; for (const q of c.pieces) { if (q.type !== 'bend') continue; const i0 = P.findIndex(p => p.piece === q.id), fast = P[(i0 - 26 + n) % n].v; if (fast < 52) continue; for (let k = 0; k < 5; k++) { const i = (i0 - 3 - Math.floor(r() * 17) + n) % n, p = P[i]; if (p.tunnel && p.sub) continue; const o = p.line + (r() - .5) * 3.4, len = 8 + r() * 26; for (const t of [.82, -.82]) skids.push([p, o + t, len]); } }

@@ -12,19 +12,22 @@ const TONGUES = {
   no: { halves: [['Ulv', 'Frost', 'Skarn', 'Tind', 'Eld', 'Glimt', 'Torn', 'Vinter', 'Måne', 'Ramn', 'Storm', 'Hegre'], ['vik', 'havn', 'fjell', 'dal', 'nes', 'sund', 'holm', 'strand', 'vang', 'berg']], port: n => n, ring: ['* Ring', '* Motorbane', '*ringen'] },
   jp: { halves: [['Hoshi', 'Tsuki', 'Mizu', 'Yuki', 'Haru', 'Kaze', 'Kumo', 'Sora', 'Tori', 'Asa'], ['nohara', 'gahama', 'nosaki', 'gamine', 'nomori', 'gasawa', 'noura', 'gazaka', 'nodai']], port: n => n, ring: ['* Circuit', '* International Circuit', '* Speedway'] },
   my: { halves: [['Tanjung ', 'Bukit ', 'Teluk ', 'Kuala ', 'Sungai '], ['Purnama', 'Kemuning', 'Cahaya', 'Permata', 'Angkasa', 'Selinda', 'Serunai', 'Mentari', 'Gerhana', 'Pelangi']], port: n => n, ring: ['* International Circuit', 'Litar *', '* Circuit'] },
+  nl: { halves: [['Duin', 'Helm', 'Zilver', 'Wester', 'Meeuwen', 'Zout', 'Schelp', 'Noorder'], ['wijk', 'hout', 'dijk', 'oord', 'burg', 'zicht', 'haven', 'veen']], port: n => n, ring: ['Circuit *', 'Circuit van *', '* Park'] },
+  ar: { halves: [['Al ', 'Ras ', 'Umm ', 'Wadi ', 'Dar '], ['Samra', 'Zafir', 'Qamar', 'Nakhil', 'Safwan', 'Suhail', 'Dhahab', 'Rimal', 'Najma', 'Yasmin']], port: n => n, ring: ['* International Circuit', '* Circuit', '* International Circuit'] },
 };
 // and some circuits are called after nothing on a map
 const WILD = [['Copper', 'Salt', 'Paper', 'Iron', 'Velvet', 'Amber', 'Hollow', 'Quiet', 'Northern', 'Broken', 'Golden', 'Midnight', 'Crooked', 'Silver', 'Burning', 'Seven'], ['Heron', 'Lantern', 'Orchard', 'Compass', 'Harvest', 'Magpie', 'Anvil', 'Meadow', 'Comet', 'Fox', 'Sparrow', 'Mill', 'Beacon', 'Juniper', 'Falcon', 'Thunder'], ['Raceway', 'Park', 'Ring', 'Speedway', 'Circuit']];
 const STREET = ['Marlow', 'Tessaro', 'Halden', 'Orsino', 'Kestrel', 'Lumière', 'Varga', 'Ondine', 'Belmar', 'Rocarno', 'Solene', 'Tamsin', 'Ostra', 'Quillon', 'Avela', 'Corvane', 'Ferro', 'Lindqvist', 'Amparo', 'Sorrel', 'Bastion', 'Mercer', 'Oriel', 'Juniper', 'Calder', 'Foundry', 'Lantern', 'Weaver', 'Saffron', 'Meridian'];
 
-export const tongueOf = r => pick(r, Object.keys(TONGUES));
+const COMMON = Object.keys(TONGUES).slice(0, 8);
+export const tongueOf = r => pick(r, COMMON);
 /** An invented town name, in the language given or any. */
 export function townName(r, tongue = tongueOf(r), sea = false) { const t = TONGUES[tongue] || TONGUES.en, n = pick(r, t.halves[0]) + pick(r, t.halves[1]); return r() < (sea ? .3 : .06) ? t.port(n) : n; }
 export const streetName = r => pick(r, STREET);
 
 /** { name, town, tongue } for a circuit: the city it runs through where it is a street circuit, a place or a fancy of its own elsewhere. */
-export function christen(r, { world, sea }) {
-  const tongue = tongueOf(r), town = townName(r, tongue, sea), like = f => f.replace('*', town).replace(/^(Circuit|Autodrome) de (?=[AEIOUÉ])/, "$1 d'"), at = { tongue, town };
+export function christen(r, { world, sea, tongues }) {
+  const tongue = tongues ? pick(r, tongues) : tongueOf(r), town = townName(r, tongue, sea), like = f => f.replace('*', town).replace(/^(Circuit|Autodrome) de (?=[AEIOUÉ])/, "$1 d'"), at = { tongue, town };
   if (world === 'airport') return { ...at, name: `${town} Airfield` };
   if (world === 'street') return { ...at, name: like(pick(r, ['Streets of *', '* Street Circuit', '* City Circuit', '* Grand Prix', sea ? '* Bay Circuit' : 'Streets of *'])) };
   if (world === 'semi') return { ...at, name: like(pick(r, ['* Park Circuit', '* Street Circuit', '* Grand Prix', sea ? '* Bay Circuit' : '* Park Circuit'])) };

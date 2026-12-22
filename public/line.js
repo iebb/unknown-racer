@@ -32,8 +32,9 @@ export function racingLine(c) {
     for (let i = 0; i < n; i++) { const j = (i + 1) % n; v[j] = Math.min(v[j], Math.sqrt(sq(v[i]) + 2 * Math.max(.4, Math.min(13, 780 / Math.max(v[i], 20) - .00125 * sq(v[i]))) * ds[i])); }
     for (let i = n - 1; i >= 0; i--) { const j = (i + 1) % n; v[i] = Math.min(v[i], Math.sqrt(sq(v[j]) + 2 * .86 * (16 + .0042 * sq(v[j])) * ds[i])); }
   }
-  // Someone off the ideal line has a tighter corner to take, so the advice stays close to what the middle of the road allows.
-  P.forEach((p, i) => { p.line = o[i]; p.lv = Math.min(v[i], p.v * 1.05); });
+  // Someone off the ideal line has a tighter corner to take, so the advice stays close to what the middle of the road allows; on a runway as wide as three roads there is far more to gain.
+  const roomy = p => 1.05 + .28 * Math.max(0, Math.min(1, (p.e - 8) / 14)); let was = 0, now = 0; P.forEach((p, i) => { p.line = o[i]; p.lv = Math.min(v[i], p.v * roomy(p)); was += ds[i] / Math.min(v[i], p.v * 1.05); now += ds[i] / p.lv; });
+  if (c.airfield && !c.quicker) { c.quicker = now / was; c.lap *= c.quicker; for (const p of P) p.t *= c.quicker; }        // the lap time was worked out for a road of ordinary width
 }
 
 /** Brake pressure needed right now to make every corner in the next few hundred metres. 0 when there is no need. */

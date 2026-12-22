@@ -1,6 +1,8 @@
 // Generates many circuits and independently verifies that every one is a clean closed loop.
+import { PLACES } from '../public/settings.js';
 import { readFileSync } from 'node:fs';
 import { prepare, generate, inspect, WIDTH } from '../public/generator.js';
+const SPOTS = Object.keys(PLACES);   // every fourth circuit is one of the places modelled on a real one
 const db = prepare(JSON.parse(readFileSync(new URL('../public/corners.json', import.meta.url))));
 const [N, shard, shards] = [+process.argv[2] || 60, +process.argv[3] || 0, +process.argv[4] || 1]; let turn = -1; let bad = 0, eights = 0, chic = 0; const styles = {}; const used = new Set(), time = [], len = [], lap = [], at = [], grade = [];
 const fail = (s, m) => { bad++; console.log('FAIL', s, m); };
@@ -8,7 +10,7 @@ if (db.corners < 1000) fail('db', `${db.corners} corners`);
 const sets = [undefined, ['f1'], ['us'], ['legend'], ['game'], ['gp', 'us']];
 for (const corners of [2, 3, 4, 6, 8, 11, 14, 18, 24, 32, 41, 50]) for (let i = 0; i < N / 12; i++) {
   if (++turn % shards !== shard) continue;
-  const seed = `t${corners}-${i}`, o = { seed, corners }; if (sets[i % 6]) o.cats = sets[i % 6]; o.world = ['mixed', 'street', 'semi', 'country', 'airport'][i % 5]; o.layout = ['any', 'tilke', 'classic'][i % 3];
+  const seed = `t${corners}-${i}`, o = { seed, corners }; if (sets[i % 6] && !(i % 4 === 3 && corners > 40)) o.cats = sets[i % 6]; o.world = i % 4 === 3 ? SPOTS[(i >> 2) % SPOTS.length] : ['mixed', 'street', 'semi', 'country', 'airport'][i % 5]; o.layout = ['any', 'tilke', 'classic'][i % 3];
   const t = performance.now(), c = generate(db, o); time.push(performance.now() - t);
   if (!c) { fail(seed + (o.cats || ''), 'no circuit'); continue; }
   const P = c.points, a = P.at(-1), b = P[0], d = c.length - a.s;
