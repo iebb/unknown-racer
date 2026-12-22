@@ -23,7 +23,7 @@ export function feel(car, dt, m = {}, I = {}) {
   m.slip = car.slip === undefined ? unit(Math.max(0, slide - .82) / .3) * Math.min(1, v / 12) : unit(car.slip);
   m.lock = car.lock === undefined ? unit(Math.max(0, m.brake - .8) * 5) * unit(Math.max(0, turn - .35) / .8) * Math.min(1, v / 18) * .7 : unit(car.lock);
   m.spin = car.spin === undefined ? unit(Math.max(0, m.gas - .6) * 2.5) * Math.max(0, 1 - v / 13) * Math.min(1, v / .6) * .9 : unit(car.spin);
-  m.sand = unit(car.sand); m.grass = car.off && !m.sand ? 1 : 0;
+  m.sand = unit(car.sand); m.grass = car.off && !m.sand && !car.hard ? 1 : 0;
   const o = Math.abs(num(car.lat)); m.kerb = car.kerb === undefined ? (o + .9 > 7.5 && o < 9.1 && !car.pit && !car.off ? Math.min(1, (o + .9 - 7.5) * 2) : 0) : unit(car.kerb);
   if (m.sand || m.grass) m.slip *= .5;                     // loose ground hisses and throws dirt, it does not squeal
   m.hit = Number.isFinite(car.hit) ? Math.min(1.5, Math.max(0, car.hit)) : car.hit ? 1 : 0; m.limited = pick(car.limiter, !!car.pit && v > 20.5) ? 1 : 0; m.turn = turn;
