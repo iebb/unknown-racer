@@ -27,7 +27,7 @@ export function earthworks(box) {
   work.drop = q => { for (const l of [work.list, ...bins.values()]) { const i = l.indexOf(q); if (i >= 0) l.splice(i, 1); } };
   work.shape = (x, y, e) => {
     const l = bins.get(key(x, y)); if (!l) return e; let W = 0, Z = 0, top = 0; for (const q of l) { const w = 1 - smooth(rim, rim + q.skirt, beside(q, x, y)); if (w <= 0) continue; const v = w / (1.0005 - w); W += v; Z += v * q.z; top = Math.max(top, w); }
-    if (!W) return e; if (e.d < 120 && work.gap) top *= Math.max(0, Math.min(1, (work.gap(x, y) - 2) / 6)); e.z += (Z / W - e.z) * top; return e; };       // the verge of the race track stays as it is
+    if (!W) return e; let up = (Z / W - e.z) * top; if (e.d < 120 && work.gap) { const g = work.gap(x, y); up *= Math.max(0, Math.min(1, (g - 2) / 6)); if (g < 18) up = Math.min(up, sq(Math.max(0, g - 3)) * .04); } e.z += up; return e; };       // the verge of the race track stays as it is, and a bank rises slowly from it: on a long lap the drawn land has cells of 17 m, and a steep bank would show through the road
   return work;
 }
 
