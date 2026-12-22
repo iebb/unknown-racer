@@ -6,6 +6,7 @@
 //   2. the lengths of the straights between them are solved so the lap ends where it began.
 // The running order is then searched until no part of the road touches another.
 import { Exact as Math, sq } from './exact.js';
+import { airfieldLap, airfieldAround, shiftField } from './airfield.js';
 
 export const WIDTH = 15;                 // road width, metres
 export const CORNERS = [2, 50];          // fewest and most corners on offer: from two hairpins to a small Nordschleife
@@ -43,7 +44,7 @@ export function prepare(raw) {
   return { step: raw.step, tracks, bends, straights, corners: raw.entries.filter(e => e.kind === 'corner').length };
 }
 
-function trace(dk, step) {
+export function trace(dk, step) {
   const n = dk.length, x = new Float64Array(n + 1), y = new Float64Array(n + 1); let h = 0;
   for (let i = 0; i < n; i++) { const m = h + dk[i] / 2; x[i + 1] = x[i] + Math.cos(m) * step; y[i + 1] = y[i] + Math.sin(m) * step; h += dk[i]; }
   return { x, y, n };
@@ -93,7 +94,7 @@ const RECIPE = {
 };
 
 /** An ordinary junction between two city streets: no name, no history, just a corner of the block. */
-function streetCorner(ang, R, step) {
+export function streetCorner(ang, R, step) {
   const L = R * Math.abs(ang), ramp = Math.min(12, L * .35), n = Math.max(4, Math.round((L + ramp) / step)), w = Array.from({ length: n }, (_, i) => Math.min(1, (i + .5) * step / ramp, (n - i - .5) * step / ramp)), t = w.reduce((a, b) => a + b, 0);
   const dk = Float64Array.from(w, v => ang * v / t), shape = trace(dk, step);
   return { kind: 'corner', name: 'Street corner', named: 0, plain: true, cat: 'street', track: 'street', origin: { name: 'City streets', country: '' }, place: 'city', dk, ang, shape, dx: shape.x[n], dy: shape.y[n], work: Math.abs(ang), rmin: Math.round(R), len: n * step, bank: 1 };
@@ -281,13 +282,13 @@ function bowed(L, amp, snake) {
 function lay(sol, r, o) {
   const P = [], pieces = [], n = sol.order.length; let x = 0, y = 0, h = 0, s = 0;
   const put = (k, d, piece) => { P.push({ x, y, h, k, s, piece }); const m = h + k * d / 2; x += Math.cos(m) * d; y += Math.sin(m) * d; h += k * d; s += d; };
-  const place = i => { const e = sol.bends[sol.order[i]].src; return e.plain ? 'city' : e.place === 'oval' ? 'oval' : 'country'; };
+  const place = i => { const e = sol.bends[sol.order[i]].src; return e.plain && !sol.field ? 'city' : e.place === 'oval' ? 'oval' : 'country'; };
   sol.order.forEach((id, i) => {
     const src = sol.at.get(i), L = sol.L[i], id0 = pieces.length, s0 = s, before = place((i + n - 1) % n), after = place(i);
-    const urban = (before === 'city') + (after === 'city'), motor = i > 0 && L > 240 && o.world !== 'country' && r() < [.4, .6, .12][urban];
+    const urban = (before === 'city') + (after === 'city'), motor = i > 0 && L > 240 && o.world !== 'country' && !sol.field && r() < [.4, .6, .12][urban];
     // Bow: up to 30 m sideways, on a radius that is still flat out and gets no kerbs.
     const snake = L > 200 && r() < .42 && !(i === 0 && o.world === 'street'), swing = i === 0 && o.world === 'street' && L < 900 && r() < .4, tight = swing ? 1 / 400 : i === 0 ? 1 / 900 : 1 / 430, amp = (r() < .5 ? -1 : 1) * (.45 + .55 * r()) * Math.min(swing ? 24 : i === 0 ? 13 : n === 2 ? 16 : o.world === 'street' ? 20 : 30, tight * L * L / (snake ? 62 : 19.8));
-    const q = bowed(L, L > 70 ? amp : 0, snake), c = Math.cos(h), z = Math.sin(h), x0 = x, y0 = y, m = q.length - 1;
+    const q = bowed(L, L > 70 ? (sol.bow ? Math.max(-sol.bow[i], Math.min(sol.bow[i], amp)) : amp) : 0, snake), c = Math.cos(h), z = Math.sin(h), x0 = x, y0 = y, m = q.length - 1;
     const W = q.map(([u, v]) => [x0 + c * u - z * v, y0 + z * u + c * v]), dir = W.slice(1).map((w, j) => Math.atan2(w[1] - W[j][1], w[0] - W[j][0])), turn = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
     for (let j = 0; j < m; j++) {
       const d = Math.hypot(W[j + 1][0] - W[j][0], W[j + 1][1] - W[j][1]), into = j ? turn(dir[j - 1], dir[j]) / 2 : turn(h, dir[0]), k = m === 1 ? 0 : (turn(dir[j ? j - 1 : 0], dir[Math.min(m - 1, j + 1)])) / (2 * d);
@@ -295,7 +296,7 @@ function lay(sol, r, o) {
     }
     [x, y] = W[m];
     const where = motor ? 'highway' : i === 0 ? (o.world === 'street' ? 'city' : 'country') : urban === 2 || (urban && r() < .5) ? 'city' : 'country', own = where === 'city' ? (i ? null : { name: 'Start/finish straight', plain: true, cat: 'street', origin: { name: 'City streets', country: '' }, len: L }) : src || null;
-    pieces.push({ type: 'straight', src: own, name: own ? own.name : motor ? 'Highway' : 'Link', s0, len: s - s0, start: i === 0, place: where });
+    pieces.push({ type: 'straight', src: own, name: own ? own.name : motor ? 'Highway' : sol.names?.[i] || 'Link', s0, len: s - s0, start: i === 0, place: where });
     const b = sol.bends[id];
     pieces.push({ type: 'bend', src: b.src, name: b.src.name, s0: s, len: b.dk.length * sol.step, ang: b.ang, place: after });
     for (const dk of b.dk) put(dk / sol.step, sol.step, pieces.length - 1);
@@ -418,25 +419,26 @@ export function generate(db, opts) {
   o.layout = o.layout || 'any';
   const r = rngFrom(`${o.seed}|${o.corners}|${[...o.cats].sort().join()}|${o.world}|${o.layout}`);
   o.style = o.world === 'street' ? 'street' : o.world === 'airport' ? 'airfield' : o.layout !== 'any' ? o.layout : ['tilke', 'classic', o.world === 'semi' ? 'street' : 'free', 'free'][Math.floor(r() * 4)];
-  const sea = rngFrom(`${o.seed}|bay`), bay = o.land === 'bay' || o.land === 'islands' ? o.land : o.land === 'any' && o.world !== 'airport' && sea() < .24 ? (sea() < .5 ? 'bay' : 'islands') : null;
+  const sea = rngFrom(`${o.seed}|bay`), bay = o.world === 'airport' ? null : o.land === 'bay' || o.land === 'islands' ? o.land : o.land === 'any' && o.world !== 'airport' && sea() < .24 ? (sea() < .5 ? 'bay' : 'islands') : null;
   for (let attempt = 1; attempt <= 400; attempt++) {
-    const eight = o.world !== 'airport' && o.corners > 8 && r() < .34 && !bay, chosen = o.corners < 5 ? chooseFew(db, r, o) : choosePieces(db, r, o, eight); if (!chosen) continue;
-    const sol = settle(db, r, chosen, o); if (!sol) continue;
+    const eight = o.world !== 'airport' && o.corners > 8 && r() < .34 && !bay, flying = o.world === 'airport' && o.corners > 2, chosen = flying ? null : o.corners < 5 ? chooseFew(db, r, o) : choosePieces(db, r, o, eight); if (!chosen && !flying) continue;
+    let sol = flying ? airfieldLap(db, r, o, attempt) : settle(db, r, chosen, o); if (!sol) continue; if (o.world === 'airport' && !flying) sol = airfieldAround(sol, r);
     const lap = lay(sol, r, o), check = inspect(lap.P, lap.length);
     if (lap.closure > .01 || check.crossings !== (eight ? 1 : 0) || check.gap < WIDTH + 3) continue;
     // Put sample 0 on the start/finish line, part-way down the grid straight.
     const line = lap.P.findIndex(p => p.s >= Math.min(lap.pieces[0].len * .62, Math.max(196, lap.pieces[0].len * .4))), off = lap.P[line].s, n = lap.P.length;
     const P = lap.P.map((_, i) => { const p = { ...lap.P[(i + line) % n] }; p.s = (p.s - off + lap.length) % lap.length; return p; });
-    let mx = 0, my = 0; for (const p of P) { mx += p.x / n; my += p.y / n; } for (const p of P) { p.x -= mx; p.y -= my; }
+    let mx = 0, my = 0; for (const p of P) { mx += p.x / n; my += p.y / n; } for (const p of P) { p.x -= mx; p.y -= my; } const airfield = sol.field ? shiftField(sol.field, mx, my) : null;
     // Elevation needs samples in lay-out order (piece 0 first); speeds need them in lap order.
     const laid = P.map((_, i) => P[(i - line + n) % n]), lapS = laid.map(p => p.s);
     laid.forEach(p => { p.s = (p.s + off) % lap.length; });
-    const land = elevate(laid, lap.pieces, lap.length, r, o.relief * (o.world === 'street' ? .55 : o.world === 'airport' ? .1 : 1), check.cross);
+    const land = elevate(laid, lap.pieces, lap.length, r, o.relief * (o.world === 'street' ? .55 : airfield ? 0 : 1), check.cross);
     for (const l of land.levels) for (const k of ['over', 'under']) l[k] = (l[k] - line + n) % n;
     laid.forEach((p, i) => { p.s = lapS[i]; });
     let water = null; if (bay) { water = strait(P, lap.length, lap.pieces, sea, bay, attempt < 60 ? 1 : 1.5) || (attempt > 160 ? strait(P, lap.length, lap.pieces, sea, bay === 'bay' ? 'islands' : 'bay', 1.6) : null); if (!water && (o.land !== 'any' || attempt < 90) && attempt < 330) continue; if (water) land.climb = Math.max(...P.map(p => p.z)) - Math.min(...P.map(p => p.z)); }
+    if (airfield) for (const p of P) p.bank = 0;       // runways and taxiways are laid level
     const sim = simulate(P, lap.length), pieces = lap.pieces.map((p, i) => ({ ...p, id: i, s0: (p.s0 - off + lap.length) % lap.length }));
-    return { ...o, name: o.world === 'airport' ? `${townName(r)} Airfield` : christen(r, pieces), points: P, pieces, length: lap.length, closure: lap.closure, turn: lap.turn, ...check, ...land, ...sim, strait: water, attempts: attempt };
+    return { ...o, name: o.world === 'airport' ? `${townName(r)} Airfield` : christen(r, pieces), points: P, pieces, length: lap.length, closure: lap.closure, turn: lap.turn, ...check, ...land, ...sim, strait: water, airfield, attempts: attempt };
   }
   return null;
 }
