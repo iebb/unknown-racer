@@ -16,7 +16,7 @@
 <div id="labels" aria-hidden="true"></div>
 <canvas id="draft" aria-hidden="true"></canvas>
 <div id="handles" role="group" aria-label="Corners to drag"></div>
-<div id="tip" class="bar" role="toolbar" aria-label="Edit route"><p id="tipText" role="status"></p><hr><button id="undo">Undo</button><button id="reset">Reset</button><button id="done">Done</button></div>
+<div id="tip" class="bar" role="toolbar" aria-label="Edit route"><p id="tipText" role="status"></p><hr><button id="drop" hidden>Remove</button><button id="undo">Undo</button><button id="reset">Reset</button><button id="done">Done</button></div>
 
 <aside id="panel">
   <header>
@@ -53,7 +53,7 @@
   <hr>
   <button id="names" class="lamp" aria-pressed="false">Names</button>
   <button id="route" class="lamp" aria-pressed="true" title="Colour the circuit on the map (H)">Highlight</button>
-  <button id="edit" class="lamp" aria-pressed="false" title="Drag corners to propose another route (E)">Edit route</button>
+  <button id="edit" class="lamp" aria-pressed="false" title="Move corners, change their curves or add new ones (E)">Edit route</button>
   <hr>
   <span id="sky" role="group" aria-label="Time of day"><button class="tab" data-time="day" aria-label="Day" title="Day"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.6v2.2M12 19.2v2.2M2.6 12h2.2M19.2 12h2.2M5.4 5.4l1.5 1.5M17.1 17.1l1.5 1.5M18.6 5.4l-1.5 1.5M6.9 17.1l-1.5 1.5"/></svg></button><button class="tab" data-time="night" aria-label="Night" title="Night"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.2A8.4 8.4 0 0 1 9.8 4a8.4 8.4 0 1 0 10.2 10.2z"/></svg></button></span>
 </div>

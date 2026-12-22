@@ -24,9 +24,9 @@ for (const corners of [2, 3, 4, 6, 8, 11, 14, 18, 24, 32, 41, 50]) for (let i = 
   const z = inspect(P, c.length); if (z.crossings !== c.crossings || z.crossings > 1 || z.gap < WIDTH + 3) fail(seed, JSON.stringify(z));
   // wherever two parts of the road come within a road's width on the map, one must be well above the other
   for (let i = 0; i < P.length; i += 2) for (let j = i + 1; j < P.length; j += 2) { const ds = P[j].s - P[i].s; if (Math.min(ds, c.length - ds) > 64 && Math.hypot(P[i].x - P[j].x, P[i].y - P[j].y) < WIDTH + 2 && Math.abs(P[i].z - P[j].z) < 7) { fail(seed, `levels ${Math.abs(P[i].z - P[j].z)}`); i = 1e9; break; } }
-  if (c.pieces.filter(p => p.type === 'bend').length !== corners) fail(seed, 'corner count');
+  if (c.pieces.filter(p => p.type === 'bend' && !p.src.own).length !== corners) fail(seed, 'corner count');
   if (P.some((p, j) => j && p.s <= P[j - 1].s) || P.some(p => !Number.isFinite(p.z + p.v))) fail(seed, 'samples');
-  if (o.cats && c.pieces.some(p => p.type === 'bend' && !p.src.plain && !o.cats.includes(p.src.cat))) fail(seed, 'source filter');
+  if (o.cats && c.pieces.some(p => p.type === 'bend' && !p.src.plain && !p.src.own && !o.cats.includes(p.src.cat))) fail(seed, 'source filter');
   { const f = c.pieces.filter(p => p.type === 'bend').map(p => !!p.src.plain), k = f.filter((v, i) => v !== f[(i + 1) % f.length]).length; if (k > 2 || (c.world === 'street' && !f.every(Boolean)) || (c.world === 'country' && f.some(Boolean))) if (c.world !== 'airport') fail(seed, `town in pieces ${k}`); }
   c.pieces.forEach(p => p.src && !p.src.plain && used.add(p.src.id)); len.push(c.length); lap.push(c.lap); at.push(c.attempts); grade.push(c.grade);
 }

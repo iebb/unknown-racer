@@ -1,7 +1,8 @@
 // Keeps the laps of the current generator for ever: copies generator.js, everything it imports and the corner database to
 // public/gen/<VERSION>/ and notes their fingerprints in test/versions.json. The page builds links of older versions with these copies.
 //   node tools/freeze.mjs
-// A version that visitors have already seen must not change. While a new version is still in the making, --again replaces its copy.
+// The laps of a version that visitors have already seen must not change. --again replaces the copy: while a new version is still in the making,
+// or when the generator has learned something links could not say before and every old lap is the same as ever (compare many of them first).
 import { readFileSync, writeFileSync, mkdirSync, existsSync, rmSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 const root = new URL('../public/', import.meta.url), read = f => readFileSync(new URL(f, root)), files = new Set(), todo = ['generator.js'];

@@ -22,7 +22,7 @@ Random closed-loop race circuits, stitched together from famous real corners and
 - Tyre grip, warmth and wear, gears, engine sound, smoke, skid marks and sparks, by day or by night
 - Racing line that uses the kerbs, braking assist in three strengths, auto-drive and automatic pit stops
 - A turning minimap with water, streets and hills in four sizes, and a sign for the next turn
-- Drag any corner on the map to propose another route: the road follows, the rest of the place stays, and the link remembers it
+- Edit the route on the map: drag any corner, pull its ring for a wider or tighter curve, or drag a plus off the road to add a corner. The road follows, the rest of the place stays, and the link remembers it
 - A chase view that follows the racing line round the lap; zoom, turn and move it like the map, double-click to go back behind the car
 - Every circuit has a link of its own, like [/street/12/monza](https://unknown.ieb.app/street/12/monza): the same seed and settings build the same one, in any browser and in every later version
 - Save circuits in your browser or to a file, start from presets, or drive the circuit of the day, the same for everybody

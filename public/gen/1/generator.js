@@ -9,7 +9,7 @@ import { christen, townName, streetName } from './names.js';
 import { Exact as Math, sq } from './exact.js';
 import { PLACES, anyNature, anyPlace, natureOf } from './settings.js';
 import { airfieldLap, airfieldAround, shiftField } from './airfield.js';
-import { reroute } from './reroute.js';
+import { reroute, middles } from './reroute.js';
 
 export const WIDTH = 15;                 // road width, metres
 /** Which laps this file makes. A link names its version, and the page builds links of older versions with the copies in gen/, so a link
@@ -295,7 +295,7 @@ function lay(sol, r, o, dice, replay) {
     const src = sol.at.get(i), L = sol.L[i], id0 = pieces.length, s0 = s, before = place((i + n - 1) % n), after = place(i);
     const urban = (before === 'city') + (after === 'city'), was = replay && dice[i], motor = was ? was.motor && L > 240 : i > 0 && L > 240 && o.world !== 'country' && !sol.field && r() < [.4, .6, .12][urban];
     // Bow: up to 30 m sideways, on a radius that is still flat out and gets no kerbs.
-    const snake = was ? was.snake && L > 200 : L > 200 && r() < .42 && !(i === 0 && o.world === 'street'), swing = was ? was.swing && L < 900 : i === 0 && o.world === 'street' && L < 900 && r() < .4, tight = swing ? 1 / 400 : i === 0 ? 1 / 900 : 1 / 430, side = was ? was.side : r() < .5 ? -1 : 1, much = was ? was.much : r(), amp = side * (.45 + .55 * much) * Math.min(swing ? 24 : i === 0 ? 13 : n === 2 ? 16 : o.world === 'street' ? 20 : 30, tight * L * L / (snake ? 62 : 19.8));
+    const snake = was ? was.snake && L > 200 : L > 200 && r() < .42 && !(i === 0 && o.world === 'street'), swing = was ? was.swing && L < 900 : i === 0 && o.world === 'street' && L < 900 && r() < .4, tight = swing ? 1 / 400 : i === 0 ? 1 / 900 : 1 / 430, side = was ? was.side : r() < .5 ? -1 : 1, much = was ? was.much : r(), amp = side * (.45 + .55 * much) * Math.min(swing ? 24 : i === 0 ? 13 : (sol.base || n) === 2 ? 16 : o.world === 'street' ? 20 : 30, tight * L * L / (snake ? 62 : 19.8));
     const q = bowed(L, L > 70 ? (sol.bow ? Math.max(-sol.bow[i], Math.min(sol.bow[i], amp)) : amp) : 0, snake), c = Math.cos(h), z = Math.sin(h), x0 = x, y0 = y, m = q.length - 1;
     const W = q.map(([u, v]) => [x0 + c * u - z * v, y0 + z * u + c * v]), dir = W.slice(1).map((w, j) => Math.atan2(w[1] - W[j][1], w[0] - W[j][0])), turn = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
     for (let j = 0; j < m; j++) {
@@ -307,7 +307,7 @@ function lay(sol, r, o, dice, replay) {
     const where = motor ? 'highway' : i === 0 ? (o.world === 'street' ? 'city' : 'country') : urban === 2 || coin ? 'city' : 'country', own = where === 'city' ? (i ? null : { name: 'Start/finish straight', plain: true, cat: 'street', origin: { name: 'City streets', country: '' }, len: L }) : src || null;
     pieces.push({ type: 'straight', src: own, name: own ? own.name : motor ? 'Highway' : sol.names?.[i] || 'Link', s0, len: s - s0, start: i === 0, place: where });
     const b = sol.bends[id];
-    pieces.push({ type: 'bend', src: b.src, name: b.src.name, s0: s, len: b.dk.length * sol.step, ang: b.ang, place: after });
+    pieces.push({ type: 'bend', src: b.src, name: b.src.name, s0: s, len: b.dk.length * sol.step, ang: b.ang, place: after, ...(sol.keys && { key: sol.keys[i] }) });
     for (const dk of b.dk) put(dk / sol.step, sol.step, pieces.length - 1);
   });
   return { P, pieces, length: s, closure: Math.hypot(x - from.x, y - from.y), turn: h - from.h };
@@ -370,9 +370,9 @@ function camber(P, pieces) {
  * Heights after a corner has moved. The hills stay, and so does every piece of road that did not move; the new stretch follows the ground
  * between its two ends and is graded where that would be too steep, or it is 'steep' and cannot be built. A crossover that moved is lifted again.
  */
-function regrade(P, pieces, length, home, cross) {
+function regrade(P, pieces, length, home, cross, like = k => k) {
   const n = P.length, H = home.points, m = H.length, j0 = H.findIndex((p, i) => i && p.piece === 0 && H[i - 1].piece !== 0), split = (at, k) => { const l = Array.from({ length: pieces.length }, () => []); for (let i = 0; i < k; i++) { const p = at(i); l[p.piece].push(p); } return l; }, A = split(i => H[(i + j0) % m], m), B = split(i => P[i], n), near = (p, q) => Math.abs(p.x - q.x) + Math.abs(p.y - q.y) < .05;
-  const held = new Uint8Array(n); let i = 0, kept = 0; pieces.forEach((_, k) => { const a = A[k], b = B[k], same = a.length === b.length && b.length && near(a[0], b[0]) && near(a.at(-1), b.at(-1)); b.forEach((p, j) => { if (same) { p.z = a[j].z; held[i] = 1; kept++; } i++; }); }); if (kept < n) {
+  const held = new Uint8Array(n); let i = 0, kept = 0; pieces.forEach((_, k) => { const a = A[like(k)] || [], b = B[k], same = a.length === b.length && b.length && near(a[0], b[0]) && near(a.at(-1), b.at(-1)); b.forEach((p, j) => { if (same) { p.z = a[j].z; held[i] = 1; kept++; } i++; }); }); if (kept < n) {
     const off = i => (kept ? P[i].z - home.base(P[i].x, P[i].y) : 0); let i0 = held.indexOf(1); if (!kept) for (const p of P) p.z = Math.max(.2, home.base(p.x, p.y)); else for (let u = 1; u <= n;) { const i = (i0 + u) % n; if (held[i]) { u++; continue; } let k = 0; while (!held[(i + k) % n]) k++;
       const a = (i + n - 1) % n, b = (i + k) % n, da = off(a), db = off(b); for (let j = 0; j < k; j++) { const p = P[(i + j) % n], t = (j + 1) / (k + 1); p.z = Math.max(.2, home.base(p.x, p.y) + da + (db - da) * t * t * (3 - 2 * t)); } u += k; }
     const step = i => (i === n - 1 ? length : P[i + 1].s) - P[i].s; for (let q = 0; q < 30; q++) { const z = P.map(p => p.z); for (let i = 0; i < n; i++) if (!held[i]) P[i].z = (z[(i + n - 1) % n] + 2 * z[i] + z[(i + 1) % n]) / 4; }
@@ -437,13 +437,13 @@ export { townName, streetName };
 const startLine = lap => lap.P.findIndex(p => p.s >= Math.min(lap.pieces[0].len * .62, Math.max(196, lap.pieces[0].len * .4)));
 const middle = lap => { const n = lap.P.length, line = startLine(lap); let x = 0, y = 0; for (let i = 0; i < n; i++) { const p = lap.P[(i + line) % n]; x += p.x / n; y += p.y / n; } return [x, y]; };
 /** From a road on the drawing board to a circuit: the line, heights, water, banking and a lap time. wet finds the water crossings; null when there is no place for them. */
-function dress(lap, check, [mx, my], r, heights, airfield, wet, first = null) {
+function dress(lap, check, [mx, my], r, heights, airfield, wet, first = null, like) {
   const line = startLine(lap), off = lap.P[line].s, n = lap.P.length;
   const P = lap.P.map((_, i) => { const p = { ...lap.P[(i + line) % n] }; p.s = (p.s - off + lap.length) % lap.length; p.x -= mx; p.y -= my; return p; });
   // Elevation needs samples in lay-out order (piece 0 first); speeds need them in lap order.
   const laid = P.map((_, i) => P[(i - line + n) % n]), lapS = laid.map(p => p.s);
   laid.forEach(p => { p.s = (p.s + off) % lap.length; });
-  const land = first ? regrade(laid, lap.pieces, lap.length, first, check.cross) : elevate(laid, lap.pieces, lap.length, r, heights, check.cross); if (land === 'steep') return land;
+  const land = first ? regrade(laid, lap.pieces, lap.length, first, check.cross, like) : elevate(laid, lap.pieces, lap.length, r, heights, check.cross); if (land === 'steep') return land;
   for (const l of land.levels) for (const k of ['over', 'under']) l[k] = (l[k] - line + n) % n;
   laid.forEach((p, i) => { p.s = lapS[i]; });
   let water = null; if (wet) { water = wet(P, lap.length, lap.pieces); if (!water) return null; if (water === 'dry') water = null; else land.climb = Math.max(...P.map(p => p.z)) - Math.min(...P.map(p => p.z)); }
@@ -460,21 +460,24 @@ function crowd(P, length, less = null) {
 }
 
 /**
- * The same circuit with corners dragged somewhere else: see reroute.js for moves. Everything that chance decided the first time stays decided, so
- * the rest of the lap, the hills and the bridges stay where they are. Returns a circuit, or { error, at } with the number of the corner in the way.
+ * The same circuit with corners dragged somewhere else, made wider or tighter, or added: see reroute.js for moves. Everything that chance decided the first time stays decided, so
+ * the rest of the lap, the hills and the bridges stay where they are. Returns a circuit, or { error, at } with the corner in the way, as moves name it.
  */
 export function alter(base, moves) {
-  const { sol, dice, tape, mid, heights, home, crossings, crowd: before } = base.plan, q = reroute(sol, moves); if (q.error || q.sol === sol) return q.error ? q : home;
-  if (sol.names) q.sol.names = sol.names.map((v, i) => (Math.abs(q.sol.L[i] - sol.L[i]) < .01 ? v : undefined));           // it left the runway it was named after
-  const lap = lay(q.sol, null, home, dice, true), check = inspect(lap.P, lap.length), P = lap.P, corner = i => Math.floor(P[i].piece / 2) + 1, wrong = (error, i) => ({ error, at: corner(i) });
+  const { sol, dice, tape, mid, heights, home, crossings, crowd: before } = base.plan, q = reroute(sol, moves, i => home.pieces[2 * i].place === 'city' || home.pieces[2 * i].place === 'highway' && [i, i + sol.order.length - 1].every(k => sol.bends[sol.order[k % sol.order.length]].src.plain)); if (q.error || q.sol === sol) return q.error ? q : home;
+  const { keys, was } = q.sol; if (sol.names) q.sol.names = (keys ? q.sol.names : sol.names).map((v, i) => (Math.abs(q.sol.L[i] - sol.L[was ? was[i].straight : i]) < .01 ? v : undefined));           // it left the runway it was named after
+  const lap = lay(q.sol, null, home, was ? was.map(w => (w.split ? { ...dice[w.straight], snake: false, swing: false, much: dice[w.straight].much * .5 } : dice[w.straight])) : dice, true), check = inspect(lap.P, lap.length), P = lap.P, corner = i => { const k = Math.floor(P[i].piece / 2); return keys ? keys[k] : k + 1; }, wrong = (error, i) => ({ error, at: corner(i) });
   if (lap.closure > .01) return { error: 'tight', at: moves[0][0] };
   if (check.crossings !== crossings) return wrong('cross', check.cross[0]?.[0] || 0);
   const near = check.cross.map(l => l.map(i => P[i].s)), arc = (a, b) => Math.min(Math.abs(a - b), lap.length - Math.abs(a - b)), room = crowd(P, lap.length, (i, j) => near.some(([a, b]) => arc(P[i].s, a) < 130 && arc(P[j].s, b) < 130 || arc(P[i].s, b) < 130 && arc(P[j].s, a) < 130));
   if (check.gap < WIDTH + 3 || room.gap < Math.min(ROOM, before) - .5) return wrong('near', room.at < 0 ? 0 : room.at);
   const old = home.strait && { ...home.strait, runs: home.strait.runs.map(({ i, k }, j) => { const at = f => { const p = home.points[(i + f) % home.points.length]; return [p.x, p.y]; }; return { a: at(0), b: at(k), kind: home.strait.kinds[j] }; }) };
-  let turn = 0; const done = dress(lap, check, mid, () => tape[turn++ % tape.length], heights, home.airfield, old && ((P, L, pieces) => { const r = rngFrom(`${home.seed}|bay|moved`), go = (ease, keep) => strait(P, L, pieces, r, old.mode, ease, old.W, { ...old, keep }); return go(1.6, true) || go(1, false) || go(1.6, false); }), home.strait ? null : home); if (done === 'steep') return { error: 'steep', at: moves[moves.length - 1][0] };
+  let turn = 0; const done = dress(lap, check, mid, () => tape[turn++ % tape.length], heights, home.airfield, old && ((P, L, pieces) => { const r = rngFrom(`${home.seed}|bay|moved`), go = (ease, keep) => strait(P, L, pieces, r, old.mode, ease, old.W, { ...old, keep }); return go(1.6, true) || go(1, false) || go(1.6, false); }), home.strait ? null : home, was && (k => (k % 2 ? 2 * was[k >> 1].bend + 1 : was[k >> 1].split ? -1 : 2 * was[k >> 1].straight))); if (done === 'steep') return { error: 'steep', at: moves[moves.length - 1][0] };
   if (!done) return { error: 'water', at: moves[moves.length - 1][0] }; const c = { ...home, ...done, moved: moves }; return Object.defineProperty(c, 'plan', { value: base.plan });
 }
+
+/** Where on the map the middle of the straight after corner k was before anybody changed anything: an added corner is so far from there. */
+export function anchor(c, k) { const { sol, mid } = c.plan, [x, y] = middles(sol)[k - 1]; return [x - mid[0], y - mid[1]]; }
 
 /** Generate a circuit. Same seed and options always give the same lap. moves: corners that somebody dragged elsewhere, see alter(). */
 export function generate(db, opts) {

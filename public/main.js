@@ -2,7 +2,7 @@ import { NIGHT, nightify } from './night.js';
 import * as THREE from 'three';
 import { OrbitControls } from './vendor/OrbitControls.js';
 import { idealLap, createChase, createLook } from './chase.js';
-import { prepare, generate, alter, VERSION } from './generator.js';
+import { prepare, generate, alter, anchor, VERSION } from './generator.js';
 import { find, address, write, typed, suits, moves } from './link.js';
 import { createEditor } from './edit.js';
 import { createLibrary, openLibrary } from './library.js';
@@ -109,14 +109,14 @@ function adopt(o) { Object.assign(S, o); $('world').value = S.world; terrains();
 const readUrl = () => adopt(find(location.pathname, location.search)), link = () => address(S);
 /** The generator that made the laps of this version: today's, or the copy that was kept of an older one. */
 const makers = new Map(); function maker(v) {
-  if (v === VERSION) return { generate, alter, db }; if (!makers.has(v)) makers.set(v, (async () => { const [m, res] = await Promise.all([import(`./gen/${v}/generator.js`), fetch(`gen/${v}/corners.json`)]); if (!res.ok) throw new Error('missing'); return { generate: m.generate, alter: m.alter, db: m.prepare(await res.json()) }; })()); return makers.get(v);
+  if (v === VERSION) return { generate, alter, anchor, db }; if (!makers.has(v)) makers.set(v, (async () => { const [m, res] = await Promise.all([import(`./gen/${v}/generator.js`), fetch(`gen/${v}/corners.json`)]); if (!res.ok) throw new Error('missing'); return { generate: m.generate, alter: m.alter, anchor: m.anchor, db: m.prepare(await res.json()) }; })()); return makers.get(v);
 }
 
 let turn = 0, made = null; function make(push) {
   const mine = ++turn, done = () => { $('new').disabled = false; $('new').textContent = 'New circuit'; }; $('new').disabled = true; $('new').textContent = 'Building…'; if (!S.seed) { S.seed = newSeed(); S.v = VERSION; S.move = ''; } $('seed').value = S.seed;
   setTimeout(async () => {
     let from; try { from = await maker(S.v); } catch { makers.delete(S.v); if (mine !== turn) return; done(); const word = S.v > VERSION ? 'This circuit was made by a newer version of this page. Reload to get it.' : 'This older circuit did not load. Reload to try again.'; if (made) adopt(made); $('name').textContent = word; return; } if (mine !== turn) return;
-    alterBy = from.alter; const list = moves(S.move), near = list.length && made && C?.plan && write({ ...made, time: 'any', move: '' }) === write({ ...S, time: 'any', move: '' }) ? from.alter(C, list) : null;      // only a corner has moved: the search for the lap can be skipped
+    laws = from; const list = moves(S.move), near = list.length && made && C?.plan && write({ ...made, time: 'any', move: '' }) === write({ ...S, time: 'any', move: '' }) ? from.alter(C, list) : null;      // only a corner has moved: the search for the lap can be skipped
     const c = near && !near.error ? near : from.generate(from.db, { seed: S.seed, corners: S.corners, world: S.world, land: S.land, moves: list }); done(); if (c && !c.moved) S.move = '';
     if (!c) { $('name').textContent = 'No closed lap found. Try another seed.'; return; }
     if (push !== null) history[push ? 'pushState' : 'replaceState'](null, '', link());
@@ -154,10 +154,10 @@ function select(id, move = true) {
     const hot = Array.from({ length: j - i + 1 }, (_, k) => pts[(i + k) % n]).map(q => `${q[0]},${-q[1]}`).join(' ');
     svg = `<svg viewBox="${a - m} ${b - m} ${w + 2 * m} ${h + 2 * m}" role="img" aria-label="Where it sits on ${esc(o.name)}" fill="none" stroke-linejoin="round" stroke-linecap="round"><polygon points="${path}" stroke="#aebbb5" stroke-width="2.5" vector-effect="non-scaling-stroke"/><polyline points="${hot}" stroke="var(--${e.cat})" stroke-width="6" vector-effect="non-scaling-stroke"/></svg>`;
   }
-  const rows = p.type === 'bend' ? [['Turns', turnText(p)], ['Tightest radius', `${e.rmin} m`]] : [];
+  const rows = p.type === 'bend' ? [['Turns', turnText(p)], ['Tightest radius', `${C.moved ? Math.round(1 / Math.max(1e-4, ...C.points.filter(q => q.piece === id).map(q => Math.abs(q.k)))) : e.rmin} m`]] : [];
   rows.push(['Length', `${Math.round(p.len)} m`]); if (e.bank) rows.push(['Banking', `${e.bank}°`]); if (e.dz) rows.push([e.dz > 0 ? 'Climbs' : 'Drops', `${Math.abs(e.dz)} m`]);
   const vs = C.points.filter(q => q.piece === id).map(q => q.v * 3.6); rows.push([p.type === 'bend' ? 'Slowest here' : 'Fastest here', `${Math.round(p.type === 'bend' ? Math.min(...vs) : Math.max(...vs))} km/h`]);
-  card.innerHTML = `<button class="x" aria-label="Close">×</button><h2>${esc(e.name)}</h2><p>${esc(o.name)}${o.name.includes(o.country) ? '' : `, ${esc(o.country)}`}</p>${svg}<dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl><p class="src">${e.plain ? 'An ordinary junction on the city\'s own streets.' : e.src === 'modelled' ? (e.cat === 'game' ? 'Fictional. Modelled by hand, approximate.' : 'Modelled by hand, approximate.') : 'Shape traced from map data.'}</p>`;
+  card.innerHTML = `<button class="x" aria-label="Close">×</button><h2>${esc(e.name)}</h2><p>${esc(o.name)}${o.name.includes(o.country) ? '' : `, ${esc(o.country)}`}</p>${svg}<dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl><p class="src">${e.plain ? 'An ordinary junction on the city\'s own streets.' : e.own ? '' : e.src === 'modelled' ? (e.cat === 'game' ? 'Fictional. Modelled by hand, approximate.' : 'Modelled by hand, approximate.') : 'Shape traced from map data.'}</p>`;
   card.querySelector('.x').onclick = () => select(-1);
   if (move && S.view !== 'chase') { const own = C.points.filter(q => q.piece === id), m = own[own.length >> 1], t = onRoad(m, 0), out = camera.position.clone().sub(controls.target); out.setLength(Math.max(230, p.len * 1.7)); if (S.view === 'orbit') out.y = Math.max(out.y, out.length() * .5); goTo({ pos: t.clone().add(out), target: t }); }
 }
@@ -217,9 +217,9 @@ function placeLabels(chase) {
   }
 }
 
-// ---------------------------------------------------------------- dragging corners
-let alterBy = alter; const editor = createEditor({ camera, canvas, area: clearArea, circuit: () => C, alter: (c, m) => alterBy(c, m), state: () => S.move, busy: () => $('new').disabled, apply: text => { S.move = text; make(true); } });
-async function edit(on = !editor.on) { if (on && !C) return; if (on) { alterBy = (await maker(S.v)).alter; if (S.view === 'chase') setView('top'); fly = null; controls.autoRotate = false; select(-1); } const was = editor.on; editor.toggle(on); $('edit').setAttribute('aria-pressed', on); if (narrow.matches && was !== on && S.view !== 'drive') { resize(); goTo(homeView(S.view === 'top'), 0); } }
+// ---------------------------------------------------------------- editing the route
+let laws = { alter, anchor }; const editor = createEditor({ camera, canvas, area: clearArea, circuit: () => C, alter: (c, m) => laws.alter(c, m), anchor: (c, k) => laws.anchor(c, k), state: () => S.move, busy: () => $('new').disabled, apply: text => { S.move = text; make(true); } });
+async function edit(on = !editor.on) { if (on && !C) return; if (on) { laws = await maker(S.v); if (S.view === 'chase') setView('top'); fly = null; controls.autoRotate = false; select(-1); } const was = editor.on; editor.toggle(on); $('edit').setAttribute('aria-pressed', on); if (narrow.matches && was !== on && S.view !== 'drive') { resize(); goTo(homeView(S.view === 'top'), 0); } }
 $('edit').onclick = () => edit(); $('done').onclick = () => edit(false);
 
 // ---------------------------------------------------------------- controls
