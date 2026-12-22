@@ -2,13 +2,15 @@
 
 Random closed-loop race circuits, stitched together from famous real corners and straights, plus a few legends from racing games. Look at them in 3D, then drive them.
 
-**Play: https://unknown.ieb.app**
+**Play: https://unknown-racer.pages.dev**
 
-- Nearly 2,000 corners and straights to draw from, always joined into a lap that closes
-- Street, semi-street, countryside and old-airfield circuits; rivers, coasts, bays, islands and mountains
+- Nearly 2,000 corners and straights to draw from, always joined into a lap that closes, with 2 corners (two hairpins, like AVUS) to 50
+- Street, semi-street and countryside circuits; rivers, coasts, bays, islands and mountains
+- Old airfields: runways, perimeter road and hangars come first, the lap is laid out on them, as at Silverstone
 - Cities with one connected street network, traffic, freeways, trains, ferries, a business district and a waterfront
 - Day and night races
-- Racing line, braking assist, auto-drive and automatic pit stops
+- Racing line that uses the kerbs, braking assist, auto-drive and automatic pit stops
+- A turning minimap with water, streets and hills, and a sign for the next turn
 - Every circuit has a link: the seed in the address rebuilds the same one
 
 ## Driving

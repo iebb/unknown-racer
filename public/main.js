@@ -1,8 +1,10 @@
 import { NIGHT, nightify } from './night.js';
 import * as THREE from 'three';
 import { OrbitControls } from './vendor/OrbitControls.js';
-import { prepare, generate } from './generator.js';
-import { buildWorld, signpost } from './world.js';
+import { prepare, generate, CORNERS } from './generator.js';
+import { buildWorld } from './world.js';
+import { createMinimap } from './minimap.js';
+import { figures, turnArrow } from './figures.js';
 import { createDrive, autopilot, pitCrew } from './drive.js';
 import { brakeAssist } from './line.js';
 import { buildCar } from './props.js';
@@ -73,7 +75,7 @@ const newSeed = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), b =>
 function readUrl() {
   const q = new URLSearchParams(location.search), n = parseInt(q.get('corners'), 10);
   for (const k of ['world', 'land', 'time']) { const v = q.get(k), el = $(k); S[k] = [...el.options].some(o => o.value === v) ? v : el.options[0].value; el.value = S[k]; }
-  S.seed = (q.get('seed') || '').slice(0, 40); S.corners = n >= 8 && n <= 24 ? n : 14; $('count').value = S.corners; $('countOut').value = S.corners;
+  S.seed = (q.get('seed') || '').slice(0, 40); S.corners = n >= CORNERS[0] && n <= CORNERS[1] ? n : 14; $('count').value = S.corners; $('countOut').value = S.corners;
 }
 const link = () => { const q = new URLSearchParams({ seed: S.seed, corners: S.corners }); if (S.world !== 'mixed') q.set('world', S.world); if (S.land !== 'any') q.set('land', S.land); if (S.time !== 'any') q.set('time', S.time); return `${location.pathname}?${q}`; };
 
@@ -148,6 +150,7 @@ function settleCar(i, x, y, h, lift = 0, lean = 0) {
   const pitch = Math.atan(up); car.position.set(x, z, -y); car.rotation.set(Math.atan(tilt * Math.cos(pitch)) + lean, h, pitch, 'YZX'); return pitch;
 }
 globalThis.gp = { camera, controls, get circuit() { return C; }, look(x, y, z, back = 160, up = 90, turn = 0) { fly = null; controls.autoRotate = false; controls.target.set(x, z, -y); camera.position.set(x + Math.cos(turn) * back, z + up, -y + Math.sin(turn) * back); } };      // for poking around from the console
+globalThis.gp.scene = scene;
 const eye = new THREE.Vector3(), look = new THREE.Vector3(), v3 = new THREE.Vector3(); let last = performance.now(), snap = true, slow = 0;
 function frame(now) {
   requestAnimationFrame(frame); const dt = Math.min(.1, (now - last) / 1000); last = now; if (!C) return; const low = S.view === 'chase' || S.view === 'drive', D0 = low ? 0 : camera.position.distanceTo(controls.target), ground = low || S.view === 'orbit' && D0 < 1100 && camera.position.y - controls.target.y < D0 * .66; sky.visible = model.userData.far.visible = model.userData.fine.visible = ground; for (const m of model.userData.route) m.visible = aids.route && D0 > 420; scene.fog.near = low ? 500 : ground ? 900 : 1e5; scene.fog.far = low ? 3200 : ground ? 3700 : 2e5; if (S.playing || S.view === 'drive') model.userData.drive(dt); aimSun(low);
@@ -166,7 +169,7 @@ function frame(now) {
     controls.update(dt); const D = camera.position.distanceTo(controls.target); camera.near = Math.max(4, D * .12); camera.far = D * 5 + 4000; camera.updateProjectionMatrix(); const d = camera.position.distanceTo(car.position); beacon.position.copy(car.position).y += 1; beacon.scale.setScalar(d * .0062); beacon.visible = d > 170;
   }
   if (p.piece !== S.piece) { S.piece = p.piece; for (const li of $('order').children) li.setAttribute('aria-current', li.dataset.ids.split(',').includes(String(p.piece))); }
-  $('speed').textContent = Math.round(p.v * 3.6); $('clock').textContent = mmss(S.t); if (document.activeElement !== $('scrub') || S.playing) $('scrub').value = p.s / C.length * 1000; drawHead(p.s);
+  figures($('speed'), Math.round(p.v * 3.6)); figures($('clock'), mmss(S.t)); if (document.activeElement !== $('scrub') || S.playing) $('scrub').value = p.s / C.length * 1000; drawHead(p.s);
   $('mini').hidden = !chase || !$('card').hidden; if (chase) drawMini(p); showLine(chase ? { i: p.i, v: p.v } : null);
   placeLabels(chase); renderer.render(scene, camera);
 }
@@ -228,7 +231,7 @@ function showLine(at) {
 const bestKey = () => `randomgp:${link()}`;
 function enter() {
   if (!C) return; select(-1); setView('orbit'); S.view = 'drive'; fly = null; controls.enabled = false; controls.autoRotate = false; drive = createDrive(C); drive.car.best = +store.get(bestKey()) || 0; keys.clear(); pads.clear();
-  document.body.classList.add('driving'); $('race').hidden = false; $('mini').hidden = false; $('rGoal').textContent = mmss(C.lap * 1.07); beacon.visible = false; snap = true; setAuto(false, false); race.pit = null; $('box').setAttribute('aria-pressed', false); race.helped = false; race.acc = 0; race.go = performance.now() + 2600; race.say = 0; for (const l of labels) l.el.style.visibility = 'hidden';
+  document.body.classList.add('driving'); $('race').hidden = false; $('mini').hidden = false; figures($('rGoal'), mmss(C.lap * 1.07)); race.next = null; beacon.visible = false; snap = true; setAuto(false, false); race.pit = null; $('box').setAttribute('aria-pressed', false); race.helped = false; race.acc = 0; race.go = performance.now() + 2600; race.say = 0; for (const l of labels) l.el.style.visibility = 'hidden';
   camera.fov = 66; camera.near = .3; camera.far = 9000; camera.clearViewOffset(); camera.updateProjectionMatrix(); document.activeElement?.blur(); tell('');
 }
 function leave() { showAids(false); $('mini').hidden = true; showLine(null); document.body.classList.remove('driving'); $('race').hidden = true; car.rotation.set(0, 0, 0); hush(); setView('orbit'); }
@@ -255,13 +258,12 @@ function driveFrame(dt) {
   if (snap) { race.h = d.h; } race.h += Math.atan2(Math.sin(d.h - race.h), Math.cos(d.h - race.h)) * k(7); e.set(d.x - Math.cos(race.h) * back, e.y, -(d.y - Math.sin(race.h) * back)); eye.set(e.x, eye.y + (e.y - eye.y) * k(8), e.z); if (snap) eye.y = e.y;
   if (p.wl || p.wr) { const c0 = -(eye.x - p.x) * Math.sin(p.h) + (-eye.z - p.y) * Math.cos(p.h), hi = p.wl ? p.wl - .5 : 99, lo = p.wr ? .5 - p.wr : -99, m = Math.max(lo, Math.min(hi, c0)) - c0; if (Math.abs(p.k) < 1 / 90) { eye.x -= Math.sin(p.h) * m; eye.z -= Math.cos(p.h) * m; } }
   const shake = d.hit * .16; camera.position.set(eye.x + (Math.random() - .5) * shake, eye.y + (Math.random() - .5) * shake, eye.z); look.set(d.x + Math.cos(d.h) * 9, y + 1.3 + Math.sin(sl) * 9, -(d.y + Math.sin(d.h) * 9)); camera.lookAt(look); camera.rotateZ(d.bank * .45 * Math.cos(rel)); const fov = 64 + d.v * .16; if (Math.abs(camera.fov - fov) > .1) { camera.fov += (fov - camera.fov) * k(4); camera.updateProjectionMatrix(); } snap = false;
-  $('rTime').textContent = d.started ? mmss(d.time) : '0:00.0'; $('rBest').textContent = d.best ? mmss(d.best) : 'none'; $('rSpeed').textContent = Math.round(Math.abs(d.v) * 3.6); const g = d.v < -.2 ? 'R' : d.v < 1 ? 'N' : Math.min(8, 1 + Math.floor(d.v / 11)); $('gear').textContent = g;
+  figures($('rTime'), d.started ? mmss(d.time) : '0:00.0'); figures($('rBest'), d.best ? mmss(d.best) : 'none'); figures($('rSpeed'), Math.round(Math.abs(d.v) * 3.6)); const g = d.v < -.2 ? 'R' : d.v < 1 ? 'N' : Math.min(8, 1 + Math.floor(d.v / 11)); figures($('gear'), g);
   // corner ahead, with a warning when the entry speed is too high to make it
-  let i = d.i, q = C.pieces[p.piece], hop = 0; const here = p.piece; while (hop++ < C.points.length && (C.points[i].piece === here || C.pieces[C.points[i].piece].type !== 'bend')) i = (i + 1) % C.points.length; q = C.pieces[C.points[i].piece]; const gap = ((C.points[i].s - p.s) + C.length) % C.length, soon = C.points[(d.i + 2) % C.points.length].v;
-  // in town the board reads like a road sign: where the streets lead, not what the next corner is
-  const city = C.scenery.city, sign = city && p.place === 'city' && !d.pit ? Math.floor(d.i / 14) : -1; $('next').classList.toggle('sign', sign >= 0);
-  if (sign >= 0) { const key = `sign${sign}`; if (key !== race.text) { race.text = key; const q = C.points[sign * 14]; $('next').innerHTML = signpost(city, q.x, q.y, q.h).map(o => `<span>${{ ahead: '\u2191', left: '\u2190', right: '\u2192' }[o.way]}</span><span>${esc(o.name)}</span><em>${o.dist}</em>`).join(''); } $('next').classList.toggle('slow', d.v > soon * 1.06 && d.v > 12); return finish(d, I); }
-  const text = d.pit ? 'Pit lane|Limited to 80 km/h' : `${q.name}|${turnText(q)}, ${Math.round(gap / 10) * 10} m`; if (text !== race.text) { race.text = text; const [a, b] = text.split('|'); $('next').innerHTML = `${esc(a)}<small>${b}</small>`; } $('next').classList.toggle('slow', d.v > soon * 1.06 && d.v > 12); finish(d, I);
+  let i = d.i, q = C.pieces[p.piece], hop = 0; const here = p.piece; while (hop++ < C.points.length && (C.points[i].piece === here || C.pieces[C.points[i].piece].type !== 'bend')) i = (i + 1) % C.points.length; q = C.pieces[C.points[i].piece]; const along = p.s + (d.x - p.x) * Math.cos(p.h) + (d.y - p.y) * Math.sin(p.h), left = (C.points[i].s - along + C.length * 2) % C.length, gap = left > C.length - 40 ? 0 : left, soon = C.points[(d.i + 2) % C.points.length].v;
+  const key = d.pit ? 'pit' : q.id; if (key !== race.next) { race.next = key; $('next').innerHTML = d.pit ? '<em class="limit">80</em><span>Pit lane</span>' : `${turnArrow(q.ang, q.src.chicane ? Math.sign(C.points[i].k || q.src.dk?.find(v => v) || 1) : 0)}<b></b><small></small>`; if (!d.pit) figures($('next').querySelector('small'), q.src.chicane ? '' : `${Math.round(Math.abs(q.ang) * 57.2958)}°`); }
+  if (!d.pit) figures($('next').querySelector('b'), `${Math.round(gap)}m`);
+  $('next').classList.toggle('slow', d.v > soon * 1.06 && d.v > 12); finish(d, I);
 }
 function finish(d, I) {
   drawMini(d); showLine(d.v < -.5 ? null : { i: d.i, v: d.v }); hum(d, I);
@@ -274,10 +276,10 @@ function event(e, was) {
 /** Map around the car: the car stays in the centre pointing up, the circuit turns beneath it, and speed widens the view. */
 function drawMini(car) {
   const el = $('mini'), g = race.g ||= el.getContext('2d'), W = 300, s = .82 - Math.min(80, Math.abs(car.v)) * .0045;       // canvas pixels per metre
-  if (race.of !== C) { race.of = C; const P = C.points;
+  if (race.of !== C) { race.of = C; race.land = createMinimap(C); const P = C.points;
     const trace = keep => { const q = new Path2D(); let on = false; for (let i = 0; i <= P.length; i++) { const p = P[i % P.length]; if (!keep(p)) { on = false; continue; } q[on ? 'lineTo' : 'moveTo'](p.x, -p.y); on = true; } return q; };
     race.path = trace(() => true); race.dark = trace(p => p.tunnel); race.pits = new Path2D(); P.filter(p => p.pit).sort((u, v) => u.pit.u - v.pit.u).forEach((p, i) => race.pits[i ? 'lineTo' : 'moveTo'](p.x - Math.sin(p.h) * p.pit.off * 1.6, -(p.y + Math.cos(p.h) * p.pit.off * 1.6))); }
-  g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, W, W); g.translate(W / 2, W / 2); g.rotate(car.h - Math.PI / 2); g.scale(s, s); g.translate(-car.x, car.y); g.lineJoin = g.lineCap = 'round';
+  g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, W, W); g.translate(W / 2, W / 2); g.rotate(car.h - Math.PI / 2); g.scale(s, s); g.translate(-car.x, car.y); race.land.draw(g, car.x, car.y, W * .72 / s); g.lineJoin = g.lineCap = 'round';
   const line = (q, w, c, dash = []) => { g.setLineDash(dash.map(v => v / s)); g.lineWidth = w / s; g.strokeStyle = c; g.stroke(q); };
   line(race.pits, 6, '#8fa098'); line(race.path, 18, '#fff'); line(race.path, 12, '#14211d'); line(race.dark, 12, '#8fa098', [1, 18]);
   const p = C.points[0], m = new Path2D(), nx = Math.sin(p.h) * 13 / s, ny = Math.cos(p.h) * 13 / s; m.moveTo(p.x - nx, -(p.y + ny)); m.lineTo(p.x + nx, -(p.y - ny)); line(m, 6, '#e23a0f');
