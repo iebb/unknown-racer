@@ -14,6 +14,8 @@ import * as THREE from 'three';
 import { buildCar, merge } from './props.js';
 import { nightify } from './night.js';
 import { groundAt, onRoad } from './scene.js';
+import { pose as jacked } from './pitwork.js';
+import { wingless } from './wear.js';
 
 const MAX = 24, NEAR = 48, CELL = 64, SHEET = 1024, RED = 0xd92f0a, WHITE = 0xf6f6f2, YELLOW = 0xffc93c, tint = new THREE.Color(), UP = new THREE.Vector3(0, 1, 0);
 const B = (x, y, z) => new THREE.BoxGeometry(x, y, z), lying = (a, b, h, n) => new THREE.CylinderGeometry(a, b, h, n).rotateZ(-Math.PI / 2), dull = hex => { tint.setHex(hex); return tint.r * .3 + tint.g * .59 + tint.b * .11 > .3 ? '#14211d' : '#ffffff'; };
@@ -49,7 +51,7 @@ export function stand(c, out, i, x, y, h, lift = 0) {
 export function createRivals(scene) {
   const model = buildCar(), group = new THREE.Group(), wheels = model.userData.wheels, pose = new THREE.Object3D(), part = new THREE.Object3D(), m4 = new THREE.Matrix4(), q4 = new THREE.Quaternion(), p3 = new THREE.Vector3(), s3 = new THREE.Vector3(), state = new WeakMap(), me = { list: [], tags: true, group };
   const own = new Map(), inst = (geo, mat, count, extra = []) => { const g = new THREE.InstancedMesh(geo, mat, count); g.count = 0; g.frustumCulled = false; for (const [name, size] of extra) geo.setAttribute(name, new THREE.InstancedBufferAttribute(new Float32Array(count * size), size)); g.instanceMatrix.setUsage(THREE.DynamicDrawUsage); group.add(g); return g; };
-  const dress = mat => { mat.onBeforeCompile = s => { s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float mask; attribute vec3 cA, cB, cC;').replace('#include <color_vertex>', '#include <color_vertex>\nif (mask > .5) vColor.rgb = mask < 1.5 ? cA : mask < 2.5 ? cB : cC;'); }; mat.customProgramCacheKey = () => 'livery'; return mat; }, look = [['cA', 3], ['cB', 3], ['cC', 3]];
+  const dress = mat => { mat.onBeforeCompile = s => { s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float mask, bare; attribute vec3 cA, cB, cC;').replace('#include <begin_vertex>', '#include <begin_vertex>\nif (bare > .5 && position.x > 2.32 && abs(position.z) > .13) transformed = vec3(2.32, .24, 0.);').replace('#include <color_vertex>', '#include <color_vertex>\nif (mask > .5) vColor.rgb = mask < 1.5 ? cA : mask < 2.5 ? cB : cC;'); }; mat.customProgramCacheKey = () => 'livery'; return mat; }, look = [['cA', 3], ['cB', 3], ['cC', 3], ['bare', 1]];
   const paint = dress(new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: .34, metalness: .05, clearcoat: .7, clearcoatRoughness: .18 })), plain = dress(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .5 }));
   const body = inst(masked(model.children[0].geometry), paint, MAX, look), far = inst(masked(farKit()), plain, MAX, look), front = inst(wheels[0].geometry, wheels[0].material, MAX * 2), rear = inst(wheels[2].geometry, wheels[2].material, MAX * 2);
   const shadow = model.children.find(o => o.material?.isMeshBasicMaterial), shade = inst(shadow.geometry, shadow.material, MAX);
@@ -74,14 +76,14 @@ export function createRivals(scene) {
   me.update = (c, dt, camera) => {
     if (!group.visible) return; let a = 0, b = 0, t = 0, k = 0, g = 0;
     for (const q of me.list) {
-      if (q.self || q.away || !own.has(q) || !Number.isInteger(q.i)) continue; let st = state.get(q); if (!st) state.set(q, st = { spin: 0, lit: 0 }); st.spin = (st.spin - (q.v || 0) * dt / .36 * (1 - .9 * (q.lock || 0))) % (Math.PI * 200); st.lit = Math.max(q.brake > .05 ? 1 : 0, st.lit - dt * 9);
-      stand(c, pose, q.i, q.x, q.y, q.h + (q.yaw || 0), q.kerb ? Math.sin(q.progress * 2.3) * .018 * q.kerb : 0); pose.updateMatrix(); const d = pose.position.distanceTo(camera.position), look2 = q.look || { a: 0x6b7a74, b: WHITE, c: YELLOW }, on = d < NEAR ? body : far, i = d < NEAR ? a++ : b++, row = own.get(q);
-      on.setMatrixAt(i, pose.matrix); for (const [name, hex] of [['cA', look2.a], ['cB', look2.b], ['cC', look2.c ?? YELLOW]]) { tint.setHex(hex); on.geometry.attributes[name].setXYZ(i, tint.r, tint.g, tint.b); }
+      if (q.self || q.away || q.kind || !own.has(q) || !Number.isInteger(q.i)) continue; let st = state.get(q); if (!st) state.set(q, st = { spin: 0, lit: 0 }); st.spin = (st.spin - (q.v || 0) * dt / .36 * (1 - .9 * (q.lock || 0))) % (Math.PI * 200); st.lit = Math.max(q.brake > .05 ? 1 : 0, st.lit - dt * 9);
+      const up = jacked(q.work); stand(c, pose, q.i, q.x, q.y, q.h + (q.yaw || 0), up ? up.lift : q.kerb ? Math.sin(q.progress * 2.3) * .018 * q.kerb : 0); pose.updateMatrix(); const d = pose.position.distanceTo(camera.position), look2 = q.look || { a: 0x6b7a74, b: WHITE, c: YELLOW }, on = d < NEAR ? body : far, i = d < NEAR ? a++ : b++, row = own.get(q);
+      on.setMatrixAt(i, pose.matrix); for (const [name, hex] of [['cA', look2.a], ['cB', look2.b], ['cC', look2.c ?? YELLOW]]) { tint.setHex(hex); on.geometry.attributes[name].setXYZ(i, tint.r, tint.g, tint.b); } on.geometry.attributes.bare.setX(i, wingless(q) ? 1 : 0);
       shade.setMatrixAt(k, pose.matrix); lamp.setMatrixAt(k, pose.matrix); lamp.setColorAt(k, tint.setHex(st.lit > .3 ? LIT : DIM)); k++; if (st.lit > .3 && d < 400) glow.setMatrixAt(g++, pose.matrix);
-      if (on === body) { decal.setMatrixAt(i, pose.matrix); decal.geometry.attributes.row.setX(i, row); for (let w = 0; w < 4; w++) { part.position.set(w < 2 ? 1.85 : -1.72, .36, (w % 2 ? -1 : 1) * (w < 2 ? .84 : .81)); part.rotation.set(0, w < 2 ? (q.steer || 0) * .28 : 0, st.spin, 'YXZ'); part.updateMatrix(); (w < 2 ? front : rear).setMatrixAt(i * 2 + w % 2, m4.multiplyMatrices(pose.matrix, part.matrix)); } }
+      if (on === body) { decal.setMatrixAt(i, pose.matrix); decal.geometry.attributes.row.setX(i, row); for (let w = 0; w < 4; w++) { part.position.set(w < 2 ? 1.85 : -1.72, .36, (w % 2 ? -1 : 1) * (w < 2 ? .84 : .81)); part.rotation.set(0, w < 2 ? (q.steer || 0) * .28 : 0, st.spin, 'YXZ'); part.scale.setScalar(up?.off[w] || q.torn === w ? 0 : 1); part.updateMatrix(); part.scale.setScalar(1); (w < 2 ? front : rear).setMatrixAt(i * 2 + w % 2, m4.multiplyMatrices(pose.matrix, part.matrix)); } }
       if (me.tags && d > 14 && d < 100) { const s = Math.max(.32, d * .0125) * (d > 80 ? (100 - d) / 20 : 1); tag.setMatrixAt(t, m4.compose(p3.copy(pose.position).addScaledVector(UP, 1.55 + s * .7), q4.copy(camera.quaternion), s3.setScalar(s))); tag.geometry.attributes.row.setX(t++, row); }
     }
-    for (const [mesh, count] of [[body, a], [far, b], [front, a * 2], [rear, a * 2], [decal, a], [shade, k], [lamp, k], [glow, g], [tag, t]]) { mesh.count = count; mesh.instanceMatrix.needsUpdate = true; for (const name of ['cA', 'cB', 'cC', 'row']) if (mesh.geometry.attributes[name]) mesh.geometry.attributes[name].needsUpdate = true; } lamp.instanceColor.needsUpdate = true;
+    for (const [mesh, count] of [[body, a], [far, b], [front, a * 2], [rear, a * 2], [decal, a], [shade, k], [lamp, k], [glow, g], [tag, t]]) { mesh.count = count; mesh.instanceMatrix.needsUpdate = true; for (const name of ['cA', 'cB', 'cC', 'bare', 'row']) if (mesh.geometry.attributes[name]) mesh.geometry.attributes[name].needsUpdate = true; } lamp.instanceColor.needsUpdate = true;
   };
   return me;
 }

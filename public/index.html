@@ -56,13 +56,14 @@
 <section id="race" hidden aria-label="Driving">
   <div class="top"><div class="times"><p id="rank" hidden><b id="rPos">1</b><span id="rOf"></span><i id="rLap"></i></p><b id="rTime">0:00.0</b><dl><dt>Best</dt><dd id="rBest">none</dd><dt id="rGoalName">Target</dt><dd id="rGoal"></dd></dl></div></div>
   <ol id="tower" hidden aria-label="Order"></ol>
-  <div id="ahead"><div id="next"></div><p id="delta" hidden></p><div id="lights" hidden aria-label="Start lights"><i></i><i></i><i></i><i></i><i></i></div></div><p id="say" role="status"></p>
-  <dl id="gaps" hidden><dt>Ahead</dt><dd id="gAheadName"></dd><dd id="gAhead"></dd><dt>Behind</dt><dd id="gBehindName"></dd><dd id="gBehind"></dd></dl>
-  <div class="dash"><div id="revs" aria-hidden="true"></div><div class="figures"><b id="rSpeed">0</b><span>km/h</span><i id="gear">N</i></div><div class="state"><span id="tyres"></span><span id="extra"></span></div></div>
+  <div id="ahead"><div id="next"></div><p id="flag" hidden></p><p id="delta" hidden></p><div id="lights" hidden aria-label="Start lights"><i></i><i></i><i></i><i></i><i></i></div></div><p id="say" role="status"></p>
+  <div class="corner"><dl id="gaps" hidden><dt>Ahead</dt><dd id="gAheadName"></dd><dd id="gAhead"></dd><dt>Behind</dt><dd id="gBehindName"></dd><dd id="gBehind"></dd></dl>
+  <div class="dash"><div id="revs" aria-hidden="true"></div><div class="figures"><b id="rSpeed">0</b><span>km/h</span><i id="gear">N</i></div><div id="wheels"></div><div class="state"><span id="tyres"></span><span id="extra"></span></div></div></div>
   <div class="exit"><button id="auto" aria-pressed="false">Auto-drive</button><button id="box" aria-pressed="false">Pit stop</button><button id="cam" class="icon" aria-label="Change the camera" title="Change the camera (C)"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M3 7.5h4l1.6-2.5h6.8L17 7.5h4V19H3z"/><circle cx="12" cy="13" r="3.4"/></svg></button><button id="again" class="icon" aria-label="Restart" title="Restart"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12a7.2 7.2 0 1 0 2.3-5.3L4.6 9.2M4.6 4.4v4.8h4.8"/></svg></button><button id="sound" aria-pressed="false">Sound on</button><button id="cog" aria-label="Driving settings" aria-expanded="false" aria-controls="aids"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M10.2 2.5h3.6l.6 2.8 1.9 1.1 2.7-.9 1.8 3.1-2.1 1.9v2.9l2.1 1.9-1.8 3.1-2.7-.9-1.9 1.1-.6 2.9h-3.6l-.6-2.9-1.9-1.1-2.7.9-1.8-3.1 2.1-1.9v-2.9L3.2 8.6 5 5.5l2.7.9 1.9-1.1z"/></svg></button><button id="quit">Exit</button></div>
   <div class="keys" id="aids" hidden>
     <label>Racing line <select id="aid-line"><option value="full">Full</option><option value="corners">Braking only</option><option value="off">Off</option></select></label>
-    <label>Braking assist <select id="aid-brake"><option value="on">On</option><option value="off">Off</option></select></label>
+    <label>Braking assist <select id="aid-brake"><option value="off">Off</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
+    <label>Damage <select id="aid-damage"><option value="off">None</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="severe">Severe</option></select></label>
     <label>Stability help <select id="aid-help"><option value="on">On</option><option value="off">Off</option></select></label>
     <label>Camera <select id="aid-cam"><option value="chase">Behind the car</option><option value="onboard">On board</option><option value="nose">Nose</option></select></label>
     <label>Ghost car <select id="aid-ghost"><option value="on">On</option><option value="off">Off</option></select></label>
@@ -78,6 +79,8 @@
       <label class="range">Opponents <input id="m-rivals" type="range" min="3" max="19"><output id="m-rivalsOut"></output></label>
       <div class="levels" role="group" aria-label="Difficulty"><button data-level="easy">Easy</button><button data-level="normal">Normal</button><button data-level="hard">Hard</button><button data-level="legend">Legend</button></div>
       <label class="pick">Start from <select id="m-slot"><option value="back">The back of the grid</option><option value="middle">The middle</option><option value="front">Pole position</option></select></label>
+      <label class="pick">Pit stops <select id="m-stops"><option value="auto">Automatic</option><option value="0">None needed</option><option value="1">1, compulsory</option><option value="2">2, compulsory</option><option value="3">3, compulsory</option></select></label>
+      <label class="pick">Incidents <select id="m-trouble"><option value="on">Breakdowns and safety car</option><option value="off">None</option></select></label>
     </div>
     <p id="m-note"></p>
     <div class="row"><button id="go" class="hot">Start</button><button id="m-exit">Exit</button></div>

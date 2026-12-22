@@ -10,10 +10,13 @@ Random closed-loop race circuits, stitched together from famous real corners and
 - Road width as on the real thing: 8 to 15 m from street to street, 10 to 12 m on a classic circuit, and the full 45 m of concrete down an airfield's runway
 - Old airfields: runways, perimeter road and hangars come first, the lap is laid out on them, as at Silverstone
 - Cities with one connected street network, traffic, freeways, trains, ferries, a business district and a waterfront
-- Races against up to 19 computer drivers at four levels, with starting lights, pit stops, slipstream and a result table
+- Races against up to 19 computer drivers at four levels, with starting lights, slipstream and a result table
+- Pit stops with a crew of 17 that changes all four wheels; a race can ask for one, two or three of them
+- Breakdowns and crashes bring out yellow flags, a virtual safety car or the real one, and passing behind it costs 5 seconds
 - Time trial against the ghost of your own best lap
+- A tyre display that shows wear, warmth and damage part by part, with damage from none to severe, where a big crash ends the race
 - Tyre grip, warmth and wear, gears, engine sound, smoke, skid marks and sparks, by day or by night
-- Racing line that uses the kerbs, braking assist, auto-drive and automatic pit stops
+- Racing line that uses the kerbs, braking assist in three strengths, auto-drive and automatic pit stops
 - A turning minimap with water, streets and hills, and a sign for the next turn
 - Every circuit has a link: the seed in the address rebuilds the same one, in any browser
 - Export to Assetto Corsa, rFactor, F1 Challenge, TORCS, Speed Dreams or glTF
