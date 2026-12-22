@@ -8,9 +8,11 @@
 // dust on the tyres), damage; sand is true in a gravel trap, hard when a car off the road is on old runway concrete. Tyres: heat (1 is ideal) and wear 0..1. tow and dirty, also 0..1,
 // come from the cars ahead: traffic.js sets them. use is how fast the tyres wear (1 normal), grip the cornering grip now over
 // that of a clean car on fresh tyres, help the stability help 0..1. tyres, temps, bent and harm: see wear.js. bay is the place in
-// front of the garage the crew gets ready for, work 0..1 how far it is with the tyres (null when it is not at work): see pitwork.js.
+// front of the garage the crew gets ready for, work 0..1 how far it is with the tyres (null when it is not at work), extra the share of that
+// time that goes into repairs, nose whether it gets a new one: see pitcrew.js. owe: seconds of penalty still open, race.js sets it; serve: those
+// left to stand for in the box before anybody may touch the car.
 import { PIT } from './world.js';
-import { fresh, mended, dent, repair, rub } from './wear.js';
+import { fresh, mended, dent, repair, newNose, rub } from './wear.js';
 
 const G = 9.81, HALF = 1.05, LIMIT = 80 / 3.6, TOP = [16, 25, 35, 46, 57, 69, 81, 99];      // top speed of each gear, m/s
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), clamp = (a, lo, hi) => Math.max(lo, Math.min(hi, a));
@@ -28,7 +30,7 @@ export function createDrive(c) {
   function place(i, progress) {
     const p = P[i]; Object.assign(car, calm, { x: p.x, y: p.y, z: p.z, h: p.h, i, lat: 0, bank: p.bank, progress });
   }
-  const anew = () => Object.assign(car, fresh(), mended(), { started: false, time: 0, lap: 0, last: 0, valid: true, event: '', dirt: 0, hit: 0, tow: 0, dirty: 0, parked: false, bay: null, work: null, gear: 1, rpm: .2, gas: 0, brake: 0 });
+  const anew = () => Object.assign(car, fresh(), mended(), { started: false, time: 0, lap: 0, last: 0, valid: true, event: '', dirt: 0, hit: 0, tow: 0, dirty: 0, parked: false, bay: null, work: null, serve: 0, owe: 0, gear: 1, rpm: .2, gas: 0, brake: 0 });
   function restart() { const i = n - 4; place(i, P[i].s - L); anew(); }
   /** Stand in a painted grid box, 0 is pole. */
   function grid(k) { const g = gridSlot(c, k); place(g.i, g.progress); anew(); Object.assign(car, { x: g.x, y: g.y, lat: g.lat }); }
@@ -147,27 +149,36 @@ export function autopilot(c, car, line = true) {
   return q;
 }
 
-/** Automatic pit stop, `hold` seconds long, longer when a wing is bent. Traffic keeps to the wall side of the lane, stops are made on the garage side. Call it any time: it takes the wheel shortly before the pit entry, stops in the box, and lets go after the exit. */
+/** The boxes of a pit lane in driving order. */
+const boxesOf = c => c.points.filter(p => p.pit?.box).sort((a, b) => a.pit.u - b.pit.u), IN = 2.5;
+/** The place in front of a garage where a car stands: where its middle comes to rest and which way it points, the side the garage is on, how far off its front is, and
+ * where along the car the garage doors are. where: which box along the lane, 0..1. */
+export function bayAt(c, where = .5) {
+  const boxes = boxesOf(c), k = Math.min(boxes.length - 1, Math.floor(boxes.length * where)), box = boxes[k]; if (!box) return null; const side = Math.sign(box.pit.off) * (box.pit.island ? -1 : 1), mid = box.pit.off + side * IN, back = .1;
+  return { i: c.points.indexOf(box), x: box.x - Math.sin(box.h) * mid - Math.cos(box.h) * back, y: box.y + Math.cos(box.h) * mid - Math.sin(box.h) * back, h: box.h, side, door: (box.pit.island ? PIT.half + 1.4 : Math.abs(box.pit.back) - Math.abs(box.pit.off)) - IN, doors: boxes.filter((b, j) => j % 3 === 0 && Math.abs(j - k) < 4).flatMap(b => [-3, 3].map(d => b.pit.u - box.pit.u + d)) };
+}
+
+/** Automatic pit stop, `hold` seconds long, longer when a wing is bent. An open penalty is served first, before anybody touches the car. Traffic keeps to the wall side of the lane, stops are made on the garage side. Call it any time: it takes the wheel shortly before the pit entry, stops in the box, and lets go after the exit. */
 export function pitCrew(c, hold = 2.6, where = .5) {      // where: which box along the lane, 0..1
-  const P = c.points, n = P.length, L = c.length, lane = P.filter(p => p.pit).sort((a, b) => a.pit.u - b.pit.u), boxes = lane.filter(p => p.pit.box); if (!boxes.length) return null;
+  const P = c.points, n = P.length, L = c.length, lane = P.filter(p => p.pit).sort((a, b) => a.pit.u - b.pit.u), boxes = boxesOf(c); if (!boxes.length) return null;
   const slow = car => { let t = 99; for (let j = 0; j < 16; j++) { const q = P[(car.i + j) % n].pit; if (q) t = Math.min(t, Math.sqrt(q.v * q.v + 2 * 7 * Math.max(0, j * 4 - 4))); } return t; };       // corners in the lane itself
-  const entry = lane[0].s, box = boxes[Math.min(boxes.length - 1, Math.floor(boxes.length * where))], side = Math.sign(box.pit.off), ahead = (s, car) => ((s - car.s) % L + L) % L, me = { state: 'called', wait: 0, box, stood: 0 }, inner = side * (box.pit.island ? -1 : 1), IN = 2.5, FAST = -1.6;
-  const mid = box.pit.off + inner * IN, bay = hold > 0 ? { i: P.indexOf(box), x: box.x - Math.sin(box.h) * mid, y: box.y + Math.cos(box.h) * mid, h: box.h, side: inner, door: (box.pit.island ? PIT.half + 1.4 : Math.abs(box.pit.back) - Math.abs(box.pit.off)) - IN } : null, homes = lane.filter(p => p.pit.home), u0 = homes[0].pit.u, u1 = homes.at(-1).pit.u;
+  const entry = lane[0].s, box = boxes[Math.min(boxes.length - 1, Math.floor(boxes.length * where))], side = Math.sign(box.pit.off), ahead = (s, car) => ((s - car.s) % L + L) % L, me = { state: 'called', wait: 0, box, stood: 0 }, inner = side * (box.pit.island ? -1 : 1), FAST = -1.6;
+  const bay = hold > 0 ? bayAt(c, where) : null, homes = lane.filter(p => p.pit.home), u0 = homes[0].pit.u, u1 = homes.at(-1).pit.u;
   me.step = (car, dt) => {
     const p = P[car.i], at = { s: p.s + (car.x - p.x) * Math.cos(p.h) + (car.y - p.y) * Math.sin(p.h) }, toEntry = ahead(entry, at), toBox = ahead(box.s, at), top = 21.5;
-    if (me.state === 'called') { if (car.pit && toBox < L / 2) me.state = 'in'; else if (toEntry < 60 + Math.max(0, car.v * car.v - top * top) / 24) me.state = 'in'; else return null; }
+    if (me.state === 'called') { if (car.pit && toBox < L / 2) me.state = 'in'; else if (toEntry < 60 + Math.max(0, car.v * car.v - top * top) / 24) me.state = 'in'; else { if (bay && toEntry < 340) car.bay = bay; return null; } }      // the crew comes out in good time, also where the box is right behind the entry
     const stall = q => { const d = ((q.s - box.s) % L + L * 1.5) % L - L / 2, w = !hold ? 0 : me.state === 'out' ? (d < -4 ? 0 : Math.max(0, 1 - Math.max(0, d - 4) / 11)) : Math.max(0, 1 - Math.max(0, Math.abs(d) - 5) / 16), thru = FAST * clamp(Math.min(q.pit.u - u0, u1 - q.pit.u) / 16, 0, 1); me.over = inner * (thru + (IN - thru) * w); return me.over; };
-    me.aim ??= car.lat; const e5 = P[(car.i + 5) % n].e, wide = e5 > 10, near = side * Math.max(Math.min(3.7, e5 - 1.6), e5 - 4.3); if (p.pit) me.aim = near; else { let bend = 0; for (let j = 0; j < 14; j++) bend = Math.max(bend, Math.abs(P[(car.i + j) % n].k)); me.aim += clamp((bend > 1 / 400 ? clamp(P[(car.i + 5) % n].line, -2.5, 2.5) : near) - me.aim, wide ? -8 * dt : -4 * dt, wide ? 8 * dt : 4 * dt); }      // over to the pit side in good time, but not in the middle of a bend
+    me.aim ??= car.lat; const e5 = Math.min(p.e, P[(car.i + 5) % n].e), wide = e5 > 10, near = side * Math.max(Math.min(3.7, e5 - 1.6), e5 - 4.3); if (p.pit) me.aim = near; else { let bend = 0; for (let j = 0; j < 14; j++) bend = Math.max(bend, Math.abs(P[(car.i + j) % n].k)); me.aim += clamp((bend > 1 / 400 ? clamp(P[(car.i + 5) % n].line, -2.5, 2.5) : near) - me.aim, wide ? -8 * dt : -4 * dt, wide ? 8 * dt : 4 * dt); }      // over to the pit side in good time, but not in the middle of a bend
     const I = autopilot(c, car, q => (q.pit ? q.pit.off + (q.pit.home ? stall(q) : 0) : me.aim));
     const hold2 = t => { if (car.v > t) { I.gas = 0; I.brake = Math.max(I.brake, Math.min(1, (car.v - t) / 3)); } else if (car.v > t - .6) I.gas = Math.min(I.gas, .25); };
     if (me.state !== 'called' && p.pit) hold2(slow(car));
     if (me.state === 'in') {
       hold2(toEntry < L / 2 && !p.pit ? Math.sqrt(top * top + 2 * 13 * Math.max(0, toEntry - 8)) : top);
-      if (toBox < L / 2 && p.pit) { hold2(Math.sqrt(2 * 5 * Math.max(0, toBox - .2)) + .35); if (toBox < .9 && car.v < 3 || toBox < .3) { me.state = 'stop'; me.wait = me.hold = hold && hold + repair(car); car.parked = true; } }
+      if (toBox < L / 2 && p.pit) { hold2(Math.sqrt(2 * 5 * Math.max(0, toBox - .2)) + .35); if (toBox < .9 && car.v < 3 || toBox < .3) { me.state = 'stop'; const more = hold && repair(car); me.wait = me.hold = hold + more; Object.assign(car, { parked: true, serve: hold ? car.owe || 0 : 0, extra: more / (me.hold || 1), nose: more > 0 && newNose(car) }); } }
       else if (toBox > L / 2 && car.pit) me.state = 'out';                                    // called too late for the box: drive through
     }
-    if (me.state === 'stop') { if (car.v > .05) return { steer: 0, gas: 0, brake: .45 }; car.v = 0; me.wait -= dt; me.stood += dt; if (bay && !car.work) Object.assign(bay, { x: car.x, y: car.y, h: car.h }); car.work = me.hold ? Math.min(1, Math.max(.001, 1 - me.wait / me.hold)) : null; if (me.wait > 0 || me.busy?.()) return { steer: 0, gas: 0, brake: 0 }; me.state = 'out'; me.slow = true; car.parked = false; car.work = null; Object.assign(car, fresh(), mended(), { dirt: 0 }); }      // new tyres, new nose; me.busy may hold the car while another goes by
-    car.bay = me.state === 'out' ? null : bay;
+    if (me.state === 'stop') { if (car.v > .05) return { steer: 0, gas: 0, brake: .45 }; car.v = 0; me.stood += dt; if (bay && !car.work) Object.assign(bay, { x: car.x, y: car.y, h: car.h }); if (car.serve > 0) { car.serve = Math.max(0, car.serve - dt); return { steer: 0, gas: 0, brake: 0 }; } me.wait -= dt; car.work = me.hold ? Math.min(1, Math.max(.001, 1 - me.wait / me.hold)) : null; if (me.wait > 0 || me.busy?.()) return { steer: 0, gas: 0, brake: 0 }; me.state = 'out'; me.slow = true; Object.assign(car, fresh(), mended(), { dirt: 0, parked: false, work: null, nose: false }); }      // new tyres, new nose; me.busy may hold the car while another goes by
+    if (bay) car.bay = me.state === 'out' ? null : bay;      // whoever only drives through leaves the crew of a real stop alone
     if (me.state === 'out') { if (!p.pit) { me.state = 'done'; return null; } if (me.slow && toBox < L - 6 && toBox > L / 2) me.slow = false; if (p.pit.home) hold2(me.slow ? 6 : 22); }      // out of the box at a walk, round whoever stands in the next one
     return I;
   };

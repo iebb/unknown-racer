@@ -27,3 +27,5 @@ export function dent(car, amount, ahead, left) {
 }
 /** Seconds the crew needs on top for a new nose. */
 export const repair = car => (car.damage > .2 ? 1.4 + 2 * car.damage : 0);
+/** Does the crew swap the nose, or is the damage somewhere else? */
+export const newNose = car => repair(car) > 0 && (wingless(car) || !!car.bent && Math.max(car.bent[0], car.bent[1]) > .1);

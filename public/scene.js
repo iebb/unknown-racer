@@ -318,7 +318,8 @@ export function buildCircuit(c) {
   many(garageKit(), vary, bays, (m, p, i) => put(m, i, onRoad(p, ps * face(p)), p.h + inward)); many(new THREE.BoxGeometry(11.6, .7, .25), flat({}), bays, (m, p, i) => { put(m, i, onRoad(p, ps * (face(p) + .1 * step2), 4.2), p.h); m.setColorAt(i, tmp.setHex(teams[Math.floor(i / 2) % 10])); }, false);
   many(pitPerchKit(), vary, bays.filter((p, i) => i % 2 === 0), (m, p, i) => put(m, i, onRoad(p, ps * (isle ? p.pit.b + 1.2 : p.pit.w + 1.1)), p.h + (ps > 0 ? Math.PI : 0)));
   many(new THREE.PlaneGeometry(4.6, 2.2).rotateX(-Math.PI / 2), flat({}), bays, (m, p, i) => { put(m, i, onRoad(p, ps * (away(p) + 2.5 * step2), .15), p.h); m.setColorAt(i, tmp.setHex(teams[Math.floor(i / 2) % 10])); }, false);
-  const crew = bays.flatMap((p, i) => [0, 1, 2, 3].map(k => ({ p, a: -3.5 + k * 2.1 + r(), o: face(p) - (.5 + r() * 1.6) * step2, t: teams[Math.floor(i / 2) % 10] })));
+  // people by the pit wall; the space in front of the garages belongs to the crews (pitwork.js)
+  const crew = bays.flatMap((p, i) => [0, 1, 2, 3].map(k => ({ p, a: -5.4 + k * 2.1 + (k > 1 ? 3.4 : 0) + r(), o: (isle ? p.pit.b : p.pit.w) + .65 + r() * .9, t: teams[Math.floor(i / 2) % 10] })));
   many(personKit(), vary, crew, (m, q, i) => { const v = onRoad(q.p, ps * q.o, .1); v.x += Math.cos(q.p.h) * q.a; v.z -= Math.sin(q.p.h) * q.a; put(m, i, v, r() * 6, 1.25, 1.35, 1.25); m.setColorAt(i, tmp.setHex(q.t)); });
   const last = bays.at(-1); if (last) { const p = P[(last.i + 4) % n]; if (p.pit?.home) { const m = new THREE.Mesh(towerKit(), vary); m.position.copy(onRoad(p, ps * face(p))); m.rotation.y = p.h + inward; m.castShadow = m.receiveShadow = true; group.add(m); } }
   buildPaddock({ P, w, r, many, put, onRoad, flat, vary, ribbon, tone: undefined, paved: flat({ color: 0x8d918f }), concrete, mesh, teams, tmp, PIT });

@@ -51,7 +51,7 @@ export function createControl(c, race, { seed = '', trouble = true } = {}) {
 
   // passing under yellow: only the player can do it, the others know better
   let owed = new Map(), was = new Map(), fast = 0;
-  const charge = (why, short = why) => { const q = race.me; q.penalty += SHOVE; if (!q.why.toLowerCase().includes(why.toLowerCase())) q.why = q.why ? `${q.why}, ${why.toLowerCase()}` : why; tell('fine', { who: q, why: short }); };
+  const charge = (why, short = why) => { race.fine(race.me, SHOVE, why); tell('fine', { who: race.me, why: short, s: SHOVE }); };
   function watch(dt) {
     const mine = race.me; if (!mine || !running(mine) || me.phase === 'green' || me.phase === 'yellow') { owed.clear(); was.clear(); fast = 0; return; } const car = mine.car; me.fast = false;
     if (me.phase === 'vsc') { me.fast = car.v > 34 && car.v > me.limit(car) * 1.3 && me.since > 5; fast += me.fast ? dt : 0; if (fast > 6) { fast = 0; charge('Too fast under yellow', 'Too fast'); } }
