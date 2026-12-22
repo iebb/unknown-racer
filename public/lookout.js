@@ -51,7 +51,7 @@ export async function survey(renderer, model, c) {
  *  net(a, b) and rail(a, b) tell whether one of them is in the way between two points. */
 export function fences(c) {
   const cell = 1.5, nets = new Map(), rails = new Map(), key = (x, y) => Math.floor(x / cell) * 131072 + Math.floor(y / cell), raise = (map, k, z) => map.set(k, Math.max(map.get(k) ?? -1e9, z)), P = c.points, n = P.length; for (let i = 0; i < n; i++) for (const s of [1, -1]) {
-    const p = P[i], q = P[(i + 1) % n], a = s > 0 ? p.wl : p.wr, b = s > 0 ? q.wl : q.wr; if (!a || !b || p.tunnel) continue; const net = !p.bridge && (p.place === 'oval' || p.place === 'city' || p.piece === 0);
+    const p = P[i], q = P[(i + 1) % n], lane = o => o.pit && !o.pit.home && Math.sign(o.pit.off) === s ? o.pit.b : 0, pit = lane(p) && lane(q), a = pit ? lane(p) : s > 0 ? p.wl : p.wr, b = pit ? lane(q) : s > 0 ? q.wl : q.wr; if (!a || !b || p.tunnel) continue; const net = pit || !p.bridge && (p.place === 'oval' || p.place === 'city' || p.piece === 0);      // the lane to the pits has its own
     for (let f = 0; f < 1; f += .2) { const o = s * (a + (b - a) * f + .25), x = p.x + (q.x - p.x) * f, y = p.y + (q.y - p.y) * f, k = key(x - Math.sin(p.h) * o, y + Math.cos(p.h) * o); raise(rails, k, p.z + 1.15); if (net) raise(nets, k, p.z + 4.6); } }
   const through = map => (ax, ay, az, bx, by, bz) => { const d = Math.hypot(bx - ax, by - ay), m = Math.ceil(d / .7); for (let k = 1; k < m; k++) { const f = k / m, z = map.get(key(ax + (bx - ax) * f, ay + (by - ay) * f)); if (z !== undefined && z > az + (bz - az) * f) return true; } return false; }; return { net: through(nets), rail: through(rails) };
 }

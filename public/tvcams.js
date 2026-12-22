@@ -19,7 +19,7 @@ export function findPlaces(c, look) {
   const spot = (p, o) => [p.x - Math.sin(p.h) * o, p.y + Math.cos(p.h) * o];
   P.forEach((p, i) => {
     if (p.tunnel || i % 2) return; for (const s of [1, -1]) {
-      const wall = (s > 0 ? p.wl : p.wr) || (p.pit ? p.pit.edge : p.e + 6), net = (s > 0 ? p.wl : p.wr) > 0 && !p.bridge && (p.place === 'oval' || p.place === 'city' || p.piece === 0);      // a fence of four and a half metres stands on the wall
+      const wall = (s > 0 ? p.wl : p.wr) || (p.pit ? p.pit.edge : p.e + 6), net = p.pit && Math.sign(p.pit.off) === s ? !p.pit.home : (s > 0 ? p.wl : p.wr) > 0 && !p.bridge && (p.place === 'oval' || p.place === 'city' || p.piece === 0);      // a fence of four and a half metres stands on the wall
       // masts: one as close as there is room, one further back; a flat roof does as well
       if (i % 6 === 0) for (const [outs, ups] of [[[2.4, 4, 6, 9], net ? [6.6, 7.6] : i % 12 ? [3.6, 6] : [6, 3.6]], [[14, 19, 26, 36], [7, 10]]]) for (const out of outs) {
         const [x, y] = spot(p, s * (wall + out)); if (!look.inside(x, y, 12) || !beside(x, y, p.z, 2.6) || w.overhead(x, y) < 7) continue; const top = look.top(x, y), land = w.height(x, y).z, bare = top - land < 1.3, roof = top - land > 3.5 && top - p.z < 26; if (!bare && !roof) continue;
