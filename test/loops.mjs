@@ -6,9 +6,9 @@ const [N, shard, shards] = [+process.argv[2] || 60, +process.argv[3] || 0, +proc
 const fail = (s, m) => { bad++; console.log('FAIL', s, m); };
 if (db.corners < 1000) fail('db', `${db.corners} corners`);
 const sets = [undefined, ['f1'], ['us'], ['legend'], ['game'], ['gp', 'us']];
-for (const corners of [8, 11, 14, 18, 24]) for (let i = 0; i < N / 5; i++) {
+for (const corners of [2, 3, 4, 6, 8, 11, 14, 18, 24, 32, 41, 50]) for (let i = 0; i < N / 12; i++) {
   if (++turn % shards !== shard) continue;
-  const seed = `t${corners}-${i}`, o = { seed, corners }; if (sets[i % 6]) o.cats = sets[i % 6]; o.world = ['mixed', 'street', 'semi', 'country'][i % 4]; o.layout = ['any', 'tilke', 'classic'][i % 3];
+  const seed = `t${corners}-${i}`, o = { seed, corners }; if (sets[i % 6]) o.cats = sets[i % 6]; o.world = ['mixed', 'street', 'semi', 'country', 'airport'][i % 5]; o.layout = ['any', 'tilke', 'classic'][i % 3];
   const t = performance.now(), c = generate(db, o); time.push(performance.now() - t);
   if (!c) { fail(seed + (o.cats || ''), 'no circuit'); continue; }
   const P = c.points, a = P.at(-1), b = P[0], d = c.length - a.s;
@@ -24,7 +24,7 @@ for (const corners of [8, 11, 14, 18, 24]) for (let i = 0; i < N / 5; i++) {
   if (c.pieces.filter(p => p.type === 'bend').length !== corners) fail(seed, 'corner count');
   if (P.some((p, j) => j && p.s <= P[j - 1].s) || P.some(p => !Number.isFinite(p.z + p.v))) fail(seed, 'samples');
   if (o.cats && c.pieces.some(p => p.type === 'bend' && !p.src.plain && !o.cats.includes(p.src.cat))) fail(seed, 'source filter');
-  { const f = c.pieces.filter(p => p.type === 'bend').map(p => !!p.src.plain), k = f.filter((v, i) => v !== f[(i + 1) % f.length]).length; if (k > 2 || (c.world === 'street' && !f.every(Boolean)) || (c.world === 'country' && f.some(Boolean))) fail(seed, `town in pieces ${k}`); }
+  { const f = c.pieces.filter(p => p.type === 'bend').map(p => !!p.src.plain), k = f.filter((v, i) => v !== f[(i + 1) % f.length]).length; if (k > 2 || (c.world === 'street' && !f.every(Boolean)) || (c.world === 'country' && f.some(Boolean))) if (c.world !== 'airport') fail(seed, `town in pieces ${k}`); }
   c.pieces.forEach(p => p.src && !p.src.plain && used.add(p.src.id)); len.push(c.length); lap.push(c.lap); at.push(c.attempts); grade.push(c.grade);
 }
 const same = JSON.stringify(generate(db, { seed: 'x' }).points) === JSON.stringify(generate(db, { seed: 'x' }).points); if (!same) fail('x', 'not repeatable');
