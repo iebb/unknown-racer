@@ -11,9 +11,11 @@ const PACE = { A: 19, B: 15, track: 8, main: 10, lane: 8 }, RANK = { A: 4, main:
 
 /** Heights along the roads: as smooth as a road is, near the ground, meeting bridges, sights and town streets at their level.
  *  Then returns `tilt(x, y, e)`, the height of the ground beside them: level across the road and its verge, then a bank. */
-function level(k, { height, marks, waterEdge, sea, STEEP }) {
+function level(k, { height, marks, waterEdge, sea, STEEP, river }) {
+  /** Height of the nearest river. A road in its valley may be dug in, but never below the water. */
+  const brook = (x, y) => { let d = 1e18, z = 1e9; for (const a of river?.arms || []) for (const p of a) { const e = sq(p.x - x) + sq(p.y - y); if (e < d) { d = e; z = p.z; } } return z; };
   const { roads, nodes, rings, yards } = k, beads = [], at = nodes.map(() => -1), ground = (x, y) => { const e = height(x, y); e.z += k.lerp(k.shelf, x, y); return e; }, pull = .025;
-  const bead = (x, y, plan) => { const e = ground(x, y); let top = 1e9; for (const [q] of k.tracks) if (q) for (const p of q.pts) if (Math.abs(p.x - x) < 12 && Math.abs(p.y - y) < 12) top = Math.min(top, p.z - 7.2); beads.push({ x, y, g: plan ?? e.z, z: plan ?? e.z, pin: false, top, low: e.water - waterEdge >= 45 ? -1e9 : sea !== null && e.z < sea + 1.8 ? sea + 1.2 : e.z - .6, to: [], ds: [] }); return beads.length - 1; };
+  const bead = (x, y, plan) => { const e = ground(x, y); let top = 1e9; for (const [q] of k.tracks) if (q) for (const p of q.pts) if (Math.abs(p.x - x) < 12 && Math.abs(p.y - y) < 12) top = Math.min(top, p.z - 7.2); beads.push({ x, y, g: plan ?? e.z, z: plan ?? e.z, pin: false, top, low: e.water - waterEdge >= 45 ? -1e9 : sea !== null && e.z < sea + 1.8 ? sea + 1.2 : Math.min(e.z - .6, brook(x, y) + 1.3), to: [], ds: [] }); return beads.length - 1; };
   nodes.forEach((o, i) => { if (o.arms.length) at[i] = bead(o.x, o.y, o.z); });
   const fix = (i, z) => { if (i >= 0) { const b = beads[i]; b.z = z; b.pin = true; } };
   for (const q of roads) if (q.deck) { fix(at[q.a], q.pts[0][2]); fix(at[q.b], q.pts.at(-1)[2]); } nodes.forEach((o, i) => { if (at[i] >= 0 && !beads[at[i]].pin) { if (o.pin !== undefined) fix(at[i], o.pin); else if (o.city) fix(at[i], ground(o.x, o.y).z); } });
@@ -35,7 +37,7 @@ function level(k, { height, marks, waterEdge, sea, STEEP }) {
   k.beads = beads; return tilt;
 }
 
-export function layLanes(k, { c, box, height, town, waterEdge, sea, airfield, isCity }) {
+export function layLanes(k, { c, box, height, town, waterEdge, sea, river, airfield, isCity }) {
   const { nodes, roads, wants, villages, lerp, gap, rest, plots } = k, r = rngFrom('lanes' + c.seed), rings = k.rings = [], stubs = k.stubs = [], entries = k.entries = [], aprons = k.aprons = [], alpine = k.shelf.some(Boolean) || k.alpine;
   // ---- one-way circles: a roundabout where main roads meet, and a place to turn at every road's end
   const enter = (q, end, cx, cy, R) => { const pts = end ? [...q.pts].reverse() : q.pts, d = p => Math.hypot(p[0] - cx, p[1] - cy); let i = -1; for (let j = 0, s = 0; j < pts.length && s < R * 2 + 26; j++) { if (d(pts[j]) < R) i = j; if (j) s += far(pts[j], pts[j - 1]); } if (i < 0 || i > pts.length - 4) return null; const a = pts[i], b = pts[i + 1], f = (R - d(a)) / (d(b) - d(a) || 1), x = [0, 1, 2].map(m => a[m] + (b[m] - a[m]) * f), rest = pts.slice(i + 1); if (far(x, rest[0]) < 1.6) rest.shift(); return [x, ...rest]; };
@@ -60,7 +62,7 @@ export function layLanes(k, { c, box, height, town, waterEdge, sea, airfield, is
     for (const { i } of spots) { if (made > 2) break; const o = nodes[i]; if (rings.some(q => q.kind === 'round' && Math.hypot(q.x - o.x, q.y - o.y) < 260)) continue; let fine = true; const own = o.arms.map(q => roads[q].root); for (let a = 0; a < 16 && fine; a++) for (const R of [18, 10]) { const x = o.x + Math.cos(a * TAU / 16) * R, y = o.y + Math.sin(a * TAU / 16) * R; if (lerp(gap, x, y) < 15 || lerp(rest, x, y) < 1 || lerp(k.lined, x, y) > 0 || k.laid.gap(x, y, w => own.includes(w)) < 4) fine = false; } if (fine && ringUp(i, o.x, o.y, 13, 3.4, 'round')) made++; } }
 
   // ---- heights, and the ground beside the roads
-  for (const v of villages) for (const st of v.streets) delete st.half; const tilt = level(k, { height, marks: town.marks, waterEdge, sea, STEEP: k.alpine ? .14 : .1 });
+  for (const v of villages) for (const st of v.streets) delete st.half; const tilt = level(k, { height, marks: town.marks, waterEdge, sea, river, STEEP: k.alpine ? .14 : .1 });
 
   // ---- who gives way: everyone but the main road, and everyone entering a circle
   nodes.forEach((o, id) => {
