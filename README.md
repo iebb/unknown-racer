@@ -10,7 +10,7 @@ Random closed-loop race circuits, stitched together from famous real corners and
 - Room for four cars side by side everywhere: 15 to 20 m from street to street, 16 to 19 m on an older circuit, 18 to 25 m on a modern one, and the full 45 m of concrete down an airfield's runway
 - Old airfields: runways, perimeter road and hangars come first, the lap is laid out on them, as at Silverstone
 - Cities with one connected street network, traffic, freeways, ferries, a business district and a waterfront; railways that fork and join, and tram and monorail lines with a stop every few hundred metres
-- The land never stops at the edge of the map: streets, houses, fields, rivers and mountains carry on in every direction and at every zoom, built while you look
+- The land never stops at the edge of the map: streets, houses, fields, rivers and mountains carry on in every direction and at every zoom, built while you look, and so do the trains, trams and cars on them
 - Out in the country: small towns joined by roads to stations, airports and the circuit gates, a karting track beside some circuits, and at others an amusement park that spreads around the whole lap
 - Landmarks of all kinds in town and in the country, from an opera house and a pagoda to an aqueduct and a ski jump
 - Races against up to 19 computer drivers at four levels, with starting lights, slipstream and a result table
@@ -46,6 +46,7 @@ It is a static site with no build step.
 npm start               # http://localhost:4173, needs Node
 npm test                # generates circuits and has robots drive them
 node test/outland.mjs   # the country beyond the edge of the map
+node test/outflow.mjs   # the traffic out there
 node test/page.mjs      # tries the page itself, needs Chrome
 
 # a film of three laps with twelve cars, also with Chrome

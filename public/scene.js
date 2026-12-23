@@ -11,6 +11,7 @@ import { palaceKit } from './landmarks.js';
 import { nightify, lightMap } from './night.js';
 import { buildHorizon } from './horizon.js';
 import { createBeyond } from './beyond.js';
+import { planOutland } from './outland.js';
 import { buildRoadside } from './roadside.js';
 import { createAds, barrierPicture, ROWS } from './hoardings.js';
 import { slotAcross } from './drive.js';
@@ -296,7 +297,7 @@ export function buildCircuit(c) {
   }
   const pads = w.lots.filter(b => b.pad).map(b => ({ x: b.x, y: b.y, z: b.top + b.h + .3, rot: b.rot }));
   drawCountry({ c, w, group, many, put, V, onLand, flat, vary, asphalt });
-  const plates = createAds({ w, P, r: rngFrom('ads' + c.seed), V, onLand, flat }), drive = drawCity({ ads: plates, offLap, pads, c, w, group, many, put, V, onLand, flat, asphalt, vary, r });
+  const plates = createAds({ w, P, r: rngFrom('ads' + c.seed), V, onLand, flat }), outland = planOutland({ c, w, nature: N, style: styleOf(c), rim: flatLand, cells: [nx, ny], tint: (x, y, z, city, water) => dye(tmp, x, y, { z, d: 200, city, water }).toArray() }), drive = drawCity({ land: outland, ads: plates, offLap, pads, c, w, group, many, put, V, onLand, flat, asphalt, vary, r });
 
   // ---- start/finish straight and pit lane
   const line = document.createElement('canvas'); line.width = 128; line.height = 32; const g2 = line.getContext('2d'); for (let i = 0; i < 16; i++) for (let j = 0; j < 4; j++) { g2.fillStyle = (i + j) % 2 ? '#14211d' : '#fff'; g2.fillRect(i * 8, j * 8, 8, 8); }
@@ -426,8 +427,8 @@ export function buildCircuit(c) {
   const fun = [drawPark, drawKarting].map(draw => draw({ c, w, group, after, fine, many, put, V, onLand, flat, vary })).filter(Boolean);
   group.add(after); lightMap(c, w); nightify(group);
   for (const [name, m] of Object.entries({ ground: landMat, asphalt, sand: sandy, grass: grassy, kerb, astro, water, facade, masonry, cliff, fence: mesh })) m.name = name;      // export.js goes by these
-  const beyond = createBeyond({ c, w, nature: N, style: look, rim: flatLand, cells: [nx, ny], tint: (x, y, z, city, water) => dye(tmp, x, y, { z, d: 200, city, water }).toArray(), mats: { soil: farSoil(), facade: farFacade(), plain: flat({ vertexColors: true }), water: waves() }, halo });
-  group.userData = { pockets: group.userData.pockets, beyond, ring() { if (!far) { far = buildHorizon({ w, onLand, shade, pal, flat, grassy, facade, water, r: rngFrom('far' + c.seed), nature: N }); far.visible = false; group.add(far); } return far; }, fine, dark: after, drive, route, paintMap, size: Math.max(x1 - x0, y1 - y0), w: x1 - x0, d: y1 - y0, mid: V((x0 + x1) / 2, (y0 + y1) / 2, c.climb * .4) };
+  const beyond = createBeyond({ w, land: outland, traffic: drive.paint, mats: { soil: farSoil(), facade: farFacade(), plain: flat({ vertexColors: true }), water: waves() }, halo });
+  group.userData = { pockets: group.userData.pockets, beyond, traffic: drive, ring() { if (!far) { far = buildHorizon({ w, onLand, shade, pal, flat, grassy, facade, water, r: rngFrom('far' + c.seed), nature: N }); far.visible = false; group.add(far); } return far; }, fine, dark: after, drive, route, paintMap, size: Math.max(x1 - x0, y1 - y0), w: x1 - x0, d: y1 - y0, mid: V((x0 + x1) / 2, (y0 + y1) / 2, c.climb * .4) };
   if (fun.length) { const roads = group.userData.drive; group.userData.drive = dt => { roads(dt); for (const f of fun) f(dt); }; }
   return group;
 }

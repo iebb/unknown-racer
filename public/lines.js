@@ -3,19 +3,21 @@
 import * as THREE from 'three';
 import { along, beside } from './network.js';
 import { spread } from './transit.js';
-import { runNetwork } from './service.js';
+import { runNetwork, outside } from './service.js';
+import { hazy } from './haze.js';
 import { stationKit, trainKit, mastKit, monoKit } from './landmarks.js';
-import { cityCarKit, boxVanKit, benchKit } from './props.js';
+import { benchKit } from './props.js';
 import { tramPaint, tramTrim, tramGlass, monoStripe, monoGlass, trainGlass, shelterKit, shelterGlass, shelterLight, armPoleKit, poleKit, bufferKit, planterKit } from './linekits.js';
 
-const HUES = [0xf2f3ef, 0x23292b, 0x8f989a, 0xb3261a, 0x2b4f86, 0xd9d2bd, 0x39584a, 0xc98f2b], CONCRETE = 0xb9bdb6, PALE = 0xd5d8d2, DARK = 0x3a4543, smooth = v => { v = Math.max(0, Math.min(1, v)); return v * v * (3 - 2 * v); };
+const CONCRETE = 0xb9bdb6, PALE = 0xd5d8d2, DARK = 0x3a4543, smooth = v => { v = Math.max(0, Math.min(1, v)); return v * v * (3 - 2 * v); };
 const place = (p, h, u, v) => [p.x + Math.cos(h) * u - Math.sin(h) * v, p.y + Math.sin(h) * u + Math.cos(h) * v];
 
-/** solid, tar, mark: the strips the city is made of. crossing(x, y, d): is there a street corner within d? Returns the running service and tick(dt, hooks). */
-export function drawLines({ ads, w, group, many, put, V, onLand, flat, vary, neon, solid, tar, mark, r, rnd, crossing }) {
+/** solid, tar, mark: the strips the city is made of. crossing(x, y, d): is there a street corner within d? outer: the railways and freeways past the
+ *  edge of the map, for `far` metres; rolling: what vehicles are painted with. Returns the running service, tick(dt, hooks) and paint(cars), which hands the cars on the freeways to carfleet.js. */
+export function drawLines({ outer = [], tramways = [], far = 3000, more, rolling, ads, w, group, many, put, V, onLand, flat, vary, neon, solid, tar, mark, r, rnd, crossing }) {
   const N = w.network, T = w.transit, Q = new THREE.Object3D(), tmp = new THREE.Color(), boxes = [], panes = [], lights = [], boards = [], ticks = [], trams = T.lines.filter(l => l.kind === 'tram'), beams = T.lines.filter(l => l.kind === 'monorail');
   // windows that stay dark by day and are lit from inside at night
-  const pane = vary.clone(); pane.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\nglowAdd = vec3(1., .83, .55) * .72;'); }; pane.customProgramCacheKey = () => 'pane';
+  const pane = vary.clone(); pane.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\nglowAdd = vec3(1., .83, .55) * .72;'); }; pane.customProgramCacheKey = () => 'pane'; hazy(pane, false, '.14'); const beyond = outside(outer, far);
   // a plain block: its middle, heading, length along it, height, width across it, colour, slope
   const box = (list, x, y, z, h, l, t, wd, color, p = 0) => list.push([x, y, z, h, l, t, wd, color, p]);
   const post = (x, y, z0, z1, h, l, wd, color) => { if (z1 - z0 > .02) box(boxes, x, y, (z0 + z1) / 2, h, l, z1 - z0, wd, color); };
@@ -63,14 +65,17 @@ export function drawLines({ ads, w, group, many, put, V, onLand, flat, vary, neo
   }
 
   // ---- freeways: two lanes each way on a viaduct, with traffic that never has to stop for the race
-  const dash = [], poles = [], signs = [], flows = []; for (const l of N.roads) {
+  const dash = [], poles = [], signs = [], flows = [], late = []; for (const l of N.roads) {
     const len = l.length, W = 9.6, S = []; for (let s = 0; s < len; s += 4) S.push({ ...along(l.pts, s), s }); S.push({ ...along(l.pts, len), s: len }); const q = S.map(p => [p.x, p.y, p.z]); tar.add(q, W, -W, 0, 0, 0x4d5357); solid.add(q, W + .4, -W - .4, -1.7, -1.7, 0xaeb2ab);
     const slips = N.decks.filter(d => d.from === l || d.to === l).flatMap(d => d.pts.filter(p => !p[4])), gaps = [1, -1].map(g => S.map(p => { const k = p.s / len * (l.pts.length - 1), town = l.ramps.some(m => m.s === g && k >= Math.min(m.from, m.to) - .1 && k <= Math.max(m.from, m.to) + .1), [x, y] = place(p, p.h, 0, g * 10); return town || slips.some(d => Math.abs(d[2] - p.z) < 1 && Math.hypot(d[0] - x, d[1] - y) < d[3] + 1.7); }));
     [1, -1].forEach((s, k) => { const shut = i => !gaps[k][i]; solid.add(q, s * W, s * W, .95, -.1, 0xdfe1da, shut); solid.add(q, s * (W + .4), s * (W + .4), 0, -1.7, 0xc6cac4); solid.add(q, s * (W + .4), s * (W + .4), .95, 0, 0xc6cac4, shut); solid.add(q, s > 0 ? W + .4 : -W, s > 0 ? W : -W - .4, .95, .95, 0xe9eae4, shut); solid.add(q, s * .3, s * .12, 0, .9, 0xd5d8d0); mark.add(q, s * 1 + .08, s * 1 - .08, .03, .03, 0xf0d27a); mark.add(q, s * 8.5 + .08, s * 8.5 - .08, .03, .03, 0xf2f2ea, shut); mark.add(q, s * 8.5 + .08, s * 8.5 - .08, .03, .03, 0xf2f2ea, i => !shut(i) && i % 2 === 0); }); solid.add(q, .12, -.12, .9, .9, 0xe4e6df);
     const on = (s, o) => { const p = along(l.pts, s), a = l.pts[p.i], b = l.pts[p.i + 1] || a; return [...place(p, p.h, 0, o), p.z, p.h, (b.z - a.z) / (b.s - a.s || 1)]; }; for (let s = 4; s < len - 4; s += 9) for (const o of [4.75, -4.75]) dash.push(on(s, o));
     for (let s = 20; s < len - 20; s += 44) { const p = on(s, 0); if (!above(p[0], p[1], p[2], 5, l)) poles.push(p); }
     for (let s = 170; s < len - 80; s += 520) for (const e of [0, 40, -40, 80, 120, 160]) { const p = on(s + e, 0), k = Math.round((s + e) / 4); if (s + e > len - 60 || above(p[0], p[1], p[2], 5, l) || gaps.some(q => q.slice(Math.max(0, k - 4), k + 5).some(Boolean))) continue; signs.push(p); break; }
-    [[3, 27], [6.6, 21]].forEach(([o, v]) => { for (const d of [1, -1]) for (let s = r() * 40; s < len; s += 24 + r() * 62) flows.push({ on, len, o: -d * o, v, d, s, van: o > 5 && r() < .45 }); });
+    // the traffic comes from beyond the edge of the map and drives on past the other one
+    const [before, after] = [0, 1].map(k => beyond.find(e => e.of === l && e.end === k)), lo = -(before?.length || 0), hi = len + (after?.length || 0), run = (s, o) => { const e = s < 0 ? before : s > len ? after : null; if (!e) return on(s, o); const p = along(e.pts, s < 0 ? -s : s - len), a = e.pts[p.i], b = e.pts[p.i + 1], h = p.h + (s < 0 ? Math.PI : 0); return [...place(p, h, 0, o), p.z, h, (b.z - a.z) / (b.s - a.s) * (s < 0 ? -1 : 1)]; };
+    [[3, 27], [6.6, 21]].forEach(([o, v]) => { for (const d of [1, -1]) for (let s = r() * 40; s < len; s += 24 + r() * 62) flows.push({ on: run, lo, hi, o: -d * o, v, d, s, van: o > 5 && r() < .45 }); });
+    [[3, 27], [6.6, 21]].forEach(([o, v]) => { for (const d of [1, -1]) for (const [a, b] of [[lo, -14], [len + 10, hi]]) for (let s = a + more() * 40; s < b; s += 24 + more() * 62) late.push({ on: run, lo, hi, o: -d * o, v, d, s, van: o > 5 && more() < .45, hue: Math.floor(more() * 8) }); });
   }
   if (N.roads.length) {
     const spot = (m, [x, y, z, h], i) => put(m, i, V(x, y, z), h), grey = flat({ color: 0x8f989a }); many(new THREE.PlaneGeometry(3, .16).rotateX(-Math.PI / 2).translate(0, .04, 0), flat({ color: 0xf2f2ea }), dash, spot, false);
@@ -78,8 +83,8 @@ export function drawLines({ ads, w, group, many, put, V, onLand, flat, vary, neo
     many(new THREE.BoxGeometry(.4, .4, 20.4).translate(0, 6.6, 0), grey, signs, spot); for (const o of [10, -10]) many(new THREE.BoxGeometry(.4, 6.8, .4).translate(0, 3.3, o), grey, signs, spot); for (const o of [5, -5]) many(new THREE.BoxGeometry(.3, 2.3, 7).translate(0, 6.7, o), flat({ color: 0x1f6b45 }), signs, spot);
     if (signs.length) { const cv = document.createElement('canvas'); cv.width = 768; cv.height = 252; const g = cv.getContext('2d'); g.fillStyle = '#1f6b45'; g.fillRect(0, 0, 768, 252); g.strokeStyle = g.fillStyle = '#fff'; g.lineWidth = 8; g.strokeRect(12, 12, 744, 228); g.textBaseline = 'middle'; w.region.away.slice(0, 2).forEach((q, i) => { g.font = '700 64px Overpass, sans-serif'; g.textAlign = 'left'; g.fillText(q.name, 50, 84 + i * 86, 480); g.textAlign = 'right'; g.fillText(`${Math.round(Math.hypot(q.x, q.y) / 1000)} km`, 720, 84 + i * 86); });
       const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace; tx.anisotropy = 8; const face = new THREE.MeshStandardMaterial({ map: tx, roughness: .7 }); for (const d of [1, -1]) many(new THREE.PlaneGeometry(6.9, 2.26).rotateY(-Math.PI / 2 * d).translate(-.17 * d, 6.7, 5 * d), face, signs, spot, false); }
-    const rows = [false, true].map(van => { const own = flows.filter(f => f.van === van), m = many(van ? boxVanKit() : cityCarKit(), vary, own, (k, _, i) => k.setColorAt(i, tmp.setHex(HUES[Math.floor(r() * 8)]))); if (m) m.frustumCulled = false; return [m, own]; });
-    ticks.push(dt => { for (const [m, own] of rows) { if (!m) continue; own.forEach((f, i) => { f.s = (f.s + f.v * f.d * dt + f.len) % f.len; const [x, y, z, h, sl] = f.on(f.s, f.o); Q.scale.set(1, 1, 1); Q.position.copy(V(x, y, z + .04)); Q.rotation.set(0, h + (f.d < 0 ? Math.PI : 0), Math.atan(sl) * f.d, 'YZX'); Q.updateMatrix(); m.setMatrixAt(i, Q.matrix); }); m.instanceMatrix.needsUpdate = true; } });
+    for (const van of [false, true]) for (const f of flows) if (f.van === van) f.hue = Math.floor(r() * 8); flows.push(...late);
+    ticks.push(dt => { for (const f of flows) { f.s += f.v * f.d * dt; if (f.s > f.hi) f.s -= f.hi - f.lo; else if (f.s < f.lo) f.s += f.hi - f.lo; } });
   }
 
   // ---- tram tracks: rails in the paving of a street, or in a strip of grass down the middle of an avenue
@@ -128,11 +133,11 @@ export function drawLines({ ads, w, group, many, put, V, onLand, flat, vary, neo
   const cube = new THREE.BoxGeometry(1, 1, 1), lay = (m, [x, y, z, h, l, t, wd, color, p], i) => { Q.position.copy(V(x, y, z)); Q.rotation.set(0, h, p, 'YZX'); Q.scale.set(l, t, wd); Q.updateMatrix(); m.setMatrixAt(i, Q.matrix); m.setColorAt(i, tmp.setHex(color)); }, bare = merge1(cube); many(bare, vary, boxes, lay); many(bare, pane, panes, lay, false); many(bare, neon, lights, lay, false); drawBoards(boards, group, V);
 
   // ---- vehicles
-  const service = runNetwork(w, rnd), fleet = (list, n, parts) => {
+  const service = runNetwork(w, rnd, beyond.filter(l => !l.road), tramways), fleet = (list, n, parts) => {
     for (const end of [true, false]) { const cars = list.flatMap(v => Array.from({ length: n }, (_, k) => ({ v, k }))).filter(q => (q.k === 0 || q.k === n - 1) === end); if (!cars.length) continue; for (const [kit, mat, tint] of parts) { const m = many(kit(end), mat, cars, (k, q, i) => { if (tint) k.setColorAt(i, tmp.setHex(q.v.line.color)); }); m.frustumCulled = false; ticks.push(() => { cars.forEach(({ v, k }, i) => { const a = v.cars[k], back = k === n - 1; if (!a?.on) Q.scale.set(1e-3, 1e-3, 1e-3), Q.position.set(0, -500, 0); else { Q.scale.set(1, 1, 1); Q.position.copy(V(a.x, a.y, a.z)); Q.rotation.set(0, a.h + (back ? Math.PI : 0), back ? -a.p : a.p, 'YZX'); } Q.updateMatrix(); m.setMatrixAt(i, Q.matrix); }); m.instanceMatrix.needsUpdate = true; }); } }
   };
-  fleet(service.trains, 6, [[trainKit, vary], [trainGlass, pane]]); fleet(service.trams, 3, [[tramPaint, vary, true], [tramTrim, vary], [tramGlass, pane]]); fleet(service.city.filter(v => v.kind === 'monorail'), 3, [[monoKit, vary], [monoStripe, vary, true], [monoGlass, pane]]);
-  return { service, tick(dt, hooks) { service.tick(dt, hooks); for (const f of ticks) f(dt); } };
+  fleet(service.trains, 6, [[trainKit, rolling], [trainGlass, pane]]); fleet(service.trams, 3, [[tramPaint, rolling, true], [tramTrim, rolling], [tramGlass, pane]]); fleet(service.city.filter(v => v.kind === 'monorail'), 3, [[monoKit, vary], [monoStripe, vary, true], [monoGlass, pane]]);
+  return { service, tick(dt, hooks) { service.tick(dt, hooks); for (const f of ticks) f(dt); }, flows, paint(cars) { for (const f of flows) { const [x, y, z, h, sl] = f.on(f.s, f.o); cars.put(f.van ? 'van' : 'car', f.hue, x, y, z + .04, h + (f.d < 0 ? Math.PI : 0), Math.atan(sl) * f.d); } } };
 }
 
 /** A box whose vertices are white, so that the vertex-coloured materials can tint it. */

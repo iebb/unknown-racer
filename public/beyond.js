@@ -3,27 +3,18 @@
 // more are thrown away. Further out everything fades into the haze, so the land never ends in an edge. Only a picture: switch it off and
 // nothing else changes.
 import * as THREE from 'three';
-import { planOutland, D } from './outland.js';
+import { D } from './outland.js';
 import { FLORA } from './flora.js';
 import { nightify, NIGHT } from './night.js';
-import { smooth } from './pits.js';
+import { HAZE, GONE, VARS, hazy, slim as small } from './haze.js';
 
 const SPLIT = [0, 340, 980, 2800], SIDE = [4, 8, 16, 32], TOP = 3, { max, min, hypot, floor, ceil } = Math;      // how near a tile may be before it is cut in four; blocks along its side
-/** What every material out here knows: the edge of the map, the place looked at with the distance at which the land is gone, and the fog. */
-const HAZE = { uMap: { value: new THREE.Vector4() }, uFocus: { value: new THREE.Vector3(0, 0, 1) }, uVeil: { value: new THREE.Vector2(1e5, 2e5) } };
-const GONE = 'float gone(vec2 p) { return smoothstep(uFocus.z * .42, uFocus.z, min(length(max(max(uMap.xy - p, p - uMap.zw), 0.)), length(p - uFocus.xy))); }', VARS = 'uniform vec4 uMap; uniform vec3 uFocus; uniform vec2 uVeil; ';
-/** cut: leave out what lies under the map itself; glow: how much of the street lighting falls on it at night. */
-function hazy(m, cut = false, glow = '') {
-  const first = m.onBeforeCompile, key = m.customProgramCacheKey.bind(m), own = key(); m.customProgramCacheKey = () => own + '|haze' + cut + glow;
-  m.onBeforeCompile = function (s, r) { first?.call(m, s, r); Object.assign(s.uniforms, HAZE); s.fragmentShader = s.fragmentShader.replace('void main() {', `${VARS}${GONE}\nvoid main() {${cut ? '\nif (vNW.x > uMap.x - 5. && vNW.x < uMap.z + 5. && -vNW.z > uMap.y - 5. && -vNW.z < uMap.w + 5. && vSeam < .5) discard;' : ''}${glow && `\noutGlow = ${glow};`}`).replace('#include <fog_fragment>', '#include <fog_fragment>\n{ float g = gone(vec2(vNW.x, -vNW.z)); gl_FragColor.rgb = g > .995 ? fogColor : mix(gl_FragColor.rgb, fogColor, g); }'); }; return m;
-}
-
-/** mats: { soil, facade, plain, water }, made for this place only; halo: picture of a lamp at night; rim, tint, cells: see planOutland. */
-export function createBeyond({ c, w, nature, style, rim, tint, cells, mats, halo }) {
-  const group = new THREE.Group(), land = planOutland({ c, w, nature, style, rim, tint, cells }), { x0, x1, y0, y1 } = w.box, size = max(x1 - x0, y1 - y0), kits = new Map(), tiles = new Map(), O = new THREE.Object3D(), tint3 = new THREE.Color(), view = new THREE.Frustum(), pv = new THREE.Matrix4(), ball = new THREE.Sphere();
+/** land: see planOutland; traffic(view): draws the cars out there; mats: { soil, facade, plain, water }, made for this place only; halo: picture of a lamp at night. */
+export function createBeyond({ w, land, traffic, mats, halo }) {
+  const group = new THREE.Group(), { x0, x1, y0, y1 } = w.box, size = max(x1 - x0, y1 - y0), kits = new Map(), tiles = new Map(), O = new THREE.Object3D(), tint3 = new THREE.Color(), view = new THREE.Frustum(), pv = new THREE.Matrix4(), ball = new THREE.Sphere();
   const lit = '.14 * (1. - smoothstep(700., 1700., length(max(max(uMap.xy - vec2(vNW.x, -vNW.z), vec2(vNW.x, -vNW.z) - uMap.zw), 0.))))'; hazy(mats.soil, true); hazy(mats.facade, false, '.14'); hazy(mats.plain, false, w.city ? lit : ''); hazy(mats.water); const holder = new THREE.Group(); for (const k in mats) holder.add(new THREE.Mesh(new THREE.BufferGeometry(), mats[k])); nightify(holder);
   const glow = new THREE.PointsMaterial({ map: halo, size: 7, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, color: 0xffe9c4, fog: false }); glow.onBeforeCompile = s => { Object.assign(s.uniforms, HAZE); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vAt;').replace('#include <project_vertex>', '#include <project_vertex>\nvAt = vec3(position.x, -position.z, -mvPosition.z);'); s.fragmentShader = s.fragmentShader.replace('void main() {', `varying vec3 vAt; ${VARS}${GONE}\nvoid main() {`).replace('#include <fog_fragment>', 'gl_FragColor.rgb *= (1. - gone(vAt.xy)) * (1. - smoothstep(uVeil.x, uVeil.y, vAt.z));'); };
-  const slim = min(innerWidth, innerHeight) < 600 || (navigator.hardwareConcurrency || 8) < 5, Q = slim ? .62 : 1, far = Math.min(slim ? 1700 : 2700, max(1300, size * .95));       // small screens get less of it
+  const slim = small(), Q = slim ? .62 : 1, far = Math.min(slim ? 1700 : 2700, max(1300, size * .95));       // small screens get less of it
 
   const geometry = (q, extra) => { const g = new THREE.BufferGeometry(); for (const k of ['position', 'normal', 'color']) if (q[k]) g.setAttribute(k, new THREE.BufferAttribute(q[k], 3)); if (extra) extra(g, q.more); g.setIndex(new THREE.BufferAttribute(q.index, 1)); return g; };
   const mesh = (into, g, m, near) => { const o = new THREE.Mesh(g, m); o.castShadow = o.receiveShadow = near; o.matrixAutoUpdate = false; into.add(o); return o; };
@@ -63,7 +54,7 @@ export function createBeyond({ c, w, nature, style, rim, tint, cells, mats, halo
   const glowing = on => { for (const g of group.children) for (const o of g.children) if (o.name === 'glow') o.visible = on; };
 
   /** Should anything go wrong out here, the circuit does not suffer: what is there stays, and nothing more is built. */
-  let broken = false; const update = (...a) => { if (broken) return; try { paint(...a); } catch (e) { broken = true; open = spot.reach; HAZE.uFocus.value.set(spot.x, spot.y, max(1, far * .3)); console.warn('The land beyond the map stops here:', e); } };
+  let broken = false; const update = (...a) => { if (broken) return; try { paint(...a); traffic({ eye: a[0].position, x: spot.x, y: spot.y, R: min(slim ? 1300 : 2600, max(750, a[0].position.distanceTo(a[1]) * 1.15), max(750, spot.reach)) }); } catch (e) { broken = true; open = spot.reach; HAZE.uFocus.value.set(spot.x, spot.y, max(1, far * .3)); console.warn('The land beyond the map stops here:', e); } };
 
   /** camera; focus: what it looks at; sight: how far one can see before the fog closes; ms: time to spend. Call it before every picture. */
   function paint(camera, focus, { sight = 1e9, near = 1e5, ms = 6, dt = .016 } = {}) {
