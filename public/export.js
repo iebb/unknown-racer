@@ -148,16 +148,17 @@ export async function exportFrom(circuit, model, { step = () => {}, detail = 1 }
   const mats = o => [o.material].flat().map((m, i) => ({ m, group: Array.isArray(o.material) ? o.geometry.groups.filter(g => g.materialIndex === i) : [undefined] })), studio = new Studio();
   try {
     // ---- pictures of the landscape from above: the land in up to four squares, the country around it in one
-    await breathe('Painting the landscape'); const land = all.find(o => o.material.name === 'ground'), ring = all.find(o => o.material.name === 'grass' && inside(o, u.far));
-    const lay = (o, name, nx, ny, px, rim) => {
-      o.geometry.computeBoundingBox(); const b = o.geometry.boundingBox, x0 = b.min.x, y0 = -b.max.z, W = (b.max.x - b.min.x) / nx, H = (b.max.z - b.min.z) / ny, bare = studio.bare(o.material), P = o.geometry.attributes.position.array, N = o.geometry.attributes.normal.array, ix = o.geometry.index.array, sheets = [];
-      for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const box = [x0 + i * W - rim, x0 + (i + 1) * W + rim, y0 + j * H - rim, y0 + (j + 1) * H + rim], id = nx * ny > 1 ? `${name}_${j * nx + i + 1}` : name; textures.set(id, { name: id, ...studio.shoot([[o.geometry, bare]], box, px, px, true) }); material(id, id); sheets.push({ id, box, near: new Map(), far: new Map() }); }
+    await breathe('Painting the landscape'); const [land, ...hills] = all.filter(o => o.material.name === 'ground'), ring = all.find(o => o.material.name === 'grass' && inside(o, u.far));
+    const lay = (o, name, nx, ny, px, rim, more = []) => {      // more: finer ground on top of it, the hills over the tunnels
+      o.geometry.computeBoundingBox(); const b = o.geometry.boundingBox, x0 = b.min.x, y0 = -b.max.z, W = (b.max.x - b.min.x) / nx, H = (b.max.z - b.min.z) / ny, bare = studio.bare(o.material), sheets = [];
+      for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const box = [x0 + i * W - rim, x0 + (i + 1) * W + rim, y0 + j * H - rim, y0 + (j + 1) * H + rim], id = nx * ny > 1 ? `${name}_${j * nx + i + 1}` : name; textures.set(id, { name: id, ...studio.shoot([o, ...more].map(q => [q.geometry, bare]), box, px, px, true) }); material(id, id); sheets.push({ id, box, near: new Map(), far: new Map() }); }
+      for (const { geometry: g } of [o, ...more]) { const P = g.attributes.position.array, N = g.attributes.normal.array, ix = g.index.array; for (const q of sheets) { q.near.clear(); q.far.clear(); }
       for (let t = 0; t < ix.length; t += 3) { const v = [ix[t], ix[t + 1], ix[t + 2]], x = (P[v[0] * 3] + P[v[1] * 3] + P[v[2] * 3]) / 3, z = (P[v[0] * 3 + 2] + P[v[1] * 3 + 2] + P[v[2] * 3 + 2]) / 3, q = sheets[clamp(Math.floor((-z - y0) / H), 0, ny - 1) * nx + clamp(Math.floor((x - x0) / W), 0, nx - 1)], close = name === 'land' && lap.about(x, z) < 90, B = batch(close ? `${q.id}_near` : q.id, q.id, { kind: close ? 'grass' : 'object' }), had = close ? q.near : q.far;
-        B.ix.add(...v.map(k => { let n = had.get(k); if (n === undefined) had.set(k, n = B.point(P[k * 3], P[k * 3 + 1], P[k * 3 + 2], N[k * 3], N[k * 3 + 1], N[k * 3 + 2], (P[k * 3] - q.box[0]) / (q.box[1] - q.box[0]), (-P[k * 3 + 2] - q.box[2]) / (q.box[3] - q.box[2]))); return n; })); }
+        B.ix.add(...v.map(k => { let n = had.get(k); if (n === undefined) had.set(k, n = B.point(P[k * 3], P[k * 3 + 1], P[k * 3 + 2], N[k * 3], N[k * 3 + 1], N[k * 3 + 2], (P[k * 3] - q.box[0]) / (q.box[1] - q.box[0]), (-P[k * 3 + 2] - q.box[2]) / (q.box[3] - q.box[2]))); return n; })); } }
     };
     // height of the land under any spot: its corners stand in rows of equal steps
     const lp = land.geometry.attributes.position.array, cols = (() => { let i = 1; while (lp[i * 3 + 2] === lp[2]) i++; return i; })(), rows = lp.length / 3 / cols, landAt = (x, z) => { const a = clamp((x - lp[0]) / (lp[(cols - 1) * 3] - lp[0]) * (cols - 1), 0, cols - 1.001), b = clamp((z - lp[2]) / (lp[lp.length - 1] - lp[2]) * (rows - 1), 0, rows - 1.001), i = Math.floor(a), j = Math.floor(b), f = a - i, g = b - j, y = (c, d) => lp[((j + d) * cols + i + c) * 3 + 1]; return f > g ? y(0, 0) + (y(1, 0) - y(0, 0)) * f + (y(1, 1) - y(1, 0)) * g : y(0, 0) + (y(0, 1) - y(0, 0)) * g + (y(1, 1) - y(0, 1)) * f; };
-    { const W = u.w, H = u.d; lay(land, 'land', W > H * .6 ? 2 : 1, H > W * .6 ? 2 : 1, 2048, 16); } if (ring) lay(ring, 'country', 1, 1, 1024, 0);
+    { const W = u.w, H = u.d; lay(land, 'land', W > H * .6 ? 2 : 1, H > W * .6 ? 2 : 1, 2048, 16, hills); } if (ring) lay(ring, 'country', 1, 1, 1024, 0);
 
     // ---- sheets: everything that is laid out along the road, the streets and the water
     await breathe('Laying the road'); const V = [0, 1, 2].map(() => new THREE.Vector3()), n3 = new THREE.Matrix3();
@@ -190,7 +191,7 @@ export async function exportFrom(circuit, model, { step = () => {}, detail = 1 }
     // stonework over the tunnel mouths: eight stones by eight rows, straight from the app's shader
     const stones = m => { if (!textures.has('masonry')) { textures.set('masonry', { name: 'masonry', ...studio.shoot([[new THREE.PlaneGeometry(8.8, 4).translate(4.4, 2, 0), studio.bare(m)]], [0, 8.8, 0, 4], 512, 256) }); material('masonry', 'masonry'); } };
 
-    const loose = [], kits = [], fronts = []; for (const o of all) { if (moving.has(o) || o === land || o === ring) continue; const m = [o.material].flat()[0]; if (m.name === 'edge') continue; if (m.name === 'facade') fronts.push(o); else if (m.name === 'masonry' || m.name === 'cliff' || (o.geometry.index && o.geometry.type === 'BufferGeometry' && !o.isInstancedMesh && !Array.isArray(o.material))) loose.push(o); else kits.push(o); }
+    const loose = [], kits = [], fronts = []; for (const o of all) { if (moving.has(o) || o === land || o === ring || hills.includes(o)) continue; const m = [o.material].flat()[0]; if (m.name === 'edge') continue; if (m.name === 'facade') fronts.push(o); else if (m.name === 'masonry' || m.name === 'cliff' || (o.geometry.index && o.geometry.type === 'BufferGeometry' && !o.isInstancedMesh && !Array.isArray(o.material))) loose.push(o); else kits.push(o); }
     for (const o of loose) { sheet(o, o.material); } await breathe('Building the scenery');
 
     // ---- facades: walls with windows from three kinds of tile, a shop floor below, a plain roof

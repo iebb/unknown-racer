@@ -14,6 +14,7 @@ import { buildRoadside } from './roadside.js';
 import { createAds, barrierPicture, ROWS } from './hoardings.js';
 import { slotAcross } from './drive.js';
 import { fillPockets } from './pockets.js';
+import { hillside } from './hillside.js';
 import { drawCountry, paintCountry, bedRoads } from './village.js';
 import { helipadKit } from './skyline.js';
 import { natureOf, styleOf } from './settings.js';
@@ -78,14 +79,19 @@ export function buildCircuit(c) {
     const rel = w.airfield ? h.z / 45 : h.z / (c.climb || 1) - .5; t.copy(pal.grass).lerp(rel > 0 ? pal.high : pal.low, Math.min(.75, Math.abs(rel))).lerp(pal.verge, 1 - smooth(14, 46, h.d));
     if (h.city) t.copy(pal.pave).lerp(pal.slab, .5 + .5 * Math.sin(x * .031) * Math.sin(y * .027));      // towns are paved from wall to wall
     return t; };
+  // every tunnel as a run of samples; the hills over them are laid on top of the big map in finer steps
+  const bores = [], palatial = run => run.some(p => p.palace); for (let i = 0; i < n; i++) if (P[i].tunnel && !P[(i + n - 1) % n].tunnel) { const run = []; for (let j = i; P[j % n].tunnel && run.length < n; j++) run.push(P[j % n]); if (run.length > 1) bores.push(run); }
+  const flatLand = (x, y) => { const u = Math.max(0, Math.min(nx - .001, (x - x0) / (x1 - x0) * nx)), v = Math.max(0, Math.min(ny - .001, (y - y0) / (y1 - y0) * ny)), i = Math.floor(u), j = Math.floor(v), f = u - i, g = v - j, z = (a, b) => pos[((j + b) * (nx + 1) + i + a) * 3 + 1]; return f > g ? z(0, 0) + (z(1, 0) - z(0, 0)) * f + (z(1, 1) - z(1, 0)) * g : z(0, 0) + (z(0, 1) - z(0, 0)) * g + (z(1, 1) - z(0, 1)) * f; };
+  const soils = [];
   for (let j = 0, m = 0; j <= ny; j++) for (let i = 0; i <= nx; i++, m++) {
-    const x = x0 + (x1 - x0) * i / nx, y = y0 + (y1 - y0) * j / ny, h = w.height(x, y); if (w.sea !== null && h.d > 34 && w.softAt(x, y) < .5) { const b = w.beyond(x, y); if (b > -1.4 && b < 40) h.z = Math.min(h.z, w.sea - Math.min(13, (b + 1.4) * 2.1)); } floor = Math.min(floor, h.z); peak = Math.max(peak, h.z);
-    pos.set([x, h.z, -y], m * 3); urban[m] = h.city; shade(tmp, x, y, h);
-    if (w.form === 'alpine') tmp.lerp(pal.rock, smooth(c.climb + 14, c.climb + 46, h.z)).lerp(pal.snow, smooth(c.climb + 52, c.climb + 74, h.z));
-    const bank = w.river ? w.river.width / 2 : 0; if (h.water < 199) tmp.lerp(pal.sand, 1 - smooth(bank + 3, bank + 15, h.water));
-    col.set([tmp.r, tmp.g, tmp.b], m * 3); if (i < nx && j < ny) { const a = m, b = m + 1, d = m + nx + 1, e = d + 1; idx.push(a, b, e, a, e, d); }
+    const x = x0 + (x1 - x0) * i / nx, y = y0 + (y1 - y0) * j / ny, h = soils[m] = w.height(x, y); if (w.sea !== null && h.d > 34 && w.softAt(x, y) < .5) { const b = w.beyond(x, y); if (b > -1.4 && b < 40) h.z = Math.min(h.z, w.sea - Math.min(13, (b + 1.4) * 2.1)); } floor = Math.min(floor, h.z); peak = Math.max(peak, h.z);
+    pos.set([x, h.z, -y], m * 3); urban[m] = h.city; if (i < nx && j < ny) { const a = m, b = m + 1, d = m + nx + 1, e = d + 1; idx.push(a, b, e, a, e, d); }
   }
   bedRoads(w, { pos, nx, ny });
+  const hill = hillside({ w, P, bores: bores.filter(q => !palatial(q)), coarse: flatLand, cell }), bank = w.river ? w.river.width / 2 : 0;
+  /** The colour of the soil at a spot whose height, distance to the road and to the water are known. */
+  const dye = (t, x, y, h) => { shade(t, x, y, { ...h, d: hill.away(x, y, h.d) }); if (w.form === 'alpine') t.lerp(pal.rock, smooth(c.climb + 14, c.climb + 46, h.z)).lerp(pal.snow, smooth(c.climb + 52, c.climb + 74, h.z)); return h.water < 199 ? t.lerp(pal.sand, 1 - smooth(bank + 3, bank + 15, h.water)) : t; };
+  soils.forEach((h, m) => { dye(tmp, pos[m * 3], -pos[m * 3 + 2], h); col.set([tmp.r, tmp.g, tmp.b], m * 3); });
   // No piece of ground may pass through a tunnel: between "cut away" and "closed over" the coarse mesh would slope across the bore.
   { const gone = new Set(), zAt = m => pos[m * 3 + 1]; for (const p of P) if (p.tunnel && !p.palace) { const q = P[(p.i + 1) % n]; for (const t of [0, .5]) for (let o = -p.wr - 2.4; o <= p.wl + 2.4; o += 1.6) {
       const h = p.h, x = p.x + (q.x - p.x) * t - Math.sin(h) * o, y = p.y + (q.y - p.y) * t + Math.cos(h) * o, u = (x - x0) / (x1 - x0) * nx, v = (y - y0) / (y1 - y0) * ny, i = Math.floor(u), j = Math.floor(v); if (i < 0 || j < 0 || i >= nx || j >= ny) continue; const f = u - i, g = v - j, a = j * (nx + 1) + i, A = zAt(a), B = zAt(a + 1), D = zAt(a + nx + 1), K = zAt(a + nx + 2), z = f > g ? A + (B - A) * f + (K - B) * g : A + (D - A) * g + (K - D) * f; if (z > p.z - .3 && z < p.z + 7.4) gone.add((j * nx + i) * 2 + (f > g ? 0 : 1)); } }
@@ -108,7 +114,7 @@ export function buildCircuit(c) {
     vec4 pt = texture2D(paintMap, vec2((vP.x - ${F(x0)}) / ${F(x1 - x0)}, (-vP.z - ${F(y0)}) / ${F(y1 - y0)})); if (pt.a > .01) diffuseColor.rgb = mix(diffuseColor.rgb, pt.rgb, pt.a);`, { paintMap: { value: paintMap } });
   landMat.map2 = paintMap;
   const ground = new THREE.Mesh(land, landMat); ground.receiveShadow = true; ground.castShadow = w.form === 'alpine'; group.add(ground);
-  const onLand = (x, y) => { const u = Math.max(0, Math.min(nx - .001, (x - x0) / (x1 - x0) * nx)), v = Math.max(0, Math.min(ny - .001, (y - y0) / (y1 - y0) * ny)), i = Math.floor(u), j = Math.floor(v), f = u - i, g = v - j, z = (a, b) => pos[((j + b) * (nx + 1) + i + a) * 3 + 1]; return f > g ? z(0, 0) + (z(1, 0) - z(0, 0)) * f + (z(1, 1) - z(1, 0)) * g : z(0, 0) + (z(0, 1) - z(0, 0)) * g + (z(1, 1) - z(0, 1)) * f; };
+  const onLand = (x, y) => Math.max(flatLand(x, y), hill.z(x, y));
   const deep = floor - 30, wall = [], at = (i, j) => { const m = (j * (nx + 1) + i) * 3; return [pos[m], pos[m + 1], pos[m + 2]]; };
   const side = (a, b) => { const A = at(...a), B = at(...b); wall.push(...A, A[0], deep, A[2], ...B, ...B, A[0], deep, A[2], B[0], deep, B[2]); };
   for (let i = 0; i < nx; i++) { side([i, 0], [i + 1, 0]); side([i + 1, ny], [i, ny]); }
@@ -226,28 +232,20 @@ export function buildCircuit(c) {
   many(new THREE.BoxGeometry(2, 1, 9), concrete, piers, (m, q, i) => put(m, i, V(q.p.x, q.p.y, (q.p.z - 1.7 + q.g) / 2), q.p.h, 1, q.p.z - 1.7 - q.g, 1));
 
   // ---- what stands over the tunnels: the hillside itself, the sea bed, or one grand hotel
-  const over = [], domes = [], bores = []; for (let i = 0; i < n; i++) if (P[i].tunnel && !P[(i + n - 1) % n].tunnel) { const run = []; for (let j = i; P[j % n].tunnel && run.length < n; j++) run.push(P[j % n]); if (run.length > 1) bores.push(run); }
-  const hillTrees = [], masonry = shaderAdd(flat({ color: 0xb5ab98 }), 'varying vec3 vP;', 'vP = position;', `vec2 b = vec2((vP.x + vP.z) / 1.1, vP.y / .5); b.x += .5 * mod(floor(b.y), 2.); vec2 e = min(fract(b), 1. - fract(b)), w2 = fwidth(b); float j = 1. - min(smoothstep(0., .04 + w2.x, e.x), smoothstep(0., .07 + w2.y, e.y)); diffuseColor.rgb *= (1. - .35 * j * (1. - smoothstep(.4, 1., w2.y))) * (.92 + .16 * fract(sin(dot(floor(b), vec2(12.98, 78.2))) * 43758.5));`), cliff = shaderAdd(flat({ color: 0x8f897b }), `varying vec3 vP; ${noise}`, 'vP = position;', 'diffuseColor.rgb *= .72 + .55 * vn(vec2((vP.x + vP.z) * .35, vP.y * .9)) * (.6 + .4 * vn((vP.xy + vP.zz) * 2.3));');
+  const over = [], domes = [], masonry = shaderAdd(flat({ color: 0xb5ab98 }), 'varying vec3 vP;', 'vP = position;', `vec2 b = vec2((vP.x + vP.z) / 1.1, vP.y / .5); b.x += .5 * mod(floor(b.y), 2.); vec2 e = min(fract(b), 1. - fract(b)), w2 = fwidth(b); float j = 1. - min(smoothstep(0., .04 + w2.x, e.x), smoothstep(0., .07 + w2.y, e.y)); diffuseColor.rgb *= (1. - .35 * j * (1. - smoothstep(.4, 1., w2.y))) * (.92 + .16 * fract(sin(dot(floor(b), vec2(12.98, 78.2))) * 43758.5));`), cliff = shaderAdd(flat({ color: N.pal.rock ?? 0x8f897b }), `varying vec3 vP; ${noise}`, 'vP = position;', 'diffuseColor.rgb *= .72 + .55 * vn(vec2((vP.x + vP.z) * .35, vP.y * .9)) * (.6 + .4 * vn((vP.xy + vP.zz) * 2.3));');
   const arch = (p, dir, half, top, mat, ground = 3) => {        // a wall across the road with an arched mouth, seen from outside
     const sh = new THREE.Shape(), { wl, wr } = p; sh.moveTo(-wl - half[0], -ground); sh.lineTo(-wl - half[0], top); sh.lineTo(wr + half[1], top); sh.lineTo(wr + half[1], -ground); sh.lineTo(wr, -ground); sh.lineTo(wr, 4.4); sh.quadraticCurveTo(wr, 6.15, wr - 2.6, 6.15); sh.lineTo(-wl + 2.6, 6.15); sh.quadraticCurveTo(-wl, 6.15, -wl, 4.4); sh.lineTo(-wl, -ground);
     const f = new THREE.ExtrudeGeometry(sh, { depth: 1, bevelEnabled: false }); f.translate(0, 0, -.5); f.rotateY(-Math.PI / 2); const m = new THREE.Mesh(f, mat); m.position.set(p.x + Math.cos(p.h) * dir * .7, p.z + Math.sin(Math.abs(p.bank)) * p.e, -(p.y + Math.sin(p.h) * dir * .7)); m.rotation.y = p.h; m.castShadow = m.receiveShadow = true; group.add(m); };
-  for (const run of bores) {
-    const ends = [[run[0], -1], [run.at(-1), 1]];
-    if (run.some(p => p.palace)) {
+  for (const run of bores.filter(palatial)) { const ends = [[run[0], -1], [run.at(-1), 1]];
       for (let i = 0; i < run.length; i += 3) { const seg = run.slice(i, i + 3), p = seg[seg.length >> 1], t = (i + 1.5) / run.length, tier = Math.abs(t - .5) < .17 ? 9 : Math.abs(t - .5) > .4 ? 7 : 6; over.push({ p, len: seg.length * 4 + 1.2 + Math.abs(p.k) * 140, floors: tier, open: p.open }); }
       for (const [p, dir] of ends) { arch(p, dir, [p.open === 1 ? .8 : 17, p.open === -1 ? .8 : 17], 8.6, flat({ color: 0xf3e7cc })); for (const s of [1, -1]) if (p.open !== s) domes.push({ p, o: s * ((s > 0 ? p.wl : p.wr) + 10), z: p.z + 7.05 + 7 * 3.6 + .4, in: -dir * 6 });
         const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 128; const g = cv.getContext('2d'); g.fillStyle = '#5a1f1a'; g.fillRect(0, 0, 1024, 128); g.fillStyle = '#f1d9a0'; g.textAlign = 'center'; g.font = '800 100px "Big Shoulders", sans-serif'; g.fillText(w.form === 'coast' || w.form === 'bay' ? 'GRAND CASINO' : 'GRAND HOTEL', 512, 96, 960); const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace; tx.anisotropy = 8;
         const b = new THREE.Mesh(new THREE.PlaneGeometry(15, 1.9), new THREE.MeshStandardMaterial({ map: tx, roughness: .7 })); b.position.copy(V(p.x + Math.cos(p.h) * dir * 1.35, p.y + Math.sin(p.h) * dir * 1.35, p.z + 7.4)); b.rotation.y = p.h + dir * Math.PI / 2; group.add(b); }
-      continue;
     }
-    // Fine patch of the real hillside over the road, so the slope runs unbroken from the land to the portals.
-    const off = []; for (let o = -38; o <= 38; o += 3.8) off.push(o); const open = i => [-5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5].some(j => run[i + j] && !run[i + j].bury), patch = run.some(p => p.sub) ? [run.filter((p, i) => open(i) && i < run.length / 2), run.filter((p, i) => open(i) && i >= run.length / 2)] : [run];
-    for (const part of patch) { if (part.length < 2) continue; const vp = [], ix = [], prof = part.map(p => off.map(o => { const x = p.x - Math.sin(p.h) * o, y = p.y + Math.cos(p.h) * o, wide = (o > 0 ? p.wl : p.wr) + 1.5, raw = w.height(x, y, true).z, roof = p.z + Math.sin(Math.abs(p.bank)) * p.e + 7.8, f = 1 - smooth(wide, wide + 13, Math.abs(o)), rim = Math.abs(o) > 37; return [o, rim ? onLand(x, y) - .6 : Math.max(raw + .25, raw + (roof - raw) * f), x, y]; }));
-      prof.forEach((pts, i) => pts.forEach(([o, z, x, y], k) => { vp.push(x, z, -y); if (i && k) { const W = pts.length, a = i * W + k; ix.push(a - W - 1, a - W, a, a - W - 1, a, a - 1); } if (!part[i].sub && i % 3 === 1 && k % 3 === 1) hillTrees.push({ x: x + (i * 7 % 5) - 2, y: y + (k * 3 % 5) - 2, z, s: .6 + (i * 7 + k * 3) % 5 * .1 }); }));
-      const col = new Float32Array(vp.length); for (let i = 0; i < vp.length; i += 3) { tmp.setHex(part[0].sub && w.isCity(vp[i], -vp[i + 2]) ? 0xb3b89a : 0xa3b98a); col.set([tmp.r, tmp.g, tmp.b], i); } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(vp, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setIndex(ix); g.computeVertexNormals(); const m = new THREE.Mesh(g, grassy); m.castShadow = m.receiveShadow = true; group.add(m);
-      for (const [p, dir] of ends) { const at = part.indexOf(p); if (at < 0) continue; const pts = prof[at], sh = new THREE.Shape(); sh.moveTo(-pts[0][0], -4); pts.forEach(([o, z]) => sh.lineTo(-o, Math.max(-3.9, z - p.z))); sh.lineTo(-pts.at(-1)[0], -4); const hole = new THREE.Path(); hole.moveTo(-p.wl - 1, -3.9); hole.lineTo(-p.wl - 1, 6.9); hole.lineTo(p.wr + 1, 6.9); hole.lineTo(p.wr + 1, -3.9); sh.holes.push(hole);
-        const f = new THREE.ShapeGeometry(sh); f.rotateY(-Math.PI / 2); const m = new THREE.Mesh(f, cliff); m.position.set(p.x, p.z, -p.y); m.rotation.y = p.h; m.receiveShadow = true; group.add(m); arch(p, dir, [3.4, 3.4], 8.9 + Math.sin(Math.abs(p.bank)) * 2, p.sub ? concrete : masonry); const cap = new THREE.Mesh(new THREE.BoxGeometry(1.6, .5, p.wl + p.wr + 7.6), concrete); cap.position.copy(onRoad(p, 0, 0)); cap.position.set(p.x + Math.cos(p.h) * dir * .7 + Math.sin(p.h) * (p.wr - p.wl) / 2, p.z + 9.1 + Math.sin(Math.abs(p.bank)) * p.e, -(p.y + Math.sin(p.h) * dir * .7 - Math.cos(p.h) * (p.wr - p.wl) / 2)); cap.rotation.y = p.h; cap.castShadow = true; group.add(cap); } }
-  }
+  // the hill itself and the slopes beside the mouths come from hillside.js; here a face of rock closes the gap between the two, with the portal in it
+  for (const { at, ix } of hill.sheets) { const g = new THREE.BufferGeometry(), N3 = at.length, xyz = new Float32Array(N3 * 3), rgb = new Float32Array(N3 * 3), town3 = new Float32Array(N3); at.forEach(([x, y, z], i) => { const h = w.height(x, y); xyz.set([x, z, -y], i * 3); dye(tmp, x, y, { ...h, z }); rgb.set([tmp.r, tmp.g, tmp.b], i * 3); town3[i] = h.city; }); g.setAttribute('position', new THREE.BufferAttribute(xyz, 3)); g.setAttribute('color', new THREE.BufferAttribute(rgb, 3)); g.setAttribute('urban', new THREE.BufferAttribute(town3, 1)); g.setIndex(ix); g.computeVertexNormals(); const m = new THREE.Mesh(g, landMat); m.castShadow = m.receiveShadow = true; group.add(m); }
+  for (const { p, dir, line } of hill.mouths) { const sh = new THREE.Shape(); sh.moveTo(-line[0][0], -4); line.forEach(([o, z]) => sh.lineTo(-o, Math.max(-3.9, z - p.z))); sh.lineTo(-line.at(-1)[0], -4); const hole = new THREE.Path(); hole.moveTo(-p.wl - 1, -3.9); hole.lineTo(-p.wl - 1, 6.9); hole.lineTo(p.wr + 1, 6.9); hole.lineTo(p.wr + 1, -3.9); sh.holes.push(hole);
+    const f = new THREE.ShapeGeometry(sh); f.rotateY(-Math.PI / 2); const m = new THREE.Mesh(f, cliff); m.position.set(p.x, p.z, -p.y); m.rotation.y = p.h; m.receiveShadow = true; group.add(m); arch(p, dir, [3.4, 3.4], 8.9 + Math.sin(Math.abs(p.bank)) * 2, p.sub ? concrete : masonry); const cap = new THREE.Mesh(new THREE.BoxGeometry(1.6, .5, p.wl + p.wr + 7.6), concrete); cap.position.set(p.x + Math.cos(p.h) * dir * .7 + Math.sin(p.h) * (p.wr - p.wl) / 2, p.z + 9.1 + Math.sin(Math.abs(p.bank)) * p.e, -(p.y + Math.sin(p.h) * dir * .7 - Math.cos(p.h) * (p.wr - p.wl) / 2)); cap.rotation.y = p.h; cap.castShadow = true; group.add(cap); }
 
   // ---- the long bridge over the strait: two pylons and a fan of stays
   for (let i = 0; i < n; i++) if (P[i].span && P[i].bridge && !(P[(i + n - 1) % n].span && P[(i + n - 1) % n].bridge)) {
@@ -395,8 +393,8 @@ export function buildCircuit(c) {
 
   // ---- trees
   const spots = []; for (let k = 0; k < 11000 * Math.min(1.6, N.many) && spots.length < 1700 * N.many; k++) {
-    const x = x0 + 14 + r() * (x1 - x0 - 28), y = y0 + 14 + r() * (y1 - y0 - 28); if (Math.sin(x * .011 + c.length) + Math.cos(y * .013) + Math.sin((x - y) * .006) < N.thin + r() * .6 || (w.airfield && (w.airfield.paved(x, y, 6) || w.airfield.inside(x, y))) || !w.free(x, y, N.near) || (paintMap.inField(x, y) && r() < .94) || stands.some(s => Math.hypot(s.x - x, s.y - y) < 30)) continue;
-    if (w.isCity(x, y) && r() > .1) continue; const g = w.height(x, y); if (!w.clear(x, y, 5) || g.water < (w.river ? w.river.width / 2 + 9 : 14) || (w.form === 'alpine' && g.z > c.climb + 40)) continue; spots.push({ x, y, z: g.z, s: .7 + r() * .9 });
+    const x = x0 + 14 + r() * (x1 - x0 - 28), y = y0 + 14 + r() * (y1 - y0 - 28); if (Math.sin(x * .011 + c.length) + Math.cos(y * .013) + Math.sin((x - y) * .006) < N.thin + r() * .6 || (w.airfield && (w.airfield.paved(x, y, 6) || w.airfield.inside(x, y))) || !(w.free(x, y, N.near) || hill.top(x, y) && w.overhead(x, y) > 9) || (paintMap.inField(x, y) && r() < .94) || stands.some(s => Math.hypot(s.x - x, s.y - y) < 30)) continue;
+    if (w.isCity(x, y) && r() > .1) continue; const g = w.height(x, y); if (!w.clear(x, y, 5) || g.water < (w.river ? w.river.width / 2 + 9 : 14) || (w.form === 'alpine' && g.z > c.climb + 40)) continue; spots.push({ x, y, z: Math.max(g.z, hill.z(x, y)), s: .7 + r() * .9 });
   }
   for (let i = spots.length - 1; i >= 0; i--) if (plates.hides(spots[i].x, spots[i].y)) spots.splice(i, 1);
   const leafy = s => w.isCity(s.x, s.y) || Math.sin(s.x * .02 + 2) + Math.sin(s.y * .017) > (w.form === 'alpine' ? 1.3 : -.15), plantTrees = (kit, list, hues) => many(kit, vary, list, (m, s, i) => { put(m, i, V(s.x, s.y, s.z - .5), i, s.s * .95, s.s * (.8 + (i % 7) * .06), s.s * .95); m.setColorAt(i, tmp.setHex(hues[i % hues.length])); });
@@ -405,7 +403,6 @@ export function buildCircuit(c) {
   if (N.trees) { const wild = spots.filter(s => !s.row); sortTrees(N.trees, wild).forEach((l, k) => plantTrees(FLORA[N.trees[k][0]](), l, N.trees[k][2])); if (N.rows) plantTrees(FLORA[N.rows](), spots.filter(s => s.row), N.trees.find(k => k[0] === N.rows)?.[2] || [0x5c9a45]); }
   else {
   plantTrees(pineKit(), spots.filter(s => !leafy(s)), [0x4d7a5c, 0x5c8a63, 0x3f6b55]); { const soft = spots.filter(leafy); plantTrees(oakKit(), soft.filter((_, i) => i % 4), [0x76a04e, 0x86a955, 0x64904c, 0x9cae52]); plantTrees(birchKit(), soft.filter((_, i) => i % 4 === 0), [0xa3b957, 0x93b45c, 0xb4b650]); } }
-  if (hillTrees.length) plantTrees(oakKit(), hillTrees, N.trees?.find(k => k[0] === 'oak')?.[2] || [0x7a9f57, 0x6a9155, 0x8bab5e]);
   const palms = w.form === 'coast' || c.nature === 'desert' || c.nature === 'tropics', avenue = []; P.forEach((p, i) => { if (town(p) && i % 5 === 2) for (const sd of [1, -1]) { if (p.pit && (sd === w.side || p.pit.home)) continue; const o = sd * (p.e + 7.6), x = p.x - Math.sin(p.h) * o, y = p.y + Math.cos(p.h) * o; if (w.height(x, y).d > p.e + 6.6 && w.clear(x, y, 1.6)) avenue.push({ x, y, z: p.z + .7, s: palms ? .9 : .5 }); } });
   for (const st of w.streets) for (let i = 2; i < st.pts.length - 2; i += 3) { const [a, b] = [st.pts[i], st.pts[i + 1]], h = Math.atan2(b[1] - a[1], b[0] - a[0]); for (const sd of [1, -1]) { const x = a[0] - Math.sin(h) * (st.w / 2 + 1.6) * sd, y = a[1] + Math.cos(h) * (st.w / 2 + 1.6) * sd; if (avenue.length < 2600 && !st.wet[i] && w.street(x, y) > 1.3 && w.height(x, y).d > E + 9 && w.clear(x, y, .7) && !w.decks.some(d => d.pts.some(o => Math.abs(o[0] - x) < 7 && Math.abs(o[1] - y) < 7))) avenue.push({ x, y, z: onLand(x, y) + .6, s: palms ? .8 : .42 }); } }
   plantTrees(palms ? palmKit() : oakKit(), avenue, [0x6a9155, 0x7a9f57]);
