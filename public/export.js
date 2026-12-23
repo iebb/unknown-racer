@@ -140,7 +140,7 @@ export async function exportFrom(circuit, model, { step = () => {}, detail = 1 }
   const slotU = i => (i % SLOTS + .5) / SLOTS, slotV = i => 1 - (Math.floor(i / SLOTS) + .5) / SLOTS; material('colours', 'colours');
 
   // ---- what there is
-  await breathe('Looking round'); model.updateMatrixWorld(true); const inside = (o, g) => { for (let q = o; q; q = q.parent) if (q === g) return true; return false; }, all = [];      // beams and halos of light have shaders of their own, which no other game knows
+  await breathe('Looking round'); const around = u.ring?.(); model.updateMatrixWorld(true); const inside = (o, g) => { for (let q = o; q; q = q.parent) if (q === g) return true; return false; }, all = [];      // beams and halos of light have shaders of their own, which no other game knows
   model.traverse(o => { if (o.isMesh && o.geometry.attributes.position && !o.material.isShaderMaterial && !u.route.includes(o) && !(inside(o, u.dark) && !u.dark.visible)) all.push(o); });
   const moving = travellers(model, all), solids = m => { const dull = 1 - (m.metalness || 0), c = m.color ? [m.color.r * dull, m.color.g * dull, m.color.b * dull] : [1, 1, 1], e = m.emissive && !m.emissiveMap ? [m.emissive.r, m.emissive.g, m.emissive.b] : [0, 0, 0]; return { c, e }; }, hexOf = m => m.color.getHexString(), clear = m => m.transparent && !m.map;
   const tiles = { asphalt: [8, 512, [[.42, [22, .6], [32, .4]], [.1, [.875, .6], [.25, .4]]]], grass: [8, 512, [[.5, [22, .6], [32, .4]], [.16, [.875, .6], [.25, .4]]]], sand: [8, 512, [[.34, [22, .6], [32, .4]], [.1, [.875, .6], [.25, .4]]]], water: [64, 512, [[.3, [1 / 64, .6], [3 / 64, .4]], [.3, [.55, .6], [1.3, .4]], [.22, [3.1, 1]]]], cliff: [16, 512, [[.5, [.35, .6], [1, .4]], [.22, [2.3, 1]]]] };
@@ -148,7 +148,7 @@ export async function exportFrom(circuit, model, { step = () => {}, detail = 1 }
   const mats = o => [o.material].flat().map((m, i) => ({ m, group: Array.isArray(o.material) ? o.geometry.groups.filter(g => g.materialIndex === i) : [undefined] })), studio = new Studio();
   try {
     // ---- pictures of the landscape from above: the land in up to four squares, the country around it in one
-    await breathe('Painting the landscape'); const [land, ...hills] = all.filter(o => o.material.name === 'ground'), ring = all.find(o => o.material.name === 'grass' && inside(o, u.far));
+    await breathe('Painting the landscape'); const [land, ...hills] = all.filter(o => o.material.name === 'ground'), ring = all.find(o => o.material.name === 'grass' && inside(o, around));
     const lay = (o, name, nx, ny, px, rim, more = []) => {      // more: finer ground on top of it, the hills over the tunnels
       o.geometry.computeBoundingBox(); const b = o.geometry.boundingBox, x0 = b.min.x, y0 = -b.max.z, W = (b.max.x - b.min.x) / nx, H = (b.max.z - b.min.z) / ny, bare = studio.bare(o.material), sheets = [];
       for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const box = [x0 + i * W - rim, x0 + (i + 1) * W + rim, y0 + j * H - rim, y0 + (j + 1) * H + rim], id = nx * ny > 1 ? `${name}_${j * nx + i + 1}` : name; textures.set(id, { name: id, ...studio.shoot([o, ...more].map(q => [q.geometry, bare]), box, px, px, true) }); material(id, id); sheets.push({ id, box, near: new Map(), far: new Map() }); }
@@ -191,7 +191,7 @@ export async function exportFrom(circuit, model, { step = () => {}, detail = 1 }
     // stonework over the tunnel mouths: eight stones by eight rows, straight from the app's shader
     const stones = m => { if (!textures.has('masonry')) { textures.set('masonry', { name: 'masonry', ...studio.shoot([[new THREE.PlaneGeometry(8.8, 4).translate(4.4, 2, 0), studio.bare(m)]], [0, 8.8, 0, 4], 512, 256) }); material('masonry', 'masonry'); } };
 
-    const loose = [], kits = [], fronts = []; for (const o of all) { if (moving.has(o) || o === land || o === ring || hills.includes(o)) continue; const m = [o.material].flat()[0]; if (m.name === 'edge') continue; if (m.name === 'facade') fronts.push(o); else if (m.name === 'masonry' || m.name === 'cliff' || (o.geometry.index && o.geometry.type === 'BufferGeometry' && !o.isInstancedMesh && !Array.isArray(o.material))) loose.push(o); else kits.push(o); }
+    const loose = [], kits = [], fronts = []; for (const o of all) { if (moving.has(o) || o === land || o === ring || hills.includes(o)) continue; const m = [o.material].flat()[0]; if (m.name === 'facade') fronts.push(o); else if (m.name === 'masonry' || m.name === 'cliff' || (o.geometry.index && o.geometry.type === 'BufferGeometry' && !o.isInstancedMesh && !Array.isArray(o.material))) loose.push(o); else kits.push(o); }
     for (const o of loose) { sheet(o, o.material); } await breathe('Building the scenery');
 
     // ---- facades: walls with windows from three kinds of tile, a shop floor below, a plain roof

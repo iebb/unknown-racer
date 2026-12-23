@@ -10,6 +10,7 @@ import { drawKarting } from './karting.js';
 import { palaceKit } from './landmarks.js';
 import { nightify, lightMap } from './night.js';
 import { buildHorizon } from './horizon.js';
+import { createBeyond } from './beyond.js';
 import { buildRoadside } from './roadside.js';
 import { createAds, barrierPicture, ROWS } from './hoardings.js';
 import { slotAcross } from './drive.js';
@@ -72,7 +73,7 @@ export function buildCircuit(c) {
 
   // ---- landscape block
   const cell = Math.max(9, Math.sqrt((x1 - x0) * (y1 - y0) / 60000)), nx = Math.ceil((x1 - x0) / cell), ny = Math.ceil((y1 - y0) / cell);
-  const pos = new Float32Array((nx + 1) * (ny + 1) * 3), col = new Float32Array(pos.length), urban = new Float32Array(pos.length / 3), idx = []; let floor = 1e9, peak = 0;
+  const pos = new Float32Array((nx + 1) * (ny + 1) * 3), col = new Float32Array(pos.length), urban = new Float32Array(pos.length / 3), idx = [];
   const noise = 'float hs(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); } float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(hs(i), hs(i + vec2(1, 0)), f.x), mix(hs(i + vec2(0, 1)), hs(i + 1.), f.x), f.y); }';
   const pal = { grass: 0x9ab475, verge: 0xa7bf80, high: 0xc2c18c, low: 0x82a578, rock: 0x9d9a8e, pave: 0xbdbab0, slab: 0xaeaca4, snow: 0xf3f5f4, sand: 0xe0d2a8, ...N.pal }; for (const k in pal) pal[k] = new THREE.Color(pal[k]);
   const shade = (t, x, y, h) => {
@@ -84,7 +85,7 @@ export function buildCircuit(c) {
   const flatLand = (x, y) => { const u = Math.max(0, Math.min(nx - .001, (x - x0) / (x1 - x0) * nx)), v = Math.max(0, Math.min(ny - .001, (y - y0) / (y1 - y0) * ny)), i = Math.floor(u), j = Math.floor(v), f = u - i, g = v - j, z = (a, b) => pos[((j + b) * (nx + 1) + i + a) * 3 + 1]; return f > g ? z(0, 0) + (z(1, 0) - z(0, 0)) * f + (z(1, 1) - z(1, 0)) * g : z(0, 0) + (z(0, 1) - z(0, 0)) * g + (z(1, 1) - z(0, 1)) * f; };
   const soils = [];
   for (let j = 0, m = 0; j <= ny; j++) for (let i = 0; i <= nx; i++, m++) {
-    const x = x0 + (x1 - x0) * i / nx, y = y0 + (y1 - y0) * j / ny, h = soils[m] = w.height(x, y); if (w.sea !== null && h.d > 34 && w.softAt(x, y) < .5) { const b = w.beyond(x, y); if (b > -1.4 && b < 40) h.z = Math.min(h.z, w.sea - Math.min(13, (b + 1.4) * 2.1)); } floor = Math.min(floor, h.z); peak = Math.max(peak, h.z);
+    const x = x0 + (x1 - x0) * i / nx, y = y0 + (y1 - y0) * j / ny, h = soils[m] = w.height(x, y); if (w.sea !== null && h.d > 34 && w.softAt(x, y) < .5) { const b = w.beyond(x, y); if (b > -1.4 && b < 40) h.z = Math.min(h.z, w.sea - Math.min(13, (b + 1.4) * 2.1)); }
     pos.set([x, h.z, -y], m * 3); urban[m] = h.city; if (i < nx && j < ny) { const a = m, b = m + 1, d = m + nx + 1, e = d + 1; idx.push(a, b, e, a, e, d); }
   }
   bedRoads(w, { pos, nx, ny });
@@ -105,25 +106,28 @@ export function buildCircuit(c) {
       vec2 gp = vP.xz; float fw = max(fwidth(gp.x), fwidth(gp.y)), big = vn(gp * .013) * .6 + vn(gp * .041) * .4, mid = vn(gp * .17) * .6 + vn(gp * .46 + 7.) * .4, small = vn(gp * 2.6) * .55 + vn(gp * 7.) * .45, near = 1. - smoothstep(.05, .45, fw);
       diffuseColor.rgb *= ${N.ground === 'dry' ? 'mix(vec3(.93, .96, .88), vec3(1.09, 1.03, .92), smoothstep(.25, .75, big))' : 'mix(vec3(.86, .97, .84), vec3(1.13, 1.04, .90), smoothstep(.25, .75, big))'} * (1. + (mid - .5) * .26 * (1. - smoothstep(.6, 3., fw)) + (small - .5) * .34 * near);
       vec2 fc = floor(gp * 1.7); float fl = hs(fc + 3.), patchy = ${N.ground === 'dry' ? '0.' : '1.'} * smoothstep(.60, .74, vn(gp * .06 + 31.)) * step(.72, vUp); vec2 fp = fract(gp * 1.7) - .5 - (vec2(hs(fc), hs(fc + 9.)) - .5) * .5; diffuseColor.rgb = mix(diffuseColor.rgb, hs(floor(gp * .05)) > .5 ? vec3(.93, .90, .80) : vec3(.90, .74, .16), patchy * step(.55, fl) * (1. - smoothstep(.10, .16, length(fp))) * (1. - smoothstep(.06, .22, fw)) * .9); }`;
-  const paintMap = groundPaint(c, w, r), landMat = shaderAdd(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }), 'attribute float urban; varying vec3 vP; varying float vUp; varying float vCity; uniform sampler2D paintMap; ' + noise, 'vP = position; vUp = normal.y; vCity = urban;', `
-    { float q = fract(sin(dot(floor(vP.xz * .9 + vP.y), vec2(12.98, 78.2))) * 43758.5), band = sin(vP.y * 1.9 + sin(vP.x * .08) * 2.) * .5 + .5; diffuseColor.rgb = mix(diffuseColor.rgb, mix(${stony(.62)}, ${stony(.86)}, band * .7 + q * .3 * (1. - smoothstep(.3, 1.2, fwidth(vP.x)))), 1. - smoothstep(.62, .8, vUp)); }
+  const paving = `{ vec2 sp = vP.xz / 2.4, sw = fwidth(sp), sf = abs(fract(sp - .5) - .5) / max(sw, 1e-4); float near = 1. - smoothstep(.12, .45, max(sw.x, sw.y)), id = fract(sin(dot(floor(sp), vec2(12.9898, 78.233))) * 43758.5453); diffuseColor.rgb *= 1. + ((id - .5) * .07 - .16 * (1. - smoothstep(.4, 1.4, min(sf.x, sf.y)))) * near; }`;
+  const relief = steep => `
+    { float q = fract(sin(dot(floor(vP.xz * .9 + vP.y), vec2(12.98, 78.2))) * 43758.5), band = sin(vP.y * 1.9 + sin(vP.x * .08) * 2.) * .5 + .5; diffuseColor.rgb = mix(diffuseColor.rgb, mix(${stony(.62)}, ${stony(.86)}, band * .7 + q * .3 * (1. - smoothstep(.3, 1.2, fwidth(vP.x)))), (1. - smoothstep(.62, .8, vUp))${steep}); }
     float lines = vP.y / 5., f1 = abs(fract(lines - .5) - .5) / max(fwidth(lines), 1e-5), f2 = abs(fract(lines / 5. - .5) - .5) / max(fwidth(lines / 5.), 1e-5), fade = smoothstep(.0035, .012, fwidth(lines)) * (1. - smoothstep(.12, .5, fwidth(lines)));
     diffuseColor.rgb *= 1. - (.13 * (1. - smoothstep(.1, 1.1, f1)) + .12 * (1. - smoothstep(.4, 1.4, f2))) * fade;
-    ${soil}
-    else { vec2 sp = vP.xz / 2.4, sw = fwidth(sp), sf = abs(fract(sp - .5) - .5) / max(sw, 1e-4); float near = 1. - smoothstep(.12, .45, max(sw.x, sw.y)), id = fract(sin(dot(floor(sp), vec2(12.9898, 78.233))) * 43758.5453); diffuseColor.rgb *= 1. + ((id - .5) * .07 - .16 * (1. - smoothstep(.4, 1.4, min(sf.x, sf.y)))) * near; }
+    ${soil}`;
+  const paintMap = groundPaint(c, w, r), landMat = shaderAdd(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }), 'attribute float urban; varying vec3 vP; varying float vUp; varying float vCity; uniform sampler2D paintMap; ' + noise, 'vP = position; vUp = normal.y; vCity = urban;', `${relief('')}
+    else ${paving}
     vec4 pt = texture2D(paintMap, vec2((vP.x - ${F(x0)}) / ${F(x1 - x0)}, (-vP.z - ${F(y0)}) / ${F(y1 - y0)})); if (pt.a > .01) diffuseColor.rgb = mix(diffuseColor.rgb, pt.rgb, pt.a);`, { paintMap: { value: paintMap } });
+  // The same soil past the edge of the map, where nothing is painted: see beyond.js. `urban` says more there: below 0 a field with its furrows, 1 paving, 1.2 a pavement, 2 a road.
+  const farSoil = () => shaderAdd(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide }), 'attribute float urban; varying vec3 vP; varying float vUp; varying float vCity; varying float vSeam; ' + noise, 'vP = position; vUp = normal.y; vSeam = step(5., urban); vCity = urban - 10. * vSeam;', `${relief(' * step(vCity, .5)')}
+    else if (vCity < 1.6) ${paving}
+    else { vec2 gp = vP.xz; float near = 1. - smoothstep(.05, .5, max(fwidth(gp.x), fwidth(gp.y))); diffuseColor.rgb *= 1. + (vn(gp * 6.) - .5) * .16 * near + (vn(gp * .09) - .5) * .12; }
+    if (vCity < -.5) { float a = (-vCity - 1.) * 3.4907, q = dot(vP.xz, vec2(cos(a), -sin(a))) / 4.2, wide = fwidth(q); diffuseColor.rgb *= 1. - .1 * smoothstep(.34, .5, abs(fract(q) - .5)) * (1. - smoothstep(.25, .8, wide)); }
+    outGlow = vCity > 1.6 ? .45 : vCity > 1.1 ? .42 : vCity > .5 ? .13 : .0;`);
   landMat.map2 = paintMap;
   const ground = new THREE.Mesh(land, landMat); ground.receiveShadow = true; ground.castShadow = w.form === 'alpine'; group.add(ground);
   const onLand = (x, y) => Math.max(flatLand(x, y), hill.z(x, y));
-  const deep = floor - 30, wall = [], at = (i, j) => { const m = (j * (nx + 1) + i) * 3; return [pos[m], pos[m + 1], pos[m + 2]]; };
-  const side = (a, b) => { const A = at(...a), B = at(...b); wall.push(...A, A[0], deep, A[2], ...B, ...B, A[0], deep, A[2], B[0], deep, B[2]); };
-  for (let i = 0; i < nx; i++) { side([i, 0], [i + 1, 0]); side([i + 1, ny], [i, ny]); }
-  for (let j = 0; j < ny; j++) { side([0, j + 1], [0, j]); side([nx, j], [nx, j + 1]); }
-  const wg = new THREE.BufferGeometry(); wg.setAttribute('position', new THREE.Float32BufferAttribute(wall, 3)); wg.computeVertexNormals(); group.add(new THREE.Mesh(wg, flat({ color: 0x5f7468, name: 'edge' })));
 
   // ---- water
-  const water = shaderAdd(flat({ color: 0x4795ab, roughness: .72 }), `varying vec3 vP; ${noise}`, 'vP = position;', `vec2 wp = vP.xz; float wf = max(fwidth(wp.x), fwidth(wp.y)), w0 = vn(wp * .012) * .6 + vn(wp * vec2(.05, .03)) * .4, w1 = vn(wp * vec2(.55, .32) + 3.) * .6 + vn(wp * vec2(1.3, .8)) * .4, w2 = vn(wp * vec2(3.1, 1.7));
-    diffuseColor.rgb *= (.86 + .30 * w0) * (1. + (w1 - .5) * .30 * (1. - smoothstep(.5, 2.5, wf)) + (w2 - .5) * .22 * (1. - smoothstep(.1, .5, wf))); diffuseColor.rgb += vec3(.20, .22, .22) * smoothstep(.70, .82, w1 * .6 + w2 * .4) * (1. - smoothstep(.2, 1., wf));`);
+  const waves = () => shaderAdd(flat({ color: 0x4795ab, roughness: .72 }), `varying vec3 vP; ${noise}`, 'vP = position;', `vec2 wp = vP.xz; float wf = max(fwidth(wp.x), fwidth(wp.y)), w0 = vn(wp * .012) * .6 + vn(wp * vec2(.05, .03)) * .4, w1 = vn(wp * vec2(.55, .32) + 3.) * .6 + vn(wp * vec2(1.3, .8)) * .4, w2 = vn(wp * vec2(3.1, 1.7));
+    diffuseColor.rgb *= (.86 + .30 * w0) * (1. + (w1 - .5) * .30 * (1. - smoothstep(.5, 2.5, wf)) + (w2 - .5) * .22 * (1. - smoothstep(.1, .5, wf))); diffuseColor.rgb += vec3(.20, .22, .22) * smoothstep(.70, .82, w1 * .6 + w2 * .4) * (1. - smoothstep(.2, 1., wf));`); const water = waves();
   if (w.sea !== null) {                  // only where there is sea: a full sheet would flood the tunnel ramps
     const G = 12, a = x0 + .3, b = y0 + .3, u = (x1 - x0 - .6) / Math.ceil((x1 - x0) / G), v = (y1 - y0 - .6) / Math.ceil((y1 - y0) / G), mx = Math.round((x1 - x0 - .6) / u), my = Math.round((y1 - y0 - .6) / v), vp = [], ix = [], id = new Map(), deepAt = Array.from({ length: (mx + 1) * (my + 1) }, (_, k) => w.beyond(a + (k % (mx + 1)) * u, b + Math.floor(k / (mx + 1)) * v));
     const vert = (i, j) => { const k = j * (mx + 1) + i; if (!id.has(k)) { id.set(k, vp.length / 3); vp.push(a + i * u, w.sea, -(b + j * v)); } return id.get(k); }, skirt = (i0, j0, i1, j1) => { const k = vp.length / 3; for (const [i, j] of [[i0, j0], [i1, j1]]) for (const z of [0, -7]) vp.push(a + i * u, w.sea + z, -(b + j * v)); ix.push(k, k + 1, k + 3, k, k + 3, k + 2); };
@@ -345,7 +349,7 @@ export function buildCircuit(c) {
 
   // ---- city blocks with window grids
   // Style 0 is an apartment block, 1 a glass tower, 2 an office block. All have a glazed shop floor at street level.
-  const facade = shaderAdd(flat({ roughness: .8 }), 'attribute vec3 info; varying vec3 vL; varying vec3 vNo; varying vec3 vInfo;', 'vL = position * vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz)); vNo = normal; vInfo = info;', `
+  const windows = `
     if (abs(vNo.y) < .5) {
       float up = vL.y - vInfo.z, across = abs(vNo.x) > .5 ? vL.z : vL.x; bool shop = up < 4.2; float glassy = step(.5, vInfo.x) * step(vInfo.x, 1.5), office = step(1.5, vInfo.x);
       vec2 size = shop ? vec2(3.4, 4.2) : mix(mix(vec2(2.9, 3.3), vec2(1.5, 3.6), glassy), vec2(4.2, 3.6), office), g = vec2(across, shop ? up : up - 4.2) / size, fw = max(fwidth(g), 1e-4), f = fract(g); vec2 id = floor(g);
@@ -358,7 +362,10 @@ export function buildCircuit(c) {
       diffuseColor.rgb = mix(body, pane, mix(win, cover, far)); float warm = .25; float on = shop ? .75 : step(mix(.62, .66, max(glassy, office)), h1); if (!shop && glassy + office > .5) {       // offices are lit by the floor and by the suite, not pane by pane
         float who = fract(vInfo.y * .137), run = floor((id.x + floor(who * 9.)) / (glassy > .5 ? 2. + floor(fract(id.y * .618 + who) * 3.) : 2.)), h2 = fract(sin(dot(vec2(run, id.y) + vInfo.y, vec2(39.346, 11.135))) * 43758.5453), h3 = fract(sin(dot(vec2(id.y, vInfo.y), vec2(27.61, 57.58))) * 43758.5453);
         on = max(step(.95, h3) * .7, step(1. - (.10 + .16 * who), h2) * (.3 + .7 * fract(h2 * 31.7))) * (.72 + .28 * h1); warm = fract(h2 * 17.3 + who); }
-      vec3 lamp = shop ? vec3(1., .78, .46) : warm < .7 ? vec3(1., .74, .42) : vec3(.94, .92, .80); glowAdd = lamp * mix(win * on * (.55 + .4 * h1), cover * on * .5, far) * .82; }`); facade.userData.lit = .3;
+      vec3 lamp = shop ? vec3(1., .78, .46) : warm < .7 ? vec3(1., .74, .42) : vec3(.94, .92, .80); glowAdd = lamp * mix(win * on * (.55 + .4 * h1), cover * on * .5, far) * .82; }`;
+  const facade = shaderAdd(flat({ roughness: .8 }), 'attribute vec3 info; varying vec3 vL; varying vec3 vNo; varying vec3 vInfo;', 'vL = position * vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz)); vNo = normal; vInfo = info;', windows); facade.userData.lit = .3;
+  // the same walls as plain corners instead of boxes, each of which knows its place on the wall
+  const farFacade = () => { const m = shaderAdd(flat({ roughness: .8, vertexColors: true }), 'attribute vec2 info; attribute vec2 spot; varying vec3 vL; varying vec3 vNo; varying vec3 vInfo;', 'vL = vec3(spot, 0.); vNo = vec3(0., 0., 1.); vInfo = vec3(info, 0.);', `${windows} outGlow = .34 * (1. - smoothstep(1., 15., vL.y));`); m.userData.lit = .3; return m; };
   const look = styleOf(c), neonBars = [], bodies = [], needles = [], caps = [], plant = [], hips = [], slabs = [], shift = (b, u, v) => [b.x + Math.cos(b.rot) * u - Math.sin(b.rot) * v, b.y + Math.sin(b.rot) * u + Math.cos(b.rot) * v];
   for (const b of w.lots) {
     const g = b.z, tint2 = look.walls[b.tone], total = b.top - b.z + b.h, style = total > 34 ? (b.tone % 2 ? 1 : 2) : b.tone % 3 === 2 ? 2 : 0;
@@ -414,14 +421,15 @@ export function buildCircuit(c) {
   for (const [p, o, s] of lampAt) heads.push(onRoad(p, o - s * 2.2, 8.2)); for (const st of w.streets) for (let i = 3; i < st.pts.length - 2 && heads.length < 5200; i += 5) { const a = st.pts[i]; if (w.overhead(a[0], a[1]) > 5) heads.push(V(a[0], a[1], onLand(a[0], a[1]) + 7)); } for (const q of w.quays) q.forEach((a, i) => { if (i % 4 === 2) heads.push(V(a[0], a[1], a[2] + 4.4)); });
   for (const q of w.country?.glow || []) heads.push(V(...q));
   if (masts.length) { const m = new THREE.InstancedMesh(mastLightKit(), vary, masts.length); masts.forEach(([at, h], i) => put(m, i, at, h)); after.add(m); }
-  { const el = document.createElement('canvas'); el.width = el.height = 64; const g = el.getContext('2d'), f = g.createRadialGradient(32, 32, 0, 32, 32, 32); f.addColorStop(0, 'rgba(255,255,255,1)'); f.addColorStop(.18, 'rgba(255,240,205,.75)'); f.addColorStop(1, 'rgba(255,214,150,0)'); g.fillStyle = f; g.fillRect(0, 0, 64, 64); const t = new THREE.CanvasTexture(el); t.colorSpace = THREE.SRGBColorSpace; const geo = new THREE.BufferGeometry().setFromPoints(heads); after.add(new THREE.Points(geo, new THREE.PointsMaterial({ map: t, size: 7, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, color: 0xffe9c4 }))); }
-  const far = buildHorizon({ w, onLand, shade, pal, flat, grassy, facade, water, r: rngFrom('far' + c.seed), nature: N }); far.visible = fine.visible = false; group.add(far);
+  let halo; { const el = document.createElement('canvas'); el.width = el.height = 64; const g = el.getContext('2d'), f = g.createRadialGradient(32, 32, 0, 32, 32, 32); f.addColorStop(0, 'rgba(255,255,255,1)'); f.addColorStop(.18, 'rgba(255,240,205,.75)'); f.addColorStop(1, 'rgba(255,214,150,0)'); g.fillStyle = f; g.fillRect(0, 0, 64, 64); halo = new THREE.CanvasTexture(el); halo.colorSpace = THREE.SRGBColorSpace; const geo = new THREE.BufferGeometry().setFromPoints(heads); after.add(new THREE.Points(geo, new THREE.PointsMaterial({ map: halo, size: 7, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, color: 0xffe9c4 }))); }
+  fine.visible = false; let far = null;      // other games get a plain ring of land round the map; it is made when somebody asks for it
   const fun = [drawPark, drawKarting].map(draw => draw({ c, w, group, after, fine, many, put, V, onLand, flat, vary })).filter(Boolean);
   group.add(after); lightMap(c, w); nightify(group);
   for (const [name, m] of Object.entries({ ground: landMat, asphalt, sand: sandy, grass: grassy, kerb, astro, water, facade, masonry, cliff, fence: mesh })) m.name = name;      // export.js goes by these
-  group.userData = { pockets: group.userData.pockets, far, fine, dark: after, drive, route, paintMap, size: Math.max(x1 - x0, y1 - y0), w: x1 - x0, d: y1 - y0, mid: V((x0 + x1) / 2, (y0 + y1) / 2, c.climb * .4) };
+  const beyond = createBeyond({ c, w, nature: N, style: look, rim: flatLand, cells: [nx, ny], tint: (x, y, z, city, water) => dye(tmp, x, y, { z, d: 200, city, water }).toArray(), mats: { soil: farSoil(), facade: farFacade(), plain: flat({ vertexColors: true }), water: waves() }, halo });
+  group.userData = { pockets: group.userData.pockets, beyond, ring() { if (!far) { far = buildHorizon({ w, onLand, shade, pal, flat, grassy, facade, water, r: rngFrom('far' + c.seed), nature: N }); far.visible = false; group.add(far); } return far; }, fine, dark: after, drive, route, paintMap, size: Math.max(x1 - x0, y1 - y0), w: x1 - x0, d: y1 - y0, mid: V((x0 + x1) / 2, (y0 + y1) / 2, c.climb * .4) };
   if (fun.length) { const roads = group.userData.drive; group.userData.drive = dt => { roads(dt); for (const f of fun) f(dt); }; }
   return group;
 }
 
-export function dispose(o) { o.userData.paintMap?.dispose(); o.traverse(m => { m.geometry?.dispose(); for (const x of [m.material].flat()) if (x) { x.map?.dispose(); x.dispose(); } if (m.isInstancedMesh) m.dispose(); }); }
+export function dispose(o) { o.userData.beyond?.dispose(); o.userData.paintMap?.dispose(); o.traverse(m => { m.geometry?.dispose(); for (const x of [m.material].flat()) if (x) { x.map?.dispose(); x.dispose(); } if (m.isInstancedMesh) m.dispose(); }); }

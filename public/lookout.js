@@ -31,7 +31,7 @@ export function plain(c) {
 export async function survey(renderer, model, c) {
   const THREE = await import('three'), { box } = c.scenery, W = box.x1 - box.x0, H = box.y1 - box.y0, most = Math.min(4096, renderer.capabilities.maxTextureSize), k = Math.min(most / Math.max(W, H), 2), w = Math.floor(W * k / 2) * 2, h = Math.floor(H * k / 2) * 2, lo = -60, hi = 440;
   // only what is solid: no glass, fences, halos or clouds, and no posts, which nobody minds in a picture
-  const hidden = [], hide = o => { hidden.push(o); o.visible = false; }, size = new THREE.Vector3(); for (const o of [model.userData.far, ...(model.userData.route || [])]) if (o?.visible) hide(o);
+  const hidden = [], hide = o => { hidden.push(o); o.visible = false; }, size = new THREE.Vector3(); for (const o of model.userData.route || []) if (o?.visible) hide(o);
   model.traverseVisible(o => { if (o.isPoints || o.isLine || o.isSprite) return hidden.push(o); if (!o.isMesh) return; if ([o.material].flat().every(m => m.transparent)) return hidden.push(o); if (!o.isInstancedMesh) return; o.geometry.boundingBox || o.geometry.computeBoundingBox(); o.geometry.boundingBox.getSize(size); if (Math.max(size.x, size.z) < .35) hidden.push(o); }); for (const o of hidden) o.visible = false;
   const mat = new THREE.ShaderMaterial({ side: THREE.DoubleSide, vertexShader: 'varying float vH; void main(){ vec4 p = vec4(position, 1.);\n#ifdef USE_INSTANCING\np = instanceMatrix * p;\n#endif\np = modelMatrix * p; vH = p.y; gl_Position = projectionMatrix * viewMatrix * p; }',
     fragmentShader: `varying float vH; void main(){ float h = clamp((vH - (${lo}.)) / ${hi - lo}., 0., 1.) * 65535., a = floor(h / 256.); gl_FragColor = vec4(a / 255., (h - a * 256.) / 255., 0., 1.); }` });

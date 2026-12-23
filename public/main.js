@@ -6,7 +6,7 @@ import { prepare, generate, alter, anchor, VERSION } from './generator.js';
 import { find, address, write, typed, suits, moves } from './link.js';
 import { createEditor } from './edit.js';
 import { createLibrary, openLibrary } from './library.js';
-import { buildWorld } from './world.js';
+import { buildWorld, smooth } from './world.js';
 import { createMinimap } from './minimap.js';
 import { figures, turnArrow } from './figures.js';
 import { createDrive, autopilot, pitCrew } from './drive.js';
@@ -62,13 +62,13 @@ const car = buildCar(); nightify(car); scene.add(car); const tail = brakeLight()
 const rivals = createRivals(scene), ghostCar = createGhostCar(), gantry = createStartLights(), pitwork = createPitwork(scene, car.userData.wheels, car.children[0].geometry), diagram = createDiagram($('wheels')), pitcam = createPitcam(), pithud = createPitHud(), marshals = createMarshals(scene); nightify(gantry); scene.add(ghostCar, gantry);
 const sound = createSound(), effects = createEffects(scene, { onRoad, circuit: () => C }); let stands = [];
 const sky = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 20), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, depthTest: false, vertexShader: 'varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix * vec4(mat3(modelViewMatrix) * position, 1.); gl_Position.z = gl_Position.w * .999; }',
-  fragmentShader: `varying vec3 d; uniform float uNight; float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); } float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + 1.), f.x), f.y); }
-  void main(){ vec3 v = normalize(d); vec3 c = mix(vec3(.875, .906, .902), vec3(.36, .58, .76), smoothstep(0., .55, v.y)); vec2 az = normalize(v.xz + 1e-5) + 20.; for (int k = 0; k < 2; k++) { float q = float(k), hl = .012 + .026 * n(az * (3. - q) + 9. * q) + .012 * n(az * 11. + q * 4.) + .004 * n(az * 40.) - q * .008; c = mix(c, mix(vec3(.80, .86, .88), vec3(.72, .81, .84), q), step(v.y, hl) * smoothstep(-.01, .012, v.y) * .8); } if (v.y > .02) { vec2 p = v.xz / (v.y + .12) * 1.6; float q = n(p) * .5 + n(p * 2.1) * .28 + n(p * 4.3) * .15 + n(p * 9.) * .07; c = mix(c, vec3(.98, .98, .96), smoothstep(.5, .74, q) * smoothstep(.02, .2, v.y) * .85); } float s = max(0., dot(v, normalize(vec3(-.75, .95, -.45)))); c += vec3(1., .85, .6) * (pow(s, 400.) + .12 * pow(s, 12.)); if (uNight > .5) { c = mix(vec3(.20, .17, .20), vec3(.02, .035, .075), smoothstep(-.02, .32, v.y)); vec2 g = vec2(atan(v.z, v.x) * 90., v.y * 120.), i = floor(g); float star = step(.985, h(i)) * smoothstep(.45, .0, length(fract(g) - .5)) * smoothstep(.1, .4, v.y); c += star * (.4 + .6 * h(i + 7.)); float m = dot(v, normalize(vec3(-.75, .95, -.45))); c += vec3(.95, .95, .88) * smoothstep(.99955, .9997, m) + vec3(.10, .12, .16) * pow(max(0., m), 60.); } gl_FragColor = vec4(c, 1.); }` })); sky.material.uniforms.uNight = NIGHT.uNight; sky.renderOrder = -10; sky.frustumCulled = false; sky.visible = false; scene.add(sky);
+  fragmentShader: `varying vec3 d; uniform float uNight; uniform vec3 uDusk; float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); } float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + 1.), f.x), f.y); }
+  void main(){ vec3 v = normalize(d); vec3 c = mix(vec3(.875, .906, .902), vec3(.36, .58, .76), smoothstep(0., .55, v.y)); vec2 az = normalize(v.xz + 1e-5) + 20.; for (int k = 0; k < 2; k++) { float q = float(k), hl = .012 + .026 * n(az * (3. - q) + 9. * q) + .012 * n(az * 11. + q * 4.) + .004 * n(az * 40.) - q * .008; c = mix(c, mix(vec3(.80, .86, .88), vec3(.72, .81, .84), q), step(v.y, hl) * smoothstep(-.01, .012, v.y) * .8); } if (v.y > .02) { vec2 p = v.xz / (v.y + .12) * 1.6; float q = n(p) * .5 + n(p * 2.1) * .28 + n(p * 4.3) * .15 + n(p * 9.) * .07; c = mix(c, vec3(.98, .98, .96), smoothstep(.5, .74, q) * smoothstep(.02, .2, v.y) * .85); } float s = max(0., dot(v, normalize(vec3(-.75, .95, -.45)))); c += vec3(1., .85, .6) * (pow(s, 400.) + .12 * pow(s, 12.)); if (uNight > .5) { c = mix(uDusk, vec3(.02, .035, .075), smoothstep(-.02, .32, v.y)); vec2 g = vec2(atan(v.z, v.x) * 90., v.y * 120.), i = floor(g); float star = step(.985, h(i)) * smoothstep(.45, .0, length(fract(g) - .5)) * smoothstep(.1, .4, v.y); c += star * (.4 + .6 * h(i + 7.)); float m = dot(v, normalize(vec3(-.75, .95, -.45))); c += vec3(.95, .95, .88) * smoothstep(.99955, .9997, m) + vec3(.10, .12, .16) * pow(max(0., m), 60.); } gl_FragColor = vec4(c, 1.); }` })); sky.material.uniforms.uNight = NIGHT.uNight; sky.material.uniforms.uDusk = { value: new THREE.Color(.169, .153, .188) }; sky.renderOrder = -10; sky.frustumCulled = false; sky.visible = false; scene.add(sky);
 /** Shadows cover the whole model from above, and only the surroundings of the car at road level, where they can be sharp. */
-const lit = new THREE.Vector3(1e9, 0, 0); let near2 = null;
-function aimSun(close) {
-  const u = model.userData, k = close ? 150 : u.size * .78, t = close ? car.position : u.mid; if (near2 === close && (!close || t.distanceTo(lit) < 45)) return; near2 = close; lit.copy(t);
-  sun.target.position.copy(t); sun.position.copy(t).add(v3.set(-.75, .95, -.45).multiplyScalar(close ? 420 : k)); Object.assign(sun.shadow.camera, { left: -k, right: k, top: k, bottom: -k, near: 1, far: close ? 1100 : k * 3.4 }); sun.shadow.camera.updateProjectionMatrix(); sun.shadow.normalBias = close ? .12 : 1.2; renderer.shadowMap.needsUpdate = true;
+const lit = new THREE.Vector3(1e9, 0, 0); let near2 = null, shown0 = '';
+function aimSun(close, D0 = 1e9) {
+  const u = model.userData, whole = u.size * .78, k = close ? 150 : Math.min(whole, Math.max(240, D0 * 1.2)), t = close ? car.position : k < whole * .8 ? controls.target : u.mid, tiles = u.beyond.near; if (near2 && near2 / k > .72 && near2 / k < 1.4 && t.distanceTo(lit) < k * .3 && tiles === shown0) return; near2 = k; lit.copy(t); shown0 = tiles;
+  sun.target.position.copy(t); sun.position.copy(t).add(v3.set(-.75, .95, -.45).multiplyScalar(Math.max(420, k))); Object.assign(sun.shadow.camera, { left: -k, right: k, top: k, bottom: -k, near: 1, far: Math.max(1100, k * 3.4) }); sun.shadow.camera.updateProjectionMatrix(); sun.shadow.normalBias = Math.min(1.2, k * .0008); renderer.shadowMap.needsUpdate = true;
 }
 const beacon = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), new THREE.MeshBasicMaterial({ color: 0xe23a0f, depthTest: false })); beacon.renderOrder = 9; scene.add(beacon);
 
@@ -125,7 +125,7 @@ let turn = 0, made = null; function make(push) {
 }
 const build = o => { adopt(o); make(true); };
 function show(c) {
-  if (S.view === 'drive') leave(); c.scenery = buildWorld(c); C = c; if (model) { scene.remove(model); dispose(model); } model = buildCircuit(c); scene.add(model); effects.clear(); stands = placeStands(c, c.scenery); setTime();
+  if (S.view === 'drive') leave(); c.scenery = buildWorld(c); C = c; if (model) { scene.remove(model, model.userData.beyond.group); dispose(model); } model = buildCircuit(c); scene.add(model, model.userData.beyond.group); effects.clear(); stands = placeStands(c, c.scenery); setTime();
   const u = model.userData; near2 = null; aimSun(false);
   controls.maxDistance = u.size * 3.2; S.t = 0; S.piece = -1; let num = 0;
   c.pieces.forEach(p => { p.num = p.type === 'bend' ? ++num : 0; });
@@ -181,17 +181,25 @@ function settleCar(i, x, y, h, lift = 0, lean = 0) {
   const [a, b, c, d] = feet.map(f => f[2]), up = (a + b - c - d) / 2 / 3.57, tilt = (a + c - b - d) / 2 / 1.9, mid = (a + b) / 2 - up * 1.85, z = mid + lift + Math.max(0, ...feet.map(([u, l, g]) => g - mid - up * u - tilt * l));
   const pitch = Math.atan(up); car.position.set(x, z, -y); car.rotation.set(Math.atan(tilt * Math.cos(pitch)) + lean, h, pitch, 'YZX'); return pitch;
 }
-globalThis.gp = { camera, controls, get circuit() { return C; }, look(x, y, z, back = 160, up = 90, turn = 0) { fly = null; controls.autoRotate = false; controls.target.set(x, z, -y); camera.position.set(x + Math.cos(turn) * back, z + up, -y + Math.sin(turn) * back); } };      // for poking around from the console
+globalThis.gp = { camera, controls, get beyond() { return model?.userData.beyond; }, get circuit() { return C; }, look(x, y, z, back = 160, up = 90, turn = 0) { fly = null; controls.autoRotate = false; controls.target.set(x, z, -y); camera.position.set(x + Math.cos(turn) * back, z + up, -y + Math.sin(turn) * back); } };      // for poking around from the console
 globalThis.gp.scene = scene;
 Object.assign(globalThis.gp, { rivals, go: (mode, o) => { if (S.view !== 'drive') enter(); begin(mode, o); } }); Object.defineProperties(globalThis.gp, { drive: { get: () => drive }, contest: { get: () => contest } });      // gp.go('race', { laps: 3, rivals: 11, level: 'hard', slot: 'back' }) skips the menu
 const eye = new THREE.Vector3(), look = new THREE.Vector3(), v3 = new THREE.Vector3(); let last = performance.now(), snap = true, slow = 0;
+/** Fog on the ground. From higher up it lifts, and the land fades with its distance from the map instead: see beyond.js. After dark the haze is darker from above. */
+const dusk = new THREE.Color(), murk = new THREE.Color();
+function veil(low, D0) {
+  const t = low ? 1 : S.view === 'top' ? 0 : 1 - smooth(600, 1700, D0); scene.fog.near = low ? 500 : 900 / Math.max(1e-3, t); scene.fog.far = low ? 3200 : 3700 / Math.max(1e-3, t);
+  if (NIGHT.uNight.value) { scene.fog.color.copy(dusk.setHex(0x10161f)).lerp(murk.setHex(0x2b2730), low ? 1 : t); scene.background.copy(scene.fog.color); scene.fog.color.getRGB(sky.material.uniforms.uDusk.value, THREE.SRGBColorSpace); }
+}
+const around = (dt, ms) => model.userData.beyond.update(camera, S.view === 'drive' || S.view === 'chase' ? car.position : controls.target, { near: scene.fog.near, sight: scene.fog.far, dt, ms });
+
 function frame(now) {
   requestAnimationFrame(frame); const dt = Math.min(.1, (now - last) / 1000); last = now; if (!C) return;
   if (film?.frame(dt)) return;      // a replay or a race film is on
-  const low = S.view === 'drive' || S.view === 'chase' && chaser.far < 240, D0 = low ? 0 : camera.position.distanceTo(controls.target), ground = low || S.view !== 'top' && D0 < 1100 && camera.position.y - controls.target.y < D0 * .66; sky.visible = model.userData.far.visible = model.userData.fine.visible = ground; for (const m of model.userData.route) m.visible = (aids.route || editor.on) && D0 > 420; scene.fog.near = low ? 500 : ground ? 900 : 1e5; scene.fog.far = low ? 3200 : ground ? 3700 : 2e5; if (S.view === 'drive' ? !race.halt : S.playing) model.userData.drive(dt); aimSun(low);
+  const low = S.view === 'drive' || S.view === 'chase' && chaser.far < 240, D0 = low ? 0 : camera.position.distanceTo(controls.target), ground = low || S.view !== 'top' && D0 < 1100 && camera.position.y - controls.target.y < D0 * .66; sky.visible = S.view !== 'top'; model.userData.fine.visible = ground; for (const m of model.userData.route) m.visible = (aids.route || editor.on) && D0 > 420; veil(low, D0); if (S.view === 'drive' ? !race.halt : S.playing) model.userData.drive(dt); aimSun(low, D0);
   // slower machines get a lower resolution instead of a slideshow
   if (low && document.hasFocus()) { slow = dt > .026 ? slow + dt : Math.max(0, slow - dt * 2); if (slow > 1.5 && detail > .55) { detail *= .8; slow = 0; effects.quality(detail); resize(); } }
-  if (S.view === 'drive') { padPause(); if (!race.halt || race.peek) { race.peek = false; driveFrame(race.halt ? 0 : dt); if (!race.halt) feedback(dt); } renderer.render(scene, camera); return; }
+  if (S.view === 'drive') { padPause(); if (!race.halt || race.peek) { race.peek = false; driveFrame(race.halt ? 0 : dt); if (!race.halt) feedback(dt); } around(dt, 4); renderer.render(scene, camera); return; }
   if (S.playing) S.t = (S.t + dt) % C.lap;
   const p = sample(S.t); settleCar(p.i, p.x, p.y, p.h); for (const w of car.userData.wheels) w.rotation.z -= p.v * dt / .36 * (S.playing ? 1 : 0); tail.set(S.playing && sample((S.t + .1) % C.lap).v < p.v - .8 ? 1 : 0);
   const chase = S.view === 'chase'; beacon.visible = !chase; car.visible = true; let settled = null;
@@ -204,7 +212,7 @@ function frame(now) {
   if (p.piece !== S.piece) { S.piece = p.piece; for (const li of $('order').children) li.setAttribute('aria-current', li.dataset.ids.split(',').includes(String(p.piece))); }
   figures($('speed'), Math.round(p.v * 3.6)); figures($('clock'), mmss(S.t)); if (document.activeElement !== $('scrub') || S.playing) $('scrub').value = p.s / C.length * 1000; drawHead(p.s);
   $('mini').hidden = !chase || !$('card').hidden || aids.map === 'off'; if (chase) drawMini(p); showLine(chase && chaser.far < 240 ? { i: p.i, v: p.v } : null);
-  placeLabels(chase); renderer.render(scene, camera); settled?.(); editor.frame();
+  placeLabels(chase); around(dt, low ? 4 : 8); renderer.render(scene, camera); settled?.(); editor.frame();
 }
 function placeLabels(chase) {
   camera.updateMatrixWorld(); const boxes = [$('views'), $('card')].filter(e => !e.hidden).map(e => e.getBoundingClientRect()).map(b => [b.left, b.right, b.top, b.bottom]), w = innerWidth, h = innerHeight, a = clearArea(), far = chase && chaser.far < 240 ? 420 : 1e9;
