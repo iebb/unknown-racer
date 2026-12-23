@@ -49,14 +49,16 @@ export function createPilot(c, drive, { seed = '', pace = 1, push = 1, slips = .
     // someone right behind before a corner: cover the inside, once per straight
     const chaser = near.find(q => q.g < -4 && q.g > -14 && q.o.v > car.v - 1); if (chaser && nerve > .5 && brakeZone && nx.far > 40 && !near.some(q => q.g > -4 && q.g < 40)) { if (guard?.side !== nx.side) guard = { side: nx.side, on: r() < nerve * .6 }; } else if (!brakeZone || !chaser) guard = null;
     const heading = due() && toPits() < 330; let best = Infinity, goal = me.goal; const base = P[(i + Math.round(v * .25)) % n].line;
-    for (let q = -6; q <= 6; q++) {
-      const dev = q * 1.3, mid = (i + Math.round(v * 1.1 / 4)) % n; if (q && Math.abs(P[mid].line + dev) > edge(P[mid]) + .7) continue;
-      let cost = Math.abs(dev) * .13 + Math.abs(dev - me.goal) * .2 + (speed(mid, 0) - speed(mid, dev)) / Math.max(speed(mid, 0), 1) * 9;
+    // every lane of the road is worth a look; on a straight none of them is longer than another, so with company around it costs less to leave the line
+    const mid = (i + Math.round(v * 1.1 / 4)) % n, all = Math.ceil((edge(P[mid]) + Math.abs(P[mid].line)) / 1.3), free = !brakeZone && nx.far > 120 && near.some(q => q.g > -8 && q.g < 45) ? .05 : .13;
+    for (let q = -all; q <= all; q++) {
+      const dev = q * 1.3; if (q && Math.abs(P[mid].line + dev) > edge(P[mid]) + .7) continue;
+      let cost = Math.abs(dev) * free + Math.abs(dev - me.goal) * .2 + (speed(mid, 0) - speed(mid, dev)) / Math.max(speed(mid, 0), 1) * 9;
       if (me.slip) cost += Math.abs(dev - me.slip.dev) * .5; if (me.hold < 99) cost += Math.abs(dev) * .35; if (guard?.on) cost += Math.abs(lane(mid, dev) - guard.side * (edge(P[mid]) - 1.6)) * .28; if (me.merge > 0 || heading) cost += Math.abs(lane(mid, dev) - pits.side * Math.min(4.3, edge(P[mid]))) * (heading ? 1.2 : .9); if (me.calm) cost += Math.abs(lane(mid, dev) - (P[mid].pit ? -Math.sign(P[mid].pit.off) : 1) * edge(P[mid])) * .3;
       for (const { o, g, dev: od } of near) {
         const slows = o.boxing && !o.pit ? 6 : 0; const rush = Math.max(v, Math.min(aim, v + 6)) - Math.max(Math.min(o.v, 21), o.v - slows), meet = Math.abs(rush) > 7 ? [(g - Math.sign(rush) * 6) / rush, g / rush, (g + Math.sign(rush) * 6) / rush].filter(t => t > .15 && t < 3.6) : [.3, .7, 1.2, 1.9, 2.8]; for (const t of meet) {
           const ov = Math.max(Math.min(o.v, 21), o.v - slows * t), gap = g + (ov - Math.max(v, Math.min(aim, v + 8 * t))) * t; if (Math.abs(gap) > LONG + 1.4) continue; const mine = lane(i + Math.round(v * t / 4), me.dev + clamp(dev - me.dev, -quick * t, quick * t)), his = across(o, od, Math.round(ov * t / 4)), room = Math.abs(mine - his);
-          if (room < 2.75) { cost += (t < 1 ? 7 : 4) * (1.15 - room / 2.75) * (Math.abs(g) < LONG ? 1.5 : 1); if (g > LONG) break; }
+          if (room < 3.1) { cost += (t < 1 ? 7 : 4) * (1.15 - room / 3.1) * (Math.abs(g) < LONG ? 1.5 : 1); if (g > LONG) break; }
         }
         // sitting behind a slower car costs time; so does diving into a gap that closes in the corner
         if (g > 3 && g < far) { const m = Math.round(Math.min(1.2, g / v) * o.v / 4), room = Math.abs(lane(o.i + m, dev) - across(o, od, m)), lost = Math.max(0, Math.min(aim, v + 14) - Math.max(Math.min(o.v, 21), o.v - slows * 2)); if (room < 2.3) cost += lost / 8 * (1 - g / far) * (.6 + nerve); }

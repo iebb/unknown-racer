@@ -48,7 +48,7 @@ function build(c, was, now) {
   const hasTown = P.some(p => p.place === 'city'), partTown = hasTown && c.world !== 'street';
 
   // ---- pit lane, garages and paddock beside the start/finish straight
-  layWidth(c, airfield); let plan0 = planPits(c, rngFrom('pits' + c.seed + c.world)), most = 99; if (!plan0) { most = 13; layWidth(c, airfield, most); plan0 = planPits(c, rngFrom('pits' + c.seed + c.world)); } if (!plan0) { most = 7.5; layWidth(c, airfield, most); plan0 = planPits(c, rngFrom('pits' + c.seed + c.world)); } const { side, style: pitStyle } = plan0, pitSide = (p, x, y) => p.pit && ((y - p.y) * Math.cos(p.h) - (x - p.x) * Math.sin(p.h)) * p.pit.off > 0;
+  let plan0 = null, most = 99; for (const w of [99, 13, 10, 8.6, 7.5]) { most = w; layWidth(c, airfield, most); if ((plan0 = planPits(c, rngFrom('pits' + c.seed + c.world)))) break; } const { side, style: pitStyle } = plan0, pitSide = (p, x, y) => p.pit && ((y - p.y) * Math.cos(p.h) - (x - p.x) * Math.sin(p.h)) * p.pit.off > 0;
 
   // ---- landform: a coast that hugs one flank of the lap, and/or mountains beyond the verge
   let form = c.strait ? 'bay' : airfield ? { coast: 'coast', bay: 'coast', islands: 'coast', river: 'river' }[c.land] || 'flat' : !c.land || c.land === 'any' ? (partTown ? 'river' : ['river', 'coast', 'alpine', 'river', 'coast'][Math.floor(r() * 5)]) : c.land, dirA = r() * TAU, dc = Math.cos(dirA), ds = Math.sin(dirA);

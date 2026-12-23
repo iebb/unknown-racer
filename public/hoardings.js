@@ -1,6 +1,6 @@
-// Two advertisers that really exist, eSIM.GG and NekokoLPA, hidden among the invented ones: each has one hoarding somewhere on the lap,
-// on a flat roof or in a field at the end of a straight, and now and then a light box in a tram shelter or the sign of a hotel. All of it
-// shines after dark. The other light boxes and hotel signs get a poster or a name of their own. (No file here is called "ads": blockers would stop it, and
+// Two advertisers that really exist, eSIM.GG and NekokoLPA, among the invented ones: each has one hoarding somewhere on the lap,
+// on a flat roof or in a field at the end of a straight, whole stretches of barrier, and now and then a light box in a tram shelter or the
+// sign of a hotel. All of it shines after dark. The other light boxes and hotel signs get a poster or a name of their own. (No file here is called "ads": blockers would stop it, and
 // the whole page with it.)
 import * as THREE from 'three';
 import { merge, SPONSORS } from './props.js';
@@ -29,6 +29,20 @@ function drawSheet(g) {
   [[4, 'Talk all lap.', 0], [6, 'Above it all.', 1]].forEach(([k, line, i]) => cell(`box${i}`, (w, h) => { const [name, bg, fg] = SPONSORS[k]; g.fillStyle = bg; g.fillRect(0, 0, w, h); g.fillStyle = fg; g.globalAlpha = .14; for (let r = 0; r < 5; r++) { g.beginPath(); g.arc(w * (i ? .2 : .85), h * .24, 60 + r * 74, 0, 7); g.fill(); } g.globalAlpha = 1; text(name, w / 2, h * .56, big(96), fg, w - 60); text(line, w / 2, h * .68, small(42), fg, w - 60); }));
   // names are letters alone, dark on whatever colour the sign has
   cell('hotel', (w, h) => text('HOTEL', w / 2, h / 2 + 10, '900 250px "Big Shoulders", sans-serif', '#1a1420', w - 40)); cell('casino', (w, h) => text('CASINO', w / 2, h / 2 + 10, '900 250px "Big Shoulders", sans-serif', '#1a1420', w - 40)); NAMES.forEach((t, i) => cell(`name${i}`, (w, h) => text(t, w / 2, h / 2 + 6, 'italic 800 190px Overpass, sans-serif', '#1a1420', w - 50)));
+}
+
+/** The boards on the barriers: four rows of 48 metres on one picture. Two rows mix all the brands, the other two belong to eSIM.GG and to NekokoLPA alone. */
+export const ROWS = { mixed: 0, more: 1, esim: 2, lpa: 3 };
+export function barrierPicture() {
+  const wd = 4096, h = 96, cv = document.createElement('canvas'); cv.width = wd; cv.height = 4 * h; const g = cv.getContext('2d'), map = new THREE.CanvasTexture(cv); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8; map.wrapS = THREE.RepeatWrapping;
+  const FONTS = ['700 58px "Google Sans"', '900 74px "Big Shoulders"', 'italic 800 56px Overpass'], text = (t, x, y, font, color, room, align = 'center') => { g.font = `${font}, sans-serif`; g.fillStyle = color; g.textAlign = align; g.textBaseline = 'middle'; g.fillText(t, x, y, room); }, back = (x, y, w, color) => { g.fillStyle = color; g.fillRect(x, y, w + 1, h); }, seam = (x, y) => { g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(x, y, 3, h); };
+  const own = (k, x, y, w, light) => { const i = logos[k], tall = 86, wide = i ? tall * i.width / i.height : tall, font = '800 70px "Google Sans"', name = k === 'esim' ? 'eSIM.GG' : 'NekokoLPA'; back(x, y, w, k === 'esim' ? light ? '#ffffff' : BLUE : light ? '#e8f1ff' : '#12285c'); g.font = `${font}, sans-serif`; const long = Math.min(w - wide - 44, g.measureText(name).width), left = x + (w - wide - 14 - long) / 2;
+    if (k === 'esim' && !light) { g.fillStyle = '#ffffff'; g.beginPath(); g.roundRect(left - 8, y + 3, wide + 16, h - 6, 14); g.fill(); } if (i) g.drawImage(i, left, y + (h - tall) / 2, wide, tall); text(name, left + wide + 14, y + 52, font, k === 'esim' ? light ? BLUE : '#ffffff' : light ? '#12285c' : '#ffffff', long, 'left'); seam(x, y); };
+  const paint = () => {
+    [['esim', 0, 1, 2, 3, 'lpa', 4, 5, 6, 7], [8, 9, 5, 0, 'lpa', 3, 6, 1, 'esim', 4]].forEach((row, y) => row.forEach((b, i) => { const w = wd / 10, x = i * w; if (typeof b === 'string') return own(b, x, y * h, w, b === 'esim'); const [t, bg, fg] = SPONSORS[b]; back(x, y * h, w, bg); text(t, x + w / 2, y * h + 51, FONTS[b % 3], fg, 372); seam(x, y * h); }));
+    ['esim', 'lpa'].forEach((k, y) => { for (let i = 0; i < 8; i++) own(k, i * 512, (y + 2) * h, 512, i % 2 === 0); }); map.needsUpdate = true;
+  };
+  paint(); if (!logos.esim || !logos.lpa) fetchLogos().then(paint); return map;
 }
 
 /** A frame twelve metres wide for a hoarding, its lower edge at 0; the picture is on the side of +z. */

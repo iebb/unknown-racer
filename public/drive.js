@@ -17,8 +17,10 @@ import { fresh, mended, dent, repair, newNose, rub } from './wear.js';
 const G = 9.81, HALF = 1.05, LIMIT = 80 / 3.6, TOP = [16, 25, 35, 46, 57, 69, 81, 99];      // top speed of each gear, m/s
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), clamp = (a, lo, hi) => Math.max(lo, Math.min(hi, a));
 
+/** How far left of the centre line grid box k is at sample p: the two columns stand further apart where the road is wide. */
+export const slotAcross = (p, k) => (k % 2 ? 1 : -1) * clamp(p.e * .42, 3, 4.5);
 /** Painted grid boxes: 0 is pole. Where the middle of a car standing in one is. */
-export function gridSlot(c, k) { const P = c.points, n = P.length, p = P[(n - 3 - k * 2 + 2 * n) % n], lat = k % 2 ? 3 : -3, back = 3.3; return { i: p.i ?? (n - 3 - k * 2 + 2 * n) % n, lat, back, x: p.x - Math.sin(p.h) * lat - Math.cos(p.h) * back, y: p.y + Math.cos(p.h) * lat - Math.sin(p.h) * back, z: p.z, h: p.h, progress: p.s - back - c.length }; }
+export function gridSlot(c, k) { const P = c.points, n = P.length, p = P[(n - 3 - k * 2 + 2 * n) % n], lat = slotAcross(p, k), back = 3.3; return { i: p.i ?? (n - 3 - k * 2 + 2 * n) % n, lat, back, x: p.x - Math.sin(p.h) * lat - Math.cos(p.h) * back, y: p.y + Math.cos(p.h) * lat - Math.sin(p.h) * back, z: p.z, h: p.h, progress: p.s - back - c.length }; }
 
 export function createDrive(c) {
   const P = c.points, n = P.length, L = c.length, K = c.kerbs, field = c.scenery?.airfield;

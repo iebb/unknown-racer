@@ -260,7 +260,7 @@ const walk = (t, s) => { const { path, L } = t; s = (s % L + L) % L; let a = 0, 
 
 function madeSpawns(t, want) {
   const { path, L, half, pit } = t, out = {}, put = (p, off) => ({ ...side(p, off, -Math.tan(p.bank) * clamp(off, -p.half, p.half)), heading: p.heading });
-  if (want.grid) { const n = clamp(Math.round(fin(t.info.grid, fin(t.info.pits, 24))), 2, Math.max(2, Math.min(60, Math.floor(L * .4 / 8)))), o = p => Math.min(3.2, p.half * .45); out.grid = Array.from({ length: n }, (_, i) => { const p = walk(t, -8 - i * 8); return put(p, i % 2 ? -o(p) : o(p)); }); }
+  if (want.grid) { const n = clamp(Math.round(fin(t.info.grid, fin(t.info.pits, 24))), 2, Math.max(2, Math.min(60, Math.floor(L * .4 / 8)))), o = p => Math.min(4.5, p.half * .42); out.grid = Array.from({ length: n }, (_, i) => { const p = walk(t, -8 - i * 8); return put(p, i % 2 ? -o(p) : o(p)); }); }
   if (want.pit) {
     const want = clamp(Math.round(fin(t.info.pits, 24)), 2, 60); let a, b, off;
     if (pit) { a = path[pit.ids[pit.first]].s; b = path[pit.ids[pit.last]].s; if (b < a) b += L; const rim = Math.min(12, (b - a) / 10); a += rim; b -= rim; off = pit.side * (pit.top + 3.4); } else { a = 30; b = Math.min(L * .3, 30 + want * 9); off = half - 1.6; }

@@ -11,14 +11,15 @@ import { palaceKit } from './landmarks.js';
 import { nightify, lightMap } from './night.js';
 import { buildHorizon } from './horizon.js';
 import { buildRoadside } from './roadside.js';
-import { createAds } from './hoardings.js';
+import { createAds, barrierPicture, ROWS } from './hoardings.js';
+import { slotAcross } from './drive.js';
 import { fillPockets } from './pockets.js';
 import { drawCountry, paintCountry, bedRoads } from './village.js';
 import { helipadKit } from './skyline.js';
 import { natureOf, styleOf } from './settings.js';
 import { hotel, drawQuarters } from './quarters.js';
 import { FLORA, sortTrees } from './flora.js';
-import { STAND, standKit, seatsOf, personKit, garageKit, towerKit, pitPerchKit, pineKit, oakKit, birchKit, palmKit, lampKit, mastLightKit, yachtKit, sailKit, roofPlantKit, boardTexture, signalPostKit, tvTowerKit, cityCarKit, boxVanKit, benchKit, sponsorTexture, fenceTexture, tyreTexture } from './props.js';
+import { STAND, standKit, seatsOf, personKit, garageKit, towerKit, pitPerchKit, pineKit, oakKit, birchKit, palmKit, lampKit, mastLightKit, yachtKit, sailKit, roofPlantKit, boardTexture, signalPostKit, tvTowerKit, cityCarKit, boxVanKit, benchKit, fenceTexture, tyreTexture } from './props.js';
 
 export const COLORS = { f1: 0xe23a0f, us: 0x2459d3, legend: 0xd99100, gp: 0x0c8a63, game: 0x9a35cf };
 const V = (x, y, z) => new THREE.Vector3(x, z, -y), E = WIDTH / 2;          // circuit (x, y, height) to three.js axes
@@ -168,7 +169,8 @@ export function buildCircuit(c) {
   // In town the barriers stand on the carriageway of a normal street, so its surface carries on behind them.
   laid(p => ({ a: town(p) && p.wl ? p.wl + 1.1 : p.e, b: town(p) && p.wr ? -p.wr - 1.1 : -p.e, up: .12, color: p.old ? tar.runway : tar[p.place] }), asphalt, { raw: true }, [() => 99, p => p.e + 2, p => p.e / 2, () => 0, p => -p.e / 2, p => -p.e - 2, () => -99]);
   const marked = p => p.place !== 'city' || p.pit; for (const s of [1, -1]) ribbon(p => marked(p) ? { a: s * (p.e - .42) + .18, b: s * (p.e - .42) - .18, up: .17 } : { a: s * (p.e - 1.9) + .08, b: s * (p.e - 1.9) - .08, up: .17 }, paint, none);
-  ribbon((p, i) => (p.place === 'highway' || p.place === 'city') && !p.pit && i % 3 < 2 && Math.abs(p.k) < 1 / 60 ? { a: .1, b: -.1, up: .17 } : null, flat({ color: 0xf0d27a }), none);
+  // an ordinary road underneath: yellow down the middle, white between the two lanes on either side
+  const dashed = (p, i) => (p.place === 'highway' || p.place === 'city') && !p.pit && i % 3 < 2 && Math.abs(p.k) < 1 / 60, worn = flat({ color: 0xc9cdc8 }); ribbon((p, i) => dashed(p, i) ? { a: .1, b: -.1, up: .17 } : null, flat({ color: 0xf0d27a }), none); for (const s of [1, -1]) ribbon((p, i) => dashed(p, i) ? { a: s * p.e / 2 + .07, b: s * p.e / 2 - .07, up: .17 } : null, worn, none);
   for (const [half, op] of [[2, .14], [1.2, .16]]) ribbon(p => ({ a: p.line + half, b: p.line - half, up: .15 + op * .05 }), new THREE.MeshStandardMaterial({ color: 0x0d1111, transparent: true, opacity: op, depthWrite: false, side: THREE.DoubleSide, roughness: .8 }), none);       // rubbered-in racing line
   const TURF = new THREE.Color(N.turf), MOWN = new THREE.Color(N.mown), PAVED = new THREE.Color(0xa9aaa3), SAND = new THREE.Color(N.trap), stone = flat({ color: 0xaeb2ab }), yard = flat({ color: 0xb5b2a8 });
   for (const s of [1, -1]) {
@@ -196,13 +198,17 @@ export function buildCircuit(c) {
 
   // ---- barriers, catch fences, tunnels and galleries
   const glow = new THREE.MeshBasicMaterial({ color: 0xfff0c4, side: THREE.DoubleSide }), lining = flat({ color: 0xd6d5cb, emissive: 0x4a4638 }), steel = flat({ color: 0xc3cac9, roughness: .42, metalness: .35 });
-  const ads = new THREE.MeshStandardMaterial({ map: sponsorTexture(), roughness: .7 }), mesh = new THREE.MeshStandardMaterial({ map: fenceTexture(), transparent: true, alphaTest: .04, side: THREE.DoubleSide, depthWrite: false }), tyres = flat({ map: tyreTexture() });
-  const boarded = (p, i) => !p.tunnel && (p.place === 'city' ? Math.floor(i / 8) % 3 !== 1 : Math.floor(i / 12) % 3 === 0 || p.piece === 0), hot = p => Math.abs(p.k) > 1 / 130 && !p.bridge && !p.tunnel;
+  const ads = new THREE.MeshStandardMaterial({ map: barrierPicture(), roughness: .7 }), mesh = new THREE.MeshStandardMaterial({ map: fenceTexture(), transparent: true, alphaTest: .04, side: THREE.DoubleSide, depthWrite: false }), tyres = flat({ map: tyreTexture() });
+  ads.userData = { neon: .3 }; const inRow = (row, s) => { const hi = 1 - (row + .015) / 4, lo = 1 - (row + .985) / 4; return s > 0 ? { va: hi, vb: lo } : { va: lo, vb: hi }; };
+  /** Which row of the picture the barrier shows from this sample to the next, or none. The start straight has boards all along, a street most of the way, a rail half of it. */
+  const boards = s => { const { mixed: A, more: B, esim: E, lpa: L } = ROWS, side = s > 0 ? 0 : 3, rows = P.map((p, i) => { const k = Math.floor(i / 12) + side; return p.tunnel ? null : p.piece === 0 ? [A, E, B, L][k % 4] : p.place === 'city' ? (Math.floor(i / 8) % 3 === 1 ? null : [A, E, B, A, L, B][(Math.floor((i + 8) / 24) + side) % 6]) : [A, null, E, B, null, L][k % 6]; });
+    for (let i = 1; i < n; i++) { let j = i; while (j < n && rows[j] === rows[i]) j++; if (j - i < 4 && rows[i] !== null) rows.fill(rows[i - 1], i, j); i = j - 1; } return rows; };      // no scraps
+  const hot = p => Math.abs(p.k) > 1 / 130 && !p.bridge && !p.tunnel;
   for (const s of [1, -1]) {
     const o = p => s * wallAt(p, s), up = (h, base = 0, dx = 0) => p => ({ a: o(p) - s * dx, b: o(p) - s * dx, ua: h, ub: base }), face = (h, b, dx) => p => (s > 0 ? { ...up(h, b, dx)(p), va: 1, vb: 0 } : { ...up(b, h, dx)(p), va: 0, vb: 1 }), solid = p => wallAt(p, s) && !p.armco && !(p.tunnel && p.open !== s);
     ribbon(p => solid(p) ? up(1.1)(p) : null, concrete, { raw: true, cast: true }); ribbon(p => solid(p) ? up(1.1, 0, -.45)(p) : null, concrete, { raw: true, cast: true }); ribbon(p => solid(p) ? { a: s > 0 ? o(p) + .45 : o(p), b: s > 0 ? o(p) : o(p) - .45, up: 1.1 } : null, concrete, { raw: true });
     for (const y of [.18, .54, .9]) { const beam = p => wallAt(p, s) && p.armco; ribbon(p => beam(p) ? { a: o(p), b: o(p) - s * .09, ua: y + .3, ub: y + .15 } : null, steel, { raw: true, cast: y > .8 }); ribbon(p => beam(p) ? { a: o(p) - s * .09, b: o(p), ua: y + .15, ub: y } : null, steel, { raw: true }); }
-    ribbon((p, i) => wallAt(p, s) && boarded(p, i) ? face(1.12, .1, .13)(p) : null, ads, { raw: true, uv: 48, flip: s < 0 });
+    const rows = boards(s); for (const row of Object.values(ROWS)) { const q = inRow(row, s); ribbon((p, i) => wallAt(p, s) && (rows[i % n] === row || rows[(i + n - 1) % n] === row) ? { ...face(1.12, .1, .13)(p), ...q } : null, ads, { raw: true, uv: 48, flip: s < 0 }); }
     ribbon(p => wallAt(p, s) && hot(p) && p.k * s < 0 && wallAt(p, s) > p.e + 2 ? up(1.25, 0, .75)(p) : null, tyres, { raw: true, uv: 2.6, cast: true }); ribbon(p => wallAt(p, s) && hot(p) && p.k * s < 0 && wallAt(p, s) > p.e + 2 ? { a: s > 0 ? o(p) : o(p) + .75, b: s > 0 ? o(p) - .75 : o(p), up: 1.25 } : null, dark, { raw: true });
     const fenced = p => wallAt(p, s) && !p.tunnel && !p.bridge && (p.place === 'oval' || p.place === 'city' || p.piece === 0);
     ribbon(p => fenced(p) ? { ...up(4.1, 1.1, -.25)(p), va: 1.5, vb: 0 } : null, mesh, { raw: true, shadow: false, uv: 2 }); ribbon(p => fenced(p) ? { a: o(p) + s * .25, b: o(p) - s * .6, ua: 4.1, ub: 4.7, va: .5, vb: 0 } : null, mesh, { raw: true, shadow: false, uv: 2 });
@@ -295,7 +301,7 @@ export function buildCircuit(c) {
   const chk = new THREE.CanvasTexture(line); chk.colorSpace = THREE.SRGBColorSpace; chk.magFilter = THREE.NearestFilter; const chkM = new THREE.MeshStandardMaterial({ map: chk, roughness: .9 }), gate = new THREE.Group(); gate.position.copy(onRoad(P[0], 0)); gate.rotation.y = P[0].h;
   const box = (sx, sy, sz, mat, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), mat); m.position.set(x, y, z); m.castShadow = true; gate.add(m); };
   const strip = new THREE.Mesh(new THREE.PlaneGeometry(2 * P[0].e, 3.2), chkM); strip.rotation.set(-Math.PI / 2, 0, Math.PI / 2); strip.position.y = .24; gate.add(strip); box(1, 11, 1, dark, 0, 5, P[0].e + 2.6); box(1, 11, 1, dark, 0, 5, -P[0].e - 2.6); box(1.4, 2.6, 2 * P[0].e + 6.2, [chkM, chkM, dark, dark, dark, dark], 0, 9.6, 0); group.add(gate);
-  const slot = new THREE.InstancedMesh(new THREE.PlaneGeometry(.35, 2.6), paint, 20); for (let i = 0; i < 20; i++) { const p = P[(n - 3 - i * 2 + n) % n]; O.position.copy(onRoad(p, i % 2 ? 3 : -3, .2)); O.rotation.set(-Math.PI / 2, 0, p.h); O.scale.set(1, 1, 1); O.updateMatrix(); slot.setMatrixAt(i, O.matrix); } group.add(slot);
+  const slot = new THREE.InstancedMesh(new THREE.PlaneGeometry(.35, 2.6), paint, 20); for (let i = 0; i < 20; i++) { const p = P[(n - 3 - i * 2 + n) % n]; O.position.copy(onRoad(p, slotAcross(p, i), .2)); O.rotation.set(-Math.PI / 2, 0, p.h); O.scale.set(1, 1, 1); O.updateMatrix(); slot.setMatrixAt(i, O.matrix); } group.add(slot);
   const ps = w.side, pits = P.filter(p => p.pit), S2 = (a, b) => ({ a: Math.max(ps * a, ps * b), b: Math.min(ps * a, ps * b) });
   // apron, lane, walls. Where the lane hugs a corner only a painted line keeps it apart from the race, as in Singapore and Las Vegas
   const isle = pits[0]?.pit.island, reachIn = p => (p.pit.wall ? (isle ? p.pit.f : p.pit.w) : p.e - .1), rawPit = { raw: true }, face = p => (isle ? Math.abs(p.pit.off) - PIT.half - 1.4 : p.pit.back), pave = p => (p.place === 'city' ? YARD : APRON), YARD = new THREE.Color(0xb1afa6), APRON = new THREE.Color(0xa9aca6);
@@ -304,7 +310,7 @@ export function buildCircuit(c) {
   const pitWall = (o, on, top) => { ribbon(p => on(p) ? { a: ps * (o(p) - .25), b: ps * (o(p) - .25), ua: 1.2, ub: 0 } : null, flat({ color: 0xf4f5f0 }), { raw: true, cast: true }); ribbon(p => on(p) ? { a: ps * (o(p) + .25), b: ps * (o(p) + .25), ua: 1.2, ub: 0 } : null, flat({ color: 0xe9eae4 }), rawPit); ribbon(p => on(p) ? { ...S2(o(p) - .25, o(p) + .25), up: 1.2 } : null, flat({ color: top }), rawPit); };
   pitWall(p => p.pit.w, p => p.pit?.wall, 0xe23a0f); if (isle) pitWall(p => p.pit.f, p => p.pit?.wall && !p.pit.box, 0xf4f5f0); pitWall(p => p.pit.b, p => p.pit && (isle || !p.pit.home) && Math.abs(p.pit.off) > p.e, 0xd9dcd6);
   { const outer = p => p.pit && !p.pit.home && Math.abs(p.pit.off) > p.e, o = p => ps * (p.pit.b + .3); ribbon(p => outer(p) ? { a: o(p), b: o(p), ua: 4, ub: 1.2, va: 1.5, vb: 0 } : null, mesh, { raw: true, shadow: false, uv: 2 }); many(new THREE.BoxGeometry(.12, 4.1, .12), steel, pits.filter((p, i) => outer(p) && p.i % 2 === 0), (m, p, i) => put(m, i, onRoad(p, o(p), 2.05), p.h));
-    ribbon((p, i) => outer(p) && Math.floor(i / 10) % 2 === 0 ? { a: ps * (p.pit.b - .38), b: ps * (p.pit.b - .38), ...(ps > 0 ? { ua: 1.1, ub: .12, va: 1, vb: 0 } : { ua: .12, ub: 1.1, va: 0, vb: 1 }) } : null, ads, { raw: true, uv: 48, flip: ps < 0 }); }
+    for (const row of Object.values(ROWS)) ribbon((p, i) => outer(p) && Math.floor(i / 10) % 2 === 0 && Math.floor(i / 20) % 4 === row ? { a: ps * (p.pit.b - .38), b: ps * (p.pit.b - .38), ...(ps > 0 ? { ua: 1.1, ub: .12 } : { ua: .12, ub: 1.1 }), ...inRow(row, ps) } : null, ads, { raw: true, uv: 48, flip: ps < 0 }); }
   const stripe = (o, on, wd = .1, mat = paint) => ribbon(p => on(p) ? { ...S2(o(p) - wd, o(p) + wd), up: .14 } : null, mat, { raw: true, shadow: false }), away = p => Math.abs(p.pit.off);
   stripe(p => away(p) - PIT.half + .1, p => p.pit && !p.pit.wall && away(p) - PIT.half > p.e - .4, .13); stripe(p => away(p) + PIT.half - .1, p => p.pit && !p.pit.home && away(p) > p.e); stripe(p => away(p) + (isle ? -1.2 : 1.2), p => p.pit?.home);
   { const lane = [...pits].sort((a, b) => a.pit.u - b.pit.u), H = lane.filter(p => p.pit.home), nose = lane.filter((p, i) => p.pit.wall && !lane[i - 1]?.pit.wall || p.pit.wall && !lane[i + 1]?.pit.wall);
